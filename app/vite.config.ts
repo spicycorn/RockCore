@@ -57,6 +57,12 @@ export default defineConfig({
     // jsdom 缺 ResizeObserver / scrollIntoView，虚拟表格要靠它们量尺寸；垫片见 src/test/domSetup.ts。
     // 注意键名是 setupFiles（写成 setup 会被静默忽略——踩过一次，症状是"环境少 API"的假失败）
     setupFiles: ['src/test/domSetup.ts'],
+    // **故意不设 testTimeout，保持 vitest 默认的 5s**：真挂死（fetch 桩不 resolve、死循环）要能快失败，
+    // 而不是每条拖满几十秒才红。代价是走完整 ExcelJS 整表往返的 3 条重用例（写回 337 kB 的 v14 模板
+    // 再用 previewWorkbook 读回来）在 coverage 的 v8 插桩下要 2.4~3.5s、机器满载实测 5.8s，会顶到这条线，
+    // 所以由它们在自己那行声明 `{ timeout: 30000 }`：aiVisionImport.test.ts 两条 + aiDrawer.test.tsx 一条。
+    // 别把 30s 挪成全局值；也别因为"某条突然变慢"就上调这个默认——先量一遍全量耗时分布（最慢的和第
+    // 四名差多少倍）再决定，多数时候慢的是个例，不是闸配错了。
     coverage: {
       provider: 'v8',
       // 分母只算 src 下的源码：测试自己、DOM 垫片、public 里那段跑在壳启动前的浏览器脚本

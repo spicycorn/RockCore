@@ -180,8 +180,13 @@ describe('AI 抽屉', () => {
   });
 });
 
+// 下面这条内含 previewWorkbook 的 ExcelJS 整表往返：coverage 的 v8 插桩下 2.6s、机器满载实测 5.6s，
+// 会顶到 vitest 默认的 5s 线，所以单独放宽（策略见 app/vite.config.ts 的注释）。
+// 上面 5 条纯交互用例仍走默认 5s，不动。
+const roundTrip = { timeout: 30000 };
+
 describe('发图 → 识别 → 回填模板预览 → 确认后提交', () => {
-  it('选图后发送：走视觉识别 + previewWorkbook，确认框点「确认导入」才 commitImport', async () => {
+  it('选图后发送：走视觉识别 + previewWorkbook，确认框点「确认导入」才 commitImport', roundTrip, async () => {
     const { db } = fakeDb({ 'ai.baseUrl': 'http://127.0.0.1:11434/v1', 'ai.model': 'm' });
     const commitImport = vi.fn(async () => true);
     const applyTemplateParams = vi.fn(async () => 1);

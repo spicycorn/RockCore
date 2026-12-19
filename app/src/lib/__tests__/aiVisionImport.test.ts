@@ -95,8 +95,14 @@ describe('stripVisionFence / parseVisionJson', () => {
   });
 });
 
+// 下面这两条走完整 ExcelJS 整表往返：把识别记录写回 337 kB 的 v14 模板，再用 previewWorkbook 读回来
+// 校验。单独跑 0.7~1.2s、全量并行 0.8~1.2s，但 coverage 的 v8 插桩会把 exceljs 的大循环放大到
+// 2.4~3.5s、机器满载实测 5.8s，会顶到 vitest 默认的 5s 线；而其余 558 条最慢只有 0.27s，
+// 所以只给这几条单独放宽，不放开全局——真挂死仍要在 5s 快失败（策略见 app/vite.config.ts 的注释）。
+const roundTrip = { timeout: 30000 };
+
 describe('recordToWorkbookBytes → previewWorkbook（不绕过导入校验）', () => {
-  it('识别记录填回 v14 模板：孔号/参数/回次/判级与手填导入一致', async () => {
+  it('识别记录填回 v14 模板：孔号/参数/回次/判级与手填导入一致', roundTrip, async () => {
     const bytes = await recordToWorkbookBytes(sampleRecord(), toArrayBuffer(templateBytes));
     const preview = await previewWorkbook(toArrayBuffer(bytes), defaultConfig());
     expect(preview.error).toBeNull();
@@ -111,7 +117,7 @@ describe('recordToWorkbookBytes → previewWorkbook（不绕过导入校验）',
     expect(preview.rows[3].level).toBe(IntegrityLevel.Broken);
   });
 
-  it('识别出残缺回次（没写段长）→ 预览里是阻断行，不会被放行', async () => {
+  it('识别出残缺回次（没写段长）→ 预览里是阻断行，不会被放行', roundTrip, async () => {
     const bad: VisionRecord = {
       boreholeNo: 'ZK10',
       params: {},
