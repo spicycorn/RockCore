@@ -184,6 +184,9 @@ describe('AI 抽屉', () => {
 // 会顶到 vitest 默认的 5s 线，所以单独放宽（策略见 app/vite.config.ts 的注释）。
 // 上面 5 条纯交互用例仍走默认 5s，不动。
 const roundTrip = { timeout: 30000 };
+// ↑ it 给 30s、下面的子等待给 20s：子等待必须小于 it 超时，否则满载时的失败会变成
+//   「找不到元素」这种误导性文案，而不是可读的超时。20s 的依据是维护者那一轮
+//   tests 累计 40.66s / 墙钟 30.75s（约平时 6 倍慢）时，8s 的子等待会被顶穿。
 
 describe('发图 → 识别 → 回填模板预览 → 确认后提交', () => {
   it('选图后发送：走视觉识别 + previewWorkbook，确认框点「确认导入」才 commitImport', roundTrip, async () => {
@@ -227,22 +230,22 @@ describe('发图 → 识别 → 回填模板预览 → 确认后提交', () => {
     act(() => {
       toggleAiDrawer();
     });
-    const imageBtn = (await screen.findByRole('button', { name: '图片…' })) as HTMLButtonElement;
+    const imageBtn = (await screen.findByRole('button', { name: '图片…' }, { timeout: 20000 })) as HTMLButtonElement;
     await waitFor(() => {
       expect(imageBtn.disabled).toBe(false);
     });
     fireEvent.click(imageBtn);
-    expect(await screen.findByAltText('photo.png')).toBeTruthy();
+    expect(await screen.findByAltText('photo.png', undefined, { timeout: 20000 })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
-    expect(await screen.findByText('AI 识别结果确认导入', undefined, { timeout: 8000 })).toBeTruthy();
+    expect(await screen.findByText('AI 识别结果确认导入', undefined, { timeout: 20000 })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
 
     await waitFor(
       () => {
         expect(commitImport).toHaveBeenCalledTimes(1);
       },
-      { timeout: 8000 },
+      { timeout: 20000 },
     );
     const call = commitImport.mock.calls[0] as unknown[];
     expect(call[3]).toBe(1);
@@ -251,7 +254,7 @@ describe('发图 → 识别 → 回填模板预览 → 确认后提交', () => {
       () => {
         expect(toast).toHaveBeenCalledWith('success', expect.stringContaining('AI 识别并导入完成'));
       },
-      { timeout: 8000 },
+      { timeout: 20000 },
     );
   });
 });
