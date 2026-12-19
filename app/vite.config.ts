@@ -1,0 +1,75 @@
+/// <reference types="vitest/config" />
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+
+// Tauri expects a fixed port in dev; clearScreen false keeps Rust messages visible.
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  clearScreen: false,
+  server: {
+    port: 5173,
+    strictPort: true,
+    watch: { ignored: ['**/src-tauri/**'] },
+  },
+  build: {
+    target: 'es2022',
+    sourcemap: false,
+    /**
+     * 分块体积警告阈值。提到 1000 kB 只为了让构建输出保持干净，**不是放松要求**：
+     * 超 500 kB 的三个块是 three(554) / echarts(512) / exceljs(940) 这三个库本身，
+     * 单个库没法再拆，而且它们都是**按需加载**——不在首屏路径上。
+     * 真正该盯的是首屏那个 index 块（计划 14·S3 之后 462.65 kB / gzip 145.74 kB），
+     * 它的数字写在 README 与 docs/最终测试说明.md 里，验收时按文档核对，别只看有没有警告。
+     */
+    chunkSizeWarningLimit: 1000,
+    rollupOptions: {
+      output: {
+        // 把几个真正的大依赖各自切成独立 chunk（计划 14·S3）。两个目的：
+        // ① 首屏不再下载用不到的东西——配合 App.tsx 的视图懒加载与 excelImport 的按需取表，
+        //    three / echarts / exceljs 只在真要用到时才拉；
+        // ② 这些包名与内容很少变，切开后改业务代码不会让用户（和 Tauri 本地缓存）重下一遍。
+        // 匹配的是 node_modules 里的包名本身；Windows 路径先归一成正斜杠再比。
+        manualChunks: (id) => {
+          if (!id.includes('node_modules')) return;
+          const norm = id.split('\\').join('/');
+          const pkg = /\/node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(norm)?.[1] ?? '';
+          if (pkg === 'three') return 'vendor-three';
+          if (pkg === 'echarts' || pkg === 'zrender') return 'vendor-echarts';
+          if (pkg === 'exceljs') return 'vendor-exceljs';
+          if (pkg === 'dxf-writer') return 'vendor-dxf';
+          return;
+        },
+      },
+    },
+  },
+  test: {
+    // 默认 node：引擎与数据层的用例都在 node 里跑（快、不依赖浏览器）；
+    // 需要真实 DOM 的界面交互用例在文件头写 `// @vitest-environment jsdom` 单独切环境
+    environment: 'node',
+    // .tsx 必须在采集范围内：只写 *.test.ts 的话，界面交互用例会被静默跳过——
+    // 测试全绿、数字好看，实际一条都没跑，这是最坏的一种"通过"
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    // jsdom 缺 ResizeObserver / scrollIntoView，虚拟表格要靠它们量尺寸；垫片见 src/test/domSetup.ts。
+    // 注意键名是 setupFiles（写成 setup 会被静默忽略——踩过一次，症状是"环境少 API"的假失败）
+    setupFiles: ['src/test/domSetup.ts'],
+    coverage: {
+      provider: 'v8',
+      // 分母只算 src 下的源码：测试自己、DOM 垫片、public 里那段跑在壳启动前的浏览器脚本
+      // 都不该拉低或垫高覆盖率，否则这个数字就没有可比性
+      include: ['src/**'],
+      exclude: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**', 'src/test/**', 'src/types/**'],
+      reporter: ['text-summary', 'html', 'json-summary'],
+      reportsDirectory: 'coverage',
+      // 阈值按 2026-12-18 实测值留 2–3 点缓冲定的（实测：语句/行 71.54%、分支 85.04%、函数 65.08%）。
+      // 它的作用只有一个：挡住"删测试 / 覆盖被改小"这类倒退，不代表覆盖率已经够高——
+      // 视图里大量桌面壳才跑得起来的分支（打印、DXF、三维）至今没有真实运行覆盖，别把这个数字读成质量达标。
+      thresholds: {
+        lines: 68,
+        statements: 68,
+        branches: 82,
+        functions: 62,
+      },
+    },
+  },
+});

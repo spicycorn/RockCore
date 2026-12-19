@@ -1,0 +1,109 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      build_installer:
+        description: "打包 Windows 安装包并作为构建产物上传（不建标签、不发 Release）"
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: app
+        run: npm ci
+
+      - name: 静态检查（ESLint 零错零警 + Prettier 风格一致）
+        working-directory: app
+        run: |
+          npm run lint
+          npm run format:check
+
+      - name: 覆盖率门禁（阈值见 app/vite.config.ts 的 coverage.thresholds）
+        working-directory: app
+        run: npm run test:coverage
+
+      # 判定数值的看门狗：黄金哈希与基线不一致就红——改口径必须显式重写基线，不能被一次顺手改动带跑
+      - name: 判定数值黄金哈希基线
+        working-directory: app
+        run: node scripts/perfBaseline.mjs
+
+      - name: 类型检查 + 前端构建（含引擎黄金用例测试）
+        working-directory: app
+        run: |
+          npm test
+          npm run build
+
+      - name: 账实一致门禁（版本号 / 文档口径 / 废弃依赖 / .gitignore 编码）
+        working-directory: app
+        run: npm run check:consistency
+
+      - name: 校验导入模板可解析
+        working-directory: app
+        run: node scripts/validate-template.mjs
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Rust 代码检查（非 tag 推送不打包，只验证可编译）
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        working-directory: app/src-tauri
+        run: cargo check
+
+      # tag 推送，或手动触发且勾了打包，才会真出安装包。
+      # 手动触发这条路是给"想在本地测、又暂时不想建标签"的场景留的：产物只进 Actions 的
+      # Artifacts（临时下载区），**不创建标签、不创建 Release**，动不到你管的那两块。
+      - name: Tauri 打包 NSIS 安装包（tag 推送，或手动触发且勾选打包）
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_installer) }}
+        working-directory: app
+        run: npx tauri build
+
+      - name: 上传安装包为构建产物（仅手动触发；不建 Release、不建标签）
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_installer }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: RockCore-Windows-安装包
+          path: |
+            app/src-tauri/target/release/bundle/nsis/*.exe
+            app/src-tauri/resources/岩心回次统计导入模板.xlsx
+            docs/使用说明.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 创建 Release 并上传安装包、导入模板、使用说明（仅 tag 推送）
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "RockCore $tag" --latest --notes "RockCore $tag — Windows 安装包：下载 *_x64-setup.exe 双击安装，桌面图标启动。"
+          }
+          $exe = Get-ChildItem app/src-tauri/target/release/bundle/nsis/*.exe
+          if (-not $exe) { Write-Error "未找到 NSIS 安装包"; exit 1 }
+          gh release upload $tag $exe.FullName --clobber
+          gh release upload $tag "app/src-tauri/resources/岩心回次统计导入模板.xlsx" --clobber
+          gh release upload $tag "docs/使用说明.txt" --clobber

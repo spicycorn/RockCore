@@ -1,0 +1,48 @@
+######################
+# RockCore .gitignore
+# Node / Tauri 工程：排除依赖、构建产物、本地数据与编辑器缓存
+######################
+
+##### 依赖与构建产物 #####
+node_modules/
+app/dist/
+*.tsbuildinfo
+coverage/
+
+##### Tauri Rust 构建产物 #####
+app/src-tauri/target/
+
+##### 本地数据 / 密钥 #####
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+logs/
+*.local
+.env
+.env.*
+secrets/
+*.pem
+*.pfx
+*.key
+
+##### 编辑器 / 系统文件 #####
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+##### 临时文件 #####
+.tmp-*
+
+# 仓库里只放软件本身：开发工具的临时目录、个人笔记与可再生产物一律不进仓库。
+# （临时目录已在上面的「临时文件」段用 .tmp-* 覆盖。）
+
+##### 本地自用说明（不上传 GitHub）#####
+docs/打包发布.md
+docs/最终测试说明.md

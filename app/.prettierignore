@@ -1,0 +1,17 @@
+# 构建产物与依赖：不格式化（可再生）
+dist/
+coverage/
+node_modules/
+.tmp-build/
+
+# 桌面壳：Rust 与随包资源由各自工具管，二进制模板不许被重排
+src-tauri/
+
+# 锁文件与数据文件
+package-lock.json
+*.db
+*.db-wal
+*.db-shm
+# 判定数值的黄金哈希基线：perfBaseline.mjs 机器写出、账实门禁读取的产物，
+# 不做人工重排（它的值由脚本比对，格式化只会让 diff 多出无意义噪音）
+scripts/perfBaseline.hash.json

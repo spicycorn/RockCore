@@ -1,0 +1,524 @@
+@import 'tailwindcss';
+
+/* ==========================================================================
+   设计令牌（计划 12·S1）
+   目标观感：AutoCAD / 理正那类现代工程软件——浅灰、低饱和、信息密度高但不刺眼。
+   口径：颜色只用来表达「这件事需不需要你处理」，不用来装饰；
+        警示一律「左侧色条 + 淡底」，不再整行涂大红大黄（见 .rc-row-blocked）。
+   ========================================================================== */
+
+@theme {
+  --font-sans: 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+
+  /* 钢蓝主色（与围岩 Ⅰ 类钢蓝同源），中性灰阶 */
+  --color-primary-50: #eef4fa;
+  --color-primary-100: #d8e6f3;
+  --color-primary-200: #b3cde5;
+  --color-primary-300: #7fadd1;
+  --color-primary-400: #4a88b8;
+  --color-primary-500: #2f5b8f;
+  --color-primary-600: #274d79;
+  --color-primary-700: #1f3e61;
+  --color-primary-800: #182f4a;
+  --color-primary-900: #122336;
+
+  --color-surface: #ffffff;
+  --color-surface-alt: #f5f7fa;
+  --color-surface-sunken: #eceff4;
+  --color-line: #dde4ec;
+  --color-line-strong: #c6d0dc;
+
+  /* 状态色（语义色，单一来源）。TS 侧同名常量在 app/src/lib/theme.ts，
+     图例、三维着色、徽标都要从这里取值，不许在组件里各写一套 hex。 */
+  --color-state-idle: #94a3b8; /* 还没做 / 无数据 */
+  --color-state-info: #2f5b8f; /* 正常进行中 */
+  --color-state-ok: #2f7d5a; /* 已确认无问题 */
+  --color-state-ok-soft: #e9f3ee;
+  --color-state-warn: #8a6100; /* 要你留意（黄） */
+  --color-state-warn-soft: #fbf3df;
+  --color-state-block: #a32e2e; /* 阻断，必须处理（红） */
+  --color-state-block-soft: #fbeaea;
+}
+
+/* 运行时令牌：--rc-font-scale 由 lib/theme.ts 依设置项 ui.fontScale 写到 :root，
+   改档位只动这一个数，整棵树随 rem 一起缩放（所以界面里禁止再写 text-[13px] 这种像素字号，
+   守卫用例 app/src/lib/__tests__/theme.test.ts 会盯着）。 */
+:root {
+  --rc-font-scale: 1;
+  --rc-row-pad-y: 2px; /* 表格行内边距：125%/150% 缩放行高仍由内容撑开，虚拟化按实测行高算窗口 */
+  --rc-row-pad-x: 8px;
+  --rc-gap: 8px;
+}
+
+html {
+  /* 根元素上的 rem 取的是初始值（16px），所以这里不会自我循环 */
+  font-size: calc(1rem * var(--rc-font-scale));
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  @apply bg-surface-alt text-slate-800 text-sm antialiased select-none;
+}
+
+input,
+textarea,
+select {
+  user-select: text;
+}
+
+/* 细滚动条，贴近工程软件 */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  @apply bg-slate-300 rounded;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  @apply bg-slate-400;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------------------------------------------------------------- 表格密度 */
+.rc-table {
+  @apply w-full border-collapse;
+}
+.rc-table th {
+  @apply sticky top-0 z-10 bg-surface-alt text-slate-600 font-medium text-left
+         border-b border-line-strong px-2 py-1.5 whitespace-nowrap select-none;
+}
+.rc-table td {
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 65%, transparent);
+  padding: var(--rc-row-pad-y) var(--rc-row-pad-x);
+  @apply whitespace-nowrap;
+}
+.rc-table tbody tr {
+  transition: background-color 0.08s linear;
+}
+.rc-table tbody tr:hover > td {
+  @apply bg-primary-50/50;
+}
+
+/* 问题行：淡底 + 左侧 2px 色条。旧版整行涂红/涂黄在几百段的表里像一屏报警，
+   色条既保留扫读定位，又不把整页亮度带跑。*/
+.rc-table tbody tr.rc-row-warning > td {
+  background: var(--color-state-warn-soft);
+}
+.rc-table tbody tr.rc-row-warning > td:first-child {
+  box-shadow: inset 2px 0 0 var(--color-state-warn);
+}
+.rc-table tbody tr.rc-row-blocked > td {
+  background: var(--color-state-block-soft);
+}
+.rc-table tbody tr.rc-row-blocked > td:first-child {
+  box-shadow: inset 2px 0 0 var(--color-state-block);
+}
+.rc-table tbody tr.rc-row-selected > td {
+  @apply bg-primary-100/70;
+}
+.rc-table tbody tr.rc-row-selected > td:first-child {
+  box-shadow: inset 2px 0 0 var(--color-primary-500);
+}
+
+/* 数字单元格右对齐 */
+.rc-num {
+  @apply text-right tabular-nums;
+}
+
+/* ------------------------------------------------------------ 状态徽标/圆点 */
+.rc-flag {
+  @apply inline-flex items-center gap-1 rounded border px-1.5 align-middle;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.rc-flag-block {
+  color: var(--color-state-block);
+  border-color: color-mix(in srgb, var(--color-state-block) 35%, white);
+  background: var(--color-state-block-soft);
+}
+.rc-flag-warn {
+  color: var(--color-state-warn);
+  border-color: color-mix(in srgb, var(--color-state-warn) 35%, white);
+  background: var(--color-state-warn-soft);
+}
+.rc-flag-ok {
+  color: var(--color-state-ok);
+  border-color: color-mix(in srgb, var(--color-state-ok) 30%, white);
+  background: var(--color-state-ok-soft);
+}
+.rc-flag-info {
+  color: var(--color-state-info);
+  border-color: color-mix(in srgb, var(--color-state-info) 30%, white);
+  background: var(--color-primary-50);
+}
+.rc-flag-idle {
+  color: #64748b;
+  border-color: var(--color-line-strong);
+  background: var(--color-surface-sunken);
+}
+
+.rc-dot {
+  @apply inline-block rounded-full;
+  width: 0.4375rem;
+  height: 0.4375rem;
+}
+
+/* 成段提示条（导入参数核对、缺项提醒这类）：比徽标大一号，仍然只用状态色软底，
+   不再出现 border-red-300 + bg-red-50 那种整块高亮——几百行的表里它每次出现都该是"看一眼"，不是"闪一下"。 */
+.rc-notice {
+  @apply rounded border px-3 py-2;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.rc-notice-block {
+  border-color: color-mix(in srgb, var(--color-state-block) 35%, white);
+  background: var(--color-state-block-soft);
+}
+.rc-notice-warn {
+  border-color: color-mix(in srgb, var(--color-state-warn) 35%, white);
+  background: var(--color-state-warn-soft);
+}
+.rc-notice-idle {
+  border-color: var(--color-line);
+  background: var(--color-surface-sunken);
+}
+.rc-notice-info {
+  border-color: color-mix(in srgb, var(--color-state-info) 30%, white);
+  background: var(--color-primary-50);
+}
+
+/* ------------------------------------------------------ 视图骨架与分组（S6） */
+/* 视图外层统一留白；工具条吸顶，滚动时不丢操作入口 */
+.rc-view {
+  @apply h-full flex flex-col min-h-0;
+}
+.rc-view-body {
+  @apply flex-1 min-h-0 overflow-auto p-4;
+}
+.rc-toolbar {
+  @apply sticky top-0 z-10 flex flex-wrap items-center gap-2 px-4 py-2 shrink-0;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-line);
+}
+/* 内容分组：一张浅灰卡片 = 一组相关设置/信息 */
+.rc-card {
+  @apply rounded-md border bg-surface;
+  border-color: var(--color-line);
+}
+.rc-card-title {
+  @apply flex items-center gap-2 px-3 h-8 text-[.8125rem] font-semibold text-slate-700 select-none;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-surface-alt);
+}
+.rc-section-label {
+  @apply text-[.6875rem] uppercase tracking-wider text-slate-400 select-none;
+}
+
+/* 焦点可见性（键盘操作） */
+:focus-visible {
+  @apply outline-2 outline-offset-1 outline-primary-400;
+}
+
+/* 减少动效偏好（进度条动画等） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   柱状图（计划 5）：屏幕与打印共用同一份"纸面毫米"坐标的 SVG。
+   @page 的纸张与边距由组件按所选幅面动态注入（随 A4/A3 与纵横变化），
+   这里只负责两件事：屏幕上给每张纸一点投影，打印时让界面其它部分都不上纸。
+   毫米定位与分页的实测依据见 docs/打印能力结论.md——因此页面容器直接按毫米定尺寸，
+   SVG 铺满容器即可，绝不为打印做补偿缩放。
+--------------------------------------------------------------------------- */
+.rc-chart-page {
+  display: block;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.18);
+}
+.rc-print-host {
+  display: none;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  /* 只让包含打印内容的那条分支上纸：菜单栏、侧栏、状态栏、标签页、工具条都不该印出来 */
+  body > :not(#root) {
+    display: none !important;
+  }
+  #root > div > :not(:has(.rc-print-host)) {
+    display: none !important;
+  }
+  #root main,
+  #root .rc-view,
+  #root .rc-view-body {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  [role='tablist'],
+  .rc-toolbar,
+  .rc-print-hide {
+    display: none !important;
+  }
+  .rc-print-host {
+    display: block !important;
+  }
+  .rc-print-page {
+    width: var(--rc-page-w, 210mm);
+    height: var(--rc-page-h, 297mm);
+    page-break-after: always;
+    break-after: page;
+    overflow: hidden;
+    box-shadow: none !important;
+  }
+  .rc-print-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .rc-print-page > svg {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   成果报表（计划 6）：预览与打印共用同一份 DOM，页面尺寸一律用毫米。
+   屏幕上的 mm 按 96dpi 折算，所以"预览长这样"与"打印出来长这样"是同一件事，
+   不做第二次排版——两次排版必然对不上，那是报表最不能犯的错误。
+   字号用 pt 是刻意的：打印排版要绝对尺寸，不能用 rem（界面字号档位不该改动正式表的样子）。
+--------------------------------------------------------------------------- */
+.rc-report-page {
+  width: 297mm;
+  height: 210mm;
+  padding: 12mm;
+  box-sizing: border-box;
+  background: #fff;
+  color: #111827;
+  font-size: 9pt;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.18);
+  display: flex;
+  flex-direction: column;
+}
+.rc-report-title {
+  text-align: center;
+  font-size: 16pt;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  margin-bottom: 4mm;
+}
+.rc-report-info {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1mm 4mm;
+  font-size: 9pt;
+  margin-bottom: 3mm;
+}
+.rc-report-info b {
+  font-weight: 600;
+}
+.rc-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 8.5pt;
+}
+.rc-report-table th,
+.rc-report-table td {
+  border: 1px solid #7b8494;
+  padding: 0.6mm 1mm;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc-report-table th {
+  background: #e8ebef;
+  font-weight: 600;
+}
+.rc-report-table td.rc-report-note {
+  text-align: left;
+  white-space: normal;
+}
+.rc-report-table th:nth-child(1),
+.rc-report-table td:nth-child(1) {
+  width: 18mm;
+}
+.rc-report-table th:nth-child(2),
+.rc-report-table td:nth-child(2) {
+  width: 12mm;
+}
+.rc-report-table th:nth-child(3),
+.rc-report-table td:nth-child(3) {
+  width: 22mm;
+}
+.rc-report-table th:nth-child(4),
+.rc-report-table td:nth-child(4) {
+  width: 22mm;
+}
+.rc-report-table th:nth-child(5),
+.rc-report-table td:nth-child(5) {
+  width: 18mm;
+}
+.rc-report-table th:nth-child(6),
+.rc-report-table td:nth-child(6) {
+  width: 30mm;
+}
+.rc-report-table th:nth-child(7),
+.rc-report-table td:nth-child(7) {
+  width: 30mm;
+}
+.rc-report-table th:nth-child(8),
+.rc-report-table td:nth-child(8) {
+  width: 14mm;
+}
+.rc-report-table th:nth-child(9),
+.rc-report-table td:nth-child(9) {
+  width: 18mm;
+}
+.rc-report-table th:nth-child(10),
+.rc-report-table td:nth-child(10) {
+  width: 18mm;
+}
+.rc-report-table th:nth-child(11),
+.rc-report-table td:nth-child(11) {
+  width: 14mm;
+}
+.rc-report-strong {
+  font-weight: 700;
+}
+.rc-report-total td {
+  font-weight: 700;
+  background: #f3f5f8;
+}
+.rc-report-foot {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  font-size: 9pt;
+  padding-top: 3mm;
+}
+.rc-report-foot i {
+  font-style: normal;
+  display: inline-block;
+  min-width: 18mm;
+  text-align: center;
+}
+.rc-sign-blank {
+  border-bottom: 1px solid #444;
+}
+
+@media print {
+  .rc-print-page .rc-report-page {
+    width: 100%;
+    height: 100%;
+    box-shadow: none;
+  }
+  .rc-report-table th,
+  .rc-report-table td {
+    border-color: #000;
+  }
+  /* 类别与完整程度的填色必须真的上纸，否则打印稿与屏幕、Excel 三处不同 */
+  .rc-report-page {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   剖面图（计划 7）：平面图与剖面画布。
+   出图尺度由界面上的"毫米/米"决定（纸面毫米是唯一尺度），这里只负责外观，
+   不做"缩放到窗口"——一缩放，比例尺就成了假话。
+--------------------------------------------------------------------------- */
+.rc-plan-pane {
+  flex: none;
+  width: 320px;
+}
+.rc-plan-svg,
+.rc-section-svg {
+  background: #fbfcfd;
+  border: 1px solid var(--color-line, #d5dbe3);
+  border-radius: 2px;
+  display: block;
+}
+.rc-plan-svg-draw {
+  cursor: crosshair;
+}
+.rc-plan-label {
+  font-size: 0.6875rem;
+  fill: #475569;
+}
+.rc-plan-line {
+  fill: none;
+  stroke: #0d9488;
+  stroke-width: 2;
+  stroke-dasharray: 6 3;
+}
+.rc-section-grid {
+  stroke: #e6eaf0;
+  stroke-width: 1;
+}
+.rc-section-tick {
+  font-size: 0.625rem;
+  fill: #64748b;
+}
+.rc-section-hole-label {
+  font-size: 0.6875rem;
+  fill: #0f172a;
+  font-weight: 600;
+}
+/* 人工圈定的界线：虚线 + 半透明，一眼看出是画上去的解释，不是测量成果 */
+.rc-boundary {
+  fill: rgba(13, 148, 136, 0.07);
+  stroke: #0d9488;
+  stroke-width: 1.6;
+  stroke-dasharray: 7 4;
+  cursor: pointer;
+}
+.rc-boundary-sel {
+  stroke-width: 2.6;
+  stroke-dasharray: none;
+}
+.rc-boundary-draft {
+  fill: none;
+  stroke: #0d9488;
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+}
+.rc-row-sel {
+  background: #eef4f6;
+}
+.rc-link {
+  color: #2563eb;
+  font-size: 0.75rem;
+}
+.rc-link:hover {
+  text-decoration: underline;
+}

@@ -1,0 +1,228 @@
+/**
+ * 界面口径守卫用例（计划 12·S3/S5/S6 的机器判据）。
+ *
+ * 界面改动最难测，但有一类东西确实能机检：**约定**。这里守住三条：
+ * ① 字号档位的解析与落点口径（空串不能变成"零号字"、必须落到 CSS 变量而不是某个组件 state）；
+ * ② 视图只有一份定义（标签页、视图菜单、Ctrl+1..9 同源，不会出现"菜单里有、标签页没有"）；
+ * ③ 状态色/视图状态的语义映射不自相矛盾（同一件事在徽标、表格行、标签页上必须是同一个词）。
+ * CSS 令牌是否真的存在、界面里是否混进像素字号，交给 scripts/check-consistency.mjs 机检
+ * （vitest 里 import.meta.glob 读 .css 拿到的是空串，读不到就别假装读到了）。
+ * 读源码原文用 Vite 的 import.meta.glob(?raw)：本项目没装 @types/node，别用 node:fs。
+ */
+
+import { describe, expect, it } from 'vitest';
+import { hasIcon, ICON_NAMES } from '../../components/icons';
+import {
+  DEFAULT_FONT_SCALE,
+  FONT_SCALE_MAX,
+  FONT_SCALE_MIN,
+  FONT_SCALE_PRESETS,
+  STATUS_TONE_LABEL,
+  fontScaleLabel,
+  fontScaleVars,
+  parseFontScale,
+  statusToneVar,
+  suggestFontScaleForDevicePixelRatio,
+  toneForIssueLevel,
+  toneForMissingFields,
+  toneForTab,
+} from '../theme';
+import { VIEW_MENU_GROUPS, VIEW_ORDER, VIEW_TABS, viewMeta } from '../views';
+
+// glob 的键相对于本文件（如 '../store/app.ts'），所以按后缀取，且要求唯一命中
+const sources = import.meta.glob('../../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<
+  string,
+  string
+>;
+
+function pick(suffix: string): string {
+  const keys = Object.keys(sources).filter((k) => k.endsWith(suffix));
+  expect(keys, `按「${suffix}」应恰好命中一个文件，实际 ${keys.length} 个`).toHaveLength(1);
+  const text = sources[keys[0]];
+  expect(text.length, `${suffix} 读到了空内容（glob 写法有问题，别让它假绿）`).toBeGreaterThan(20);
+  return text;
+}
+
+describe('字号档位：接进了 store、设置页与 CSS 变量', () => {
+  it('档位可往上调、含标准档，且手填上限只是防误输入不是业务上限', () => {
+    const ratios = FONT_SCALE_PRESETS.map((p) => p.ratio);
+    expect(ratios.length).toBeGreaterThanOrEqual(5);
+    expect(ratios).toContain(DEFAULT_FONT_SCALE);
+    expect([...ratios].sort((a, b) => a - b)).toEqual(ratios); // 递增，别做成乱序
+    expect(ratios[ratios.length - 1]).toBeGreaterThanOrEqual(1.4); // 大字档真的存在
+    expect(FONT_SCALE_MAX).toBeGreaterThanOrEqual(2);
+    expect(FONT_SCALE_MIN).toBeLessThan(1);
+  });
+
+  it('空串/空白/非数字/越界一律回落标准，绝不能变成 0 号字', () => {
+    expect(parseFontScale(null)).toBe(1);
+    expect(parseFontScale('')).toBe(1);
+    expect(parseFontScale('   ')).toBe(1);
+    expect(parseFontScale('abc')).toBe(1);
+    expect(parseFontScale('0')).toBe(1);
+    expect(parseFontScale('-2')).toBe(1);
+    expect(parseFontScale('999')).toBe(1);
+    expect(parseFontScale(String(FONT_SCALE_MIN))).toBe(FONT_SCALE_MIN);
+    expect(parseFontScale('1.075')).toBeCloseTo(1.08, 2); // 保留两位，别存出 1.0750000001
+  });
+
+  it('档位落到 CSS 变量，不是某个组件的私有 state', () => {
+    expect(fontScaleVars(1.3)['--rc-font-scale']).toBe('1.3');
+    expect(fontScaleVars(0)['--rc-font-scale']).toBe('1'); // 非法值也不会写出 0
+    const store = pick('store/app.ts');
+    expect(store).toContain('applyFontScale');
+    expect(store).toContain('documentElement.style.setProperty');
+    expect(store).toContain('FONT_SCALE_KEY');
+    expect(store).toContain('setFontScale');
+  });
+
+  it('设置页有字号卡片（档位 + 手填 + 按屏幕建议），store 在启动时就应用档位', () => {
+    const view = pick('views/SettingsView.tsx');
+    expect(view).toContain('FontScaleCard');
+    expect(view).toContain('FONT_SCALE_PRESETS');
+    expect(view).toContain('setFontScale');
+    expect(view).toContain('devicePixelRatio');
+    const store = pick('store/app.ts');
+    expect(store).toMatch(/init\(\)[\s\S]{0,600}getSetting\(db, FONT_SCALE_KEY\)/);
+  });
+
+  it('图表是 canvas，显式接了档位（否则界面字变大而图里字不变）', () => {
+    // glob 的键相对本文件：src/lib/chart.ts 在这里是 '../chart.ts'，所以按文件名取
+    const chart = pick('chart.ts');
+    expect(chart).toContain('currentFontScale');
+    expect(chart).toContain('--rc-font-scale');
+    expect(chart).toContain('MutationObserver');
+  });
+
+  it('状态栏显示当前档位，用户能看见自己在哪一档', () => {
+    expect(pick('App.tsx')).toContain('fontScaleLabel');
+    expect(fontScaleLabel(1)).toContain('标准');
+    expect(fontScaleLabel(1.23)).toContain('自定义');
+  });
+
+  it('按屏幕缩放给的建议值合理：125%/150% 不该反而变小', () => {
+    expect(suggestFontScaleForDevicePixelRatio(1)).toBe(1);
+    expect(suggestFontScaleForDevicePixelRatio(1.5)).toBeGreaterThanOrEqual(1);
+    expect(suggestFontScaleForDevicePixelRatio(2)).toBeGreaterThan(1);
+    expect(suggestFontScaleForDevicePixelRatio(Number.NaN)).toBe(1);
+  });
+});
+
+describe('九个视图只有一份定义', () => {
+  it('九个视图、顺序稳定、分组齐全且菜单不缺页', () => {
+    // 柱状图（chart）排在三维模型（column）之后：两个都是"查看"，顺序即 Ctrl+数字 的顺序
+    expect(VIEW_TABS).toHaveLength(9);
+    expect(VIEW_ORDER).toEqual([
+      'import',
+      'runs',
+      'segments',
+      'column',
+      'chart',
+      'stats',
+      'report',
+      'section',
+      'settings',
+    ]);
+    expect(VIEW_TABS.map((v) => viewMeta(v.key).key)).toEqual(VIEW_ORDER);
+    expect(VIEW_MENU_GROUPS.map((g) => g.group)).toEqual(['录入', '查看', '配置']);
+    expect(VIEW_MENU_GROUPS.reduce((n, g) => n + g.items.length, 0)).toBe(9);
+  });
+
+  it('每个视图都有图标、够长的说明与分组，图标真的存在', () => {
+    for (const v of VIEW_TABS) {
+      expect(v.label.length).toBeGreaterThan(0);
+      expect(v.hint.length).toBeGreaterThan(10);
+      expect(hasIcon(v.icon)).toBe(true);
+    }
+    expect(ICON_NAMES.length).toBeGreaterThanOrEqual(VIEW_TABS.length);
+    expect(hasIcon('不存在的图标' as never)).toBe(false);
+  });
+
+  it('App 从这份元数据渲染标签页与菜单，不再各处内联六元组', () => {
+    const app = pick('App.tsx');
+    expect(app).toContain("from './lib/views'");
+    expect(app).toMatch(/items=\{VIEW_TABS\.map/);
+    expect(app).toContain('VIEW_MENU_GROUPS');
+    expect(app).not.toMatch(/\{\s*key:\s*'import',\s*label:\s*'导入'\s*\}/); // 旧的内联写法不许回来
+    expect(app).toMatch(/\/\^\[1-9\]\$\//); // Ctrl+1..9 与标签页顺序同源
+  });
+
+  it('侧栏可折叠（窄屏与 150% 缩放下把树收起来），偏好记在 localStorage', () => {
+    const store = pick('store/app.ts');
+    expect(store).toContain('sidebarCollapsed');
+    expect(store).toContain('toggleSidebar');
+    expect(store).toContain('rockcore.sidebarCollapsed'); // 键名写死，换机不丢
+    const app = pick('App.tsx');
+    expect(app).toContain('toggleSidebar');
+    expect(app).toContain('sidebarCollapsed ?');
+  });
+
+  it('项目树不再用 emoji 当图标（换成线描图标才能跟随字号档位与状态色）', () => {
+    const sidebar = pick('components/Sidebar.tsx');
+    expect(sidebar).toContain("from './icons'");
+    expect(sidebar).toContain('<Icon name="project"');
+    expect(sidebar).toContain('<Icon name="borehole"');
+    expect(sidebar).not.toMatch(/[\u{1F4C1}\u{1F5C0}-\u{1F5C3}]/u);
+  });
+});
+
+describe('状态色语义：同一件事在徽标、行、标签页上是同一个词', () => {
+  it('TS 侧只引用 CSS 变量，不在代码里写死 hex', () => {
+    expect(statusToneVar('block')).toBe('var(--color-state-block)');
+    expect(statusToneVar('warn')).toBe('var(--color-state-warn)');
+    expect(statusToneVar('idle')).toBe('var(--color-state-idle)');
+  });
+
+  it('问题级别 / 缺项 / 视图状态的映射不打架', () => {
+    expect(toneForIssueLevel('阻断')).toBe('block');
+    expect(toneForIssueLevel('警告')).toBe('warn');
+    expect(toneForIssueLevel('说明')).toBe('info');
+    expect(toneForIssueLevel('error')).toBe('block');
+    expect(toneForMissingFields(0)).toBe('ok');
+    expect(toneForMissingFields(2)).toBe('warn');
+    expect(toneForMissingFields(2, true)).toBe('block');
+    expect(toneForTab({ hasBorehole: false, loading: false })).toBe('idle');
+    expect(toneForTab({ hasBorehole: true, loading: false })).toBe('ok');
+    expect(toneForTab({ hasBorehole: true, loading: true })).toBe('info');
+  });
+
+  it('每个状态都有中文说法（标签页圆点的悬停提示要用，不能漏一个显示 undefined）', () => {
+    for (const tone of ['idle', 'info', 'ok', 'warn', 'block'] as const) {
+      expect((STATUS_TONE_LABEL[tone] ?? '').length).toBeGreaterThan(1);
+    }
+    expect(pick('components/ui.tsx')).toContain('statusToneVar');
+    expect(pick('components/ui.tsx')).toContain('STATUS_TONE_LABEL');
+  });
+
+  it('视图里的成段红黄提示已换成状态令牌类，不再手写 bg-red-50 / bg-amber-50', () => {
+    // 这类硬编码色不会报错，只会让"浅灰工程风"慢慢退化成满屏报警色，所以机检住
+    for (const suffix of [
+      'views/SegmentsView.tsx',
+      'components/ImportFlow.tsx',
+      'views/ColumnChartView.tsx',
+      'views/ReportView.tsx',
+      'views/SectionView.tsx',
+    ]) {
+      const text = pick(suffix);
+      expect(text).not.toMatch(/bg-red-50|bg-amber-50|border-red-300|border-amber-(2|3)00/);
+    }
+    // 柱状图、成果表、剖面图走同一套外壳约定（工具条 + 软件内提示条 + 空态引导），不允许自成一套观感
+    for (const view of ['views/ColumnChartView.tsx', 'views/ReportView.tsx', 'views/SectionView.tsx']) {
+      expect(pick(view)).toContain('rc-toolbar');
+      expect(pick(view)).toContain('Banner');
+      expect(pick(view)).toContain('EmptyState');
+    }
+    // 成果表不许开"缩放为一页宽"（列多压一页字会糊），也不许逐孔查分段（N+1）
+    expect(pick('views/ReportView.tsx')).toContain('listProjectSegments');
+    expect(pick('engine/reportExport.ts')).not.toMatch(/fitToPage:\s*true/);
+    // 剖面图：不许逐孔查分段；"不做地层推断"这句必须真的写在界面上，而不只是注释里
+    expect(pick('views/SectionView.tsx')).toContain('listProjectSegments');
+    expect(pick('views/SectionView.tsx')).toContain('人工圈定');
+    expect(pick('engine/sectionModel.ts')).not.toMatch(/插值补|补一段|interp/);
+    expect(pick('views/SegmentsView.tsx')).toContain('Banner');
+    expect(pick('views/SegmentsView.tsx')).toContain('Flag');
+    expect(pick('components/ImportFlow.tsx')).toContain('rc-notice');
+    expect(pick('views/Borehole3DView.tsx')).toContain('rc-toolbar');
+    expect(pick('views/SettingsView.tsx')).toContain('rc-card');
+  });
+});
