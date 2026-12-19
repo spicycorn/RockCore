@@ -47,6 +47,21 @@ const APP_SOURCE_ENTRIES = [
 ];
 
 /** sourceHashes / sourceSnapshot 共用的 app 顶层文件清单（两边必须一致，否则 diff 会多报改动） */
+/**
+ * 判定与口径文件（相对 app 源码根）。必须与 evolve/src/guard.ts 的 PROTECTED_FILES 一一对应：
+ * 两边不一致就会出现"改了口径文件、随包基线却说一致"的假绿。app/src/engine/__tests__/
+ * repoTextGuards.test.ts 里有一条文本守卫锁住这两份清单逐字相同，改一边就得同步改另一边。
+ */
+const PROTECTED_APP_FILES = [
+  'src/engine/integrity.ts',
+  'src/engine/classify.ts',
+  'src/engine/classificationTable.ts',
+  'src/engine/f02Rules.ts',
+  'src/engine/config.ts',
+  'src/engine/enums.ts',
+  'src/engine/statsModel.ts',
+];
+
 const APP_TOP_FILES = [
   'index.html',
   'package.json',
@@ -58,7 +73,15 @@ const APP_TOP_FILES = [
   'vite.config.ts',
 ];
 
-/** 类型检查 / 构建需要保留的 devDependencies（其余 eslint/prettier/@tauri-apps/cli 等不进安装包） */
+/**
+ * 类型检查 / 构建需要保留的 devDependencies（其余 eslint/prettier/@tauri-apps/cli 等不进安装包）。
+ *
+ * 这里刻意**不列 jsdom**（原先列着，与上面那句注释自相矛盾，现纠正）：
+ * ①非测试源码里没有任何 jsdom 的 import——全仓库只有 src/test/domSetup.ts 的一句注释和测试文件的
+ *   // @vitest-environment jsdom 用到它；②随包的 tsconfig.guard.json 明确 exclude 了 __tests__ 与
+ *   *.test.*，所以工作副本的门禁 tsc 不会编译到测试；③实测它连独占依赖共 26 个包 / 19.0 MB。
+ * 前提要写死在这：**将来若让自进化在工作副本里跑测试，jsdom 必须加回来**（连同它为什么必须在的理由）。
+ */
 const KEEP_DEV_DEPS = [
   'vite',
   '@vitejs/plugin-react',
@@ -68,7 +91,6 @@ const KEEP_DEV_DEPS = [
   '@types/react',
   '@types/react-dom',
   '@types/three',
-  'jsdom',
 ];
 
 function parseArgs(argv) {
@@ -296,7 +318,7 @@ async function main() {
     sourceHashes.push({ path: e.rel, sha256: shaText(t), lines: lineCount(t) });
   }
   const protectedHashes = [];
-  for (const e of appSrcEntries.filter((e) => e.rel.startsWith('src/engine/'))) {
+  for (const e of appSrcEntries.filter((e) => PROTECTED_APP_FILES.includes(e.rel))) {
     protectedHashes.push({ path: e.rel, sha256: shaText(utf8(e.abs)) });
   }
   for (const k of ['scripts/perfBaseline.mjs', 'scripts/perfBaseline.hash.json']) {

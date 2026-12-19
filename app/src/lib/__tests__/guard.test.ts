@@ -6,6 +6,7 @@ import {
   diffSource,
   isProtectedPath,
   protectedDiffEmpty,
+  PROTECTED_FILES,
   runGuard,
   sha256Hex,
   sortBackups,
@@ -69,7 +70,7 @@ function harness(
 const hashOf = (text: string): Promise<string> => sha256Hex(new TextEncoder().encode(text));
 
 describe('guard 纯逻辑', () => {
-  it('isProtectedPath：判定引擎 / 黄金哈希文件 / evolve 核心受保护；其它工作面不受保护；带 .. 的一律不算', () => {
+  it('isProtectedPath：按文件分级——口径文件拦住、同目录非口径文件放开；前缀只剩 perfBaseline 与 evolve 核心；带 .. 的一律不算', () => {
     expect(isProtectedPath('src/engine/classify.ts')).toBe(true);
     expect(isProtectedPath('app/src/engine/enums.ts')).toBe(true);
     expect(isProtectedPath('scripts/perfBaseline.mjs')).toBe(true);
@@ -77,6 +78,38 @@ describe('guard 纯逻辑', () => {
     expect(isProtectedPath('evolve/src/tools.ts')).toBe(true);
     expect(isProtectedPath('app/src/lib/foo.ts')).toBe(false);
     expect(isProtectedPath('src/views/ImportView.tsx')).toBe(false);
+    // 硬拦截的口径文件：逐个必须拦住，app/ 前缀写法也要拦住
+    for (const f of [
+      'src/engine/integrity.ts',
+      'src/engine/classify.ts',
+      'src/engine/classificationTable.ts',
+      'src/engine/f02Rules.ts',
+      'src/engine/config.ts',
+      'src/engine/enums.ts',
+      'src/engine/statsModel.ts',
+    ]) {
+      expect(isProtectedPath(f)).toBe(true);
+      expect(isProtectedPath(`app/${f}`)).toBe(true);
+    }
+    // 放开：同目录里不定义口径的文件不再被整目录前缀连坐（仍可热更，但要逐次确认；
+    // 其中 excelImport / segments 由 run_guard 的黄金哈希阶段兜底）
+    for (const f of [
+      'src/engine/excelImport.ts',
+      'src/engine/segments.ts',
+      'src/engine/columnModel.ts',
+      'src/engine/sectionModel.ts',
+      'src/engine/reportModel.ts',
+      'src/engine/reportExport.ts',
+      'src/engine/dxfExport.ts',
+      'src/engine/holeGeometry.ts',
+      'src/engine/boreholeGeometry.ts',
+      'src/engine/attachmentMatch.ts',
+      'src/engine/perfUtils.ts',
+    ]) {
+      expect(isProtectedPath(f)).toBe(false);
+    }
+    // 整目录前缀语义确实没了：src/engine/ 下随便一个新文件名不再自动受保护
+    expect(isProtectedPath('src/engine/whateverNew.ts')).toBe(false);
     expect(isProtectedPath('src/engine/../App.tsx')).toBe(false);
     expect(isProtectedPath('')).toBe(false);
   });
@@ -105,8 +138,8 @@ describe('guard 纯逻辑', () => {
   });
 
   it('runGuard：受保护文件被改 → 直接拦截且不跑命令；显式解锁才继续；tsc 失败停住，后面标跳过', async () => {
-    const base: FileHash[] = [{ path: 'src/engine/x.ts', sha256: '1' }];
-    const changed: FileHash[] = [{ path: 'src/engine/x.ts', sha256: '2' }];
+    const base: FileHash[] = [{ path: 'src/engine/classify.ts', sha256: '1' }];
+    const changed: FileHash[] = [{ path: 'src/engine/classify.ts', sha256: '2' }];
 
     const run1 = vi.fn(async () => ({ ok: true, output: '' }));
     const blocked = await runGuard({ current: changed, baseline: base, run: run1 });
@@ -118,7 +151,7 @@ describe('guard 纯逻辑', () => {
       ['perf', false],
       ['build', false],
     ]);
-    expect(blocked.steps[0].detail).toContain('src/engine/x.ts');
+    expect(blocked.steps[0].detail).toContain('src/engine/classify.ts');
 
     const run2 = vi.fn(async () => ({ ok: true, output: '' }));
     const unlocked = await runGuard({
@@ -148,7 +181,7 @@ describe('guard 纯逻辑', () => {
 
   it('runGuard：没有随包基线时受保护步骤按通过处理', async () => {
     const r = await runGuard({
-      current: [{ path: 'src/engine/x.ts', sha256: '1' }],
+      current: [{ path: 'src/engine/classify.ts', sha256: '1' }],
       baseline: null,
       run: async () => ({ ok: true, output: '' }),
     });
@@ -191,7 +224,7 @@ describe('guard 纯逻辑', () => {
 
 describe('evolveRuntime（宿主适配，假 deps）', () => {
   const baseFiles = (): Record<string, string> => ({
-    [joinWin(APP, 'src/engine/x.ts')]: 'export const x = 1;\n',
+    [joinWin(APP, 'src/engine/classify.ts')]: 'export const x = 1;\n',
     [joinWin(APP, 'scripts/perfBaseline.mjs')]: '// baseline\n',
     [joinWin(APP, 'scripts/perfBaseline.hash.json')]: '{}\n',
     [joinWin(APP, 'src/App.tsx')]: 'export const App = 1;\n',
@@ -202,13 +235,20 @@ describe('evolveRuntime（宿主适配，假 deps）', () => {
     const h = harness(baseFiles());
     const rt = createEvolveRuntime(h.deps);
     const snap = await rt.protectedSnapshot();
-    expect(snap.map((s) => s.path)).toEqual([
-      'evolve/src/tools.ts',
-      'scripts/perfBaseline.hash.json',
-      'scripts/perfBaseline.mjs',
-      'src/engine/x.ts',
-    ]);
-    expect(snap.find((s) => s.path === 'src/engine/x.ts')?.sha256).toBe(await hashOf('export const x = 1;\n'));
+    const paths = snap.map((s) => s.path);
+    expect(paths).toContain('evolve/src/tools.ts');
+    expect(paths).toContain('scripts/perfBaseline.mjs');
+    expect(paths).toContain('scripts/perfBaseline.hash.json');
+    expect(paths).toContain('src/engine/classify.ts');
+    // 随包基线只装口径文件，且七项一个不少（fake 里只放了 classify.ts，其余六个记 'missing'——
+    // 口径文件被删掉同样算篡改，不能当"没这个文件"放过）
+    expect(paths.filter((p) => p.startsWith('src/engine/'))).toHaveLength(PROTECTED_FILES.length);
+    expect(snap.find((s) => s.path === 'src/engine/config.ts')?.sha256).toBe('missing');
+    // 不定义口径的引擎文件不再进随包基线（这正是这次细化的目的）
+    expect(paths).not.toContain('src/engine/excelImport.ts');
+    // 排序稳定：与路径字典序一致，两次采集可比
+    expect(paths).toEqual([...paths].sort((a, b) => a.localeCompare(b)));
+    expect(snap.find((s) => s.path === 'src/engine/classify.ts')?.sha256).toBe(await hashOf('export const x = 1;\n'));
   });
 
   it('readSource / writeSource：只允许工作副本内相对路径；../ / 盘符 / 绝对路径被拒', async () => {
@@ -231,18 +271,18 @@ describe('evolveRuntime（宿主适配，假 deps）', () => {
       sourceHashes: [
         { path: 'app/scripts/perfBaseline.hash.json', sha256: await hashOf('{}\n'), lines: 2 },
         { path: 'app/scripts/perfBaseline.mjs', sha256: await hashOf('// baseline\n'), lines: 2 },
-        { path: 'app/src/engine/x.ts', sha256: await hashOf('export const x = 1;\n'), lines: 2 },
+        { path: 'app/src/engine/classify.ts', sha256: await hashOf('export const x = 1;\n'), lines: 2 },
         { path: 'app/src/App.tsx', sha256: await hashOf('old'), lines: 1 },
         { path: 'evolve/src/tools.ts', sha256: await hashOf('export const tools = 1;\n'), lines: 2 },
       ],
     });
     // 改了受保护的引擎文件 + 普通 App.tsx；tools.ts 没动
-    files[joinWin(APP, 'src/engine/x.ts')] = 'export const x = 2;\n\nexport const y = 3;\n';
+    files[joinWin(APP, 'src/engine/classify.ts')] = 'export const x = 2;\n\nexport const y = 3;\n';
     files[joinWin(APP, 'src/App.tsx')] = 'export const App = 1;\nexport const B = 2;\n';
     const h = harness(files);
     const rt = createEvolveRuntime(h.deps);
     const { diff, changedProtected } = await rt.sourceDiff();
-    expect(changedProtected).toEqual(['app/src/engine/x.ts']);
+    expect(changedProtected).toEqual(['app/src/engine/classify.ts']);
     expect(diff.files.find((f) => f.path === 'app/src/App.tsx')).toMatchObject({
       kind: 'modified',
       deltaLines: 2,
@@ -253,12 +293,17 @@ describe('evolveRuntime（宿主适配，假 deps）', () => {
 
   it('guard：基线一致才跑命令；受保护被改 → 不跑任何构建命令', async () => {
     const files = baseFiles();
+    const classifyHash = await hashOf('export const x = 1;\n');
     files[META] = JSON.stringify({
       protectedHashes: [
+        // 基线按 guard 的清单生成：fake 里只有 classify.ts 存在，其余口径文件如实记 missing
+        ...PROTECTED_FILES.map((p) => ({
+          path: p,
+          sha256: p === 'src/engine/classify.ts' ? classifyHash : 'missing',
+        })),
         { path: 'evolve/src/tools.ts', sha256: await hashOf('export const tools = 1;\n') },
         { path: 'scripts/perfBaseline.hash.json', sha256: await hashOf('{}\n') },
         { path: 'scripts/perfBaseline.mjs', sha256: await hashOf('// baseline\n') },
-        { path: 'src/engine/x.ts', sha256: await hashOf('export const x = 1;\n') },
       ],
     });
     const runOk = () => ({ ok: true, code: 0, output: 'ok' });
@@ -268,12 +313,12 @@ describe('evolveRuntime（宿主适配，假 deps）', () => {
     expect(r1.report.ok).toBe(true);
     expect(h1.calls.filter((c) => c.cmd === 'evolve_run').map((c) => c.args?.kind)).toEqual(['tsc', 'perf', 'build']);
 
-    files[joinWin(APP, 'src/engine/x.ts')] = 'export const x = 999;\n';
+    files[joinWin(APP, 'src/engine/classify.ts')] = 'export const x = 999;\n';
     const h2 = harness(files, { evolve_run: runOk });
     const rt2 = createEvolveRuntime(h2.deps);
     const r2 = await rt2.guard();
     expect(r2.report.ok).toBe(false);
-    expect(r2.report.steps[0].detail).toContain('src/engine/x.ts');
+    expect(r2.report.steps[0].detail).toContain('src/engine/classify.ts');
     expect(h2.calls.filter((c) => c.cmd === 'evolve_run')).toHaveLength(0);
 
     const h3 = harness(files, { evolve_run: runOk });

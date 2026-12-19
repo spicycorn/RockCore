@@ -12,6 +12,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { readFileBytes, writeFileBytes, listFilesInDir } from './tauri';
 import {
+  PROTECTED_FILES,
+  PROTECTED_PREFIXES,
   backupsToPrune,
   backupIdOf,
   diffSource,
@@ -165,13 +167,9 @@ export function createEvolveRuntime(overrides: Partial<EvolveRuntimeDeps> = {}):
   async function protectedSnapshot(): Promise<FileHash[]> {
     const env = await envOf();
     const out: FileHash[] = [];
-    const engineDir = joinWin(env.app_dir, 'src/engine');
-    for (const f of await listDirSafe(engineDir, 8, 4000)) {
-      const rel = relativeIn(env.app_dir, f.path);
-      if (rel == null || !isProtectedPath(rel)) continue;
-      out.push({ path: rel, sha256: await sha256Hex(await deps.readBytes(f.path)) });
-    }
-    for (const rel of ['scripts/perfBaseline.mjs', 'scripts/perfBaseline.hash.json']) {
+    // 与 guard.ts 同源：口径文件走精确清单，perfBaseline 两项从前缀清单里挑出"像文件"的那几条
+    const hardFiles = [...PROTECTED_FILES, ...PROTECTED_PREFIXES.filter((p) => !p.endsWith('/'))];
+    for (const rel of hardFiles) {
       try {
         const bytes = await deps.readBytes(joinWin(env.app_dir, rel));
         out.push({ path: rel, sha256: await sha256Hex(bytes) });

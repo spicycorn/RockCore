@@ -17,15 +17,34 @@ export interface SourceFile {
 
 /**
  * 受保护路径（相对工作副本 / 源码根）：
- *  - src/engine/       判定引擎（口径、枚举、配置）——改它等于改判定结果；
+ *  - 判定与口径文件（下面那份精确清单）——改它等于改判定结果。注意**不再按整条 src/engine/
+ *    目录拦**：同目录里不定义口径的文件（导入解析、成果表与 DXF 导出、柱状图排版、几何、
+ *    照片匹配）改起来照样要逐次确认；凡影响判定数值的，都会被门禁的**黄金哈希**阶段挡下
+ *    （perfBaseline 覆盖了 previewWorkbook / buildRockSegments / classifySegments /
+ *    judgeIntegrity / defaultConfig / enums，数值一改就红、应用不生效）。
  *  - scripts/perfBaseline.mjs + perfBaseline.hash.json  黄金哈希计算与基线；
  *  - evolve/src/       自进化核心本身（工具闸门/确认/审计/守卫）——不能靠改它绕过权限。
  */
 export const PROTECTED_PREFIXES = [
-  "src/engine/",
   "scripts/perfBaseline.mjs",
   "scripts/perfBaseline.hash.json",
   "evolve/src/",
+];
+
+/**
+ * 判定与口径文件（相对源码根的精确路径）。**边界只以这份清单为准**：evolveRuntime 采集随包
+ * 基线、prepare-evolve-runtime 写 meta.json 的 protectedHashes，两处都必须与这里一一对应——
+ * 清单与基线不一致会造成"改了口径文件却显示基线一致"的假绿，比误拦严重得多（一致性由
+ * app/src/engine/__tests__/repoTextGuards.test.ts 的文本守卫锁住）。
+ */
+export const PROTECTED_FILES = [
+  "src/engine/integrity.ts",
+  "src/engine/classify.ts",
+  "src/engine/classificationTable.ts",
+  "src/engine/f02Rules.ts",
+  "src/engine/config.ts",
+  "src/engine/enums.ts",
+  "src/engine/statsModel.ts",
 ];
 
 export function normalizeRelPath(p: string): string {
@@ -36,7 +55,8 @@ export function isProtectedPath(p: string): boolean {
   let rel = normalizeRelPath(p);
   if (rel === "" || rel.includes("..")) return false;
   if (rel.startsWith("app/")) rel = rel.slice(4);
-  return PROTECTED_PREFIXES.some((pre) => rel.startsWith(pre));
+  if (PROTECTED_PREFIXES.some((pre) => rel.startsWith(pre))) return true;
+  return PROTECTED_FILES.includes(rel);
 }
 
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -108,7 +128,7 @@ export interface GuardReport {
 }
 
 export const GUARD_STEP_TITLES: Record<GuardStepId, string> = {
-  protected: "受保护文件未改（判定引擎 / 黄金哈希基线 / evolve 核心）",
+  protected: "受保护文件未改（判定与口径文件 / 黄金哈希基线 / evolve 核心）",
   tsc: "TypeScript 类型检查",
   perf: "判定数值黄金哈希",
   build: "前端构建",

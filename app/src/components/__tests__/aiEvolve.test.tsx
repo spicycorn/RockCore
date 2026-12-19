@@ -155,13 +155,13 @@ describe('run_guard / apply_evolution / rollback_evolution', () => {
   it('apply_evolution：受保护文件被改且没解锁 → 直接拒绝，不跑门禁', async () => {
     runtime.sourceDiff.mockResolvedValueOnce({
       diff: {
-        files: [{ path: 'app/src/engine/x.ts', kind: 'modified', oldLines: 1, newLines: 2, deltaLines: 1 }],
+        files: [{ path: 'app/src/engine/classify.ts', kind: 'modified', oldLines: 1, newLines: 2, deltaLines: 1 }],
         added: 0,
         removed: 0,
         modified: 1,
         deltaLines: 1,
       },
-      changedProtected: ['app/src/engine/x.ts'],
+      changedProtected: ['app/src/engine/classify.ts'],
     });
     const res = (await tool('apply_evolution').handler({})) as { error?: string };
     expect(res.error).toContain('受保护文件被改动');
@@ -169,7 +169,7 @@ describe('run_guard / apply_evolution / rollback_evolution', () => {
 
     runtime.sourceDiff.mockResolvedValueOnce({
       diff: { files: [], added: 0, removed: 0, modified: 0, deltaLines: 0 },
-      changedProtected: ['app/src/engine/x.ts'],
+      changedProtected: ['app/src/engine/classify.ts'],
     });
     const ok = (await tool('apply_evolution').handler({ allowProtectedChanges: true })) as { ok?: boolean };
     expect(ok.ok).toBe(true);

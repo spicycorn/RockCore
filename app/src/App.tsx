@@ -52,6 +52,13 @@ function ViewSkeleton() {
 import { useApp, type TabKey } from './store/app';
 import { saveFileAs } from './lib/dialogs';
 import { bundledTemplate, isTauri, writeFileBytes } from './lib/tauri';
+import { installFrontDiagnostics } from './lib/frontDiagnostics';
+
+// 诊断采集必须赶在任何业务代码抛错之前装上，所以放模块顶层（比组件挂载更早一步）。
+// 测试环境不自动装：几十个 jsdom 用例文件各自挂监听与定时器只会互相干扰，用例里自己显式注入 send。
+if (import.meta.env.MODE !== 'test') {
+  installFrontDiagnostics();
+}
 
 export default function App() {
   const tasks = useApp((s) => s.tasks);

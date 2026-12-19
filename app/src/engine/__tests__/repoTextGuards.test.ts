@@ -146,3 +146,56 @@ describe('打包与发布：手动出单个安装包，标签与 Release 由人�
     expect(cache).toBeLessThan(prep);
   });
 });
+
+/**
+ * 自进化守卫的保护清单只能有一份（计划 E 的同源锁）。
+ * guard.ts 在 Vite root（app/）之外，`?raw` 会被拒，所以沿用本文件既有的运行时动态 import 取 node fs。
+ */
+describe('自进化守卫的保护清单只有一份（口径文件硬拦、其余 engine 文件放开）', () => {
+  let guardText = '';
+  let prepareText = '';
+  let runtimeText = '';
+
+  beforeAll(async () => {
+    const urlMod = await import('node:' + 'url');
+    const pathMod = await import('node:' + 'path');
+    const fsMod = (await import('node:' + 'fs')) as unknown as NodeFsLike;
+    const path = pathMod as unknown as {
+      dirname(p: string): string;
+      resolve(p: string, to: string): string;
+      join(...parts: string[]): string;
+    };
+    const here = path.dirname((urlMod as unknown as NodeUrlLike).fileURLToPath(import.meta.url));
+    // __tests__ → engine → src → app → 仓库根
+    const root = path.resolve(here, '../../../..');
+    guardText = fsMod.readFileSync(path.join(root, 'evolve/src/guard.ts'), 'utf8');
+    prepareText = fsMod.readFileSync(path.join(root, 'app/scripts/prepare-evolve-runtime.mjs'), 'utf8');
+    runtimeText = fsMod.readFileSync(path.join(root, 'app/src/lib/evolveRuntime.ts'), 'utf8');
+  });
+
+  const arrayOf = (src: string, name: string): string[] => {
+    const m = src.match(new RegExp(`(?:export )?const ${name} = \\[([\\s\\S]*?)\\n?\\]`));
+    return m ? [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1]) : [];
+  };
+
+  it('PROTECTED_PREFIXES 里不再有整条 src/engine/ 目录（否则不定义口径的文件被连坐）', () => {
+    const prefixes = arrayOf(guardText, 'PROTECTED_PREFIXES');
+    expect(prefixes).not.toContain('src/engine/');
+    expect(prefixes).toEqual(
+      expect.arrayContaining(['scripts/perfBaseline.mjs', 'scripts/perfBaseline.hash.json', 'evolve/src/']),
+    );
+  });
+
+  it('guard 的口径清单与 prepare 写进随包基线的那份逐字相同（不同源就是假绿）', () => {
+    const fromGuard = arrayOf(guardText, 'PROTECTED_FILES');
+    const fromPrepare = arrayOf(prepareText, 'PROTECTED_APP_FILES');
+    expect(fromGuard).toHaveLength(7);
+    expect(fromPrepare.sort()).toEqual([...fromGuard].sort());
+    expect(fromGuard).toContain('src/engine/integrity.ts');
+  });
+
+  it('evolveRuntime 按清单采集受保护哈希，不再整条扫 src/engine 目录', () => {
+    expect(runtimeText).toMatch(/PROTECTED_FILES/);
+    expect(runtimeText).not.toMatch(/joinWin\([^)]*'src\/engine'/);
+  });
+});

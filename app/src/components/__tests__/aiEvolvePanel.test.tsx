@@ -116,10 +116,12 @@ describe('自进化面板', () => {
   it('受保护文件被改时给出红色提示', async () => {
     runtime.sourceDiff.mockResolvedValueOnce({
       diff: { files: [], added: 0, removed: 0, modified: 0, deltaLines: 0 },
-      changedProtected: ['app/src/engine/x.ts'],
+      changedProtected: ['app/src/engine/classify.ts'],
     });
     await openPanel();
-    expect(await screen.findByText(/受保护文件被改动（默认拦截，需显式解锁）：app\/src\/engine\/x\.ts/)).toBeTruthy();
+    expect(
+      await screen.findByText(/受保护文件被改动（默认拦截，需显式解锁）：app\/src\/engine\/classify\.ts/),
+    ).toBeTruthy();
   });
 
   it('点「跑门禁」：显示每步结果', async () => {

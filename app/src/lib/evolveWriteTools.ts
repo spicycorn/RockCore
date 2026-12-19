@@ -876,7 +876,7 @@ export function buildWriteTools(deps: WriteToolDeps): ToolDefinition[] {
       name: 'write_source',
       title: '改自进化源码工作副本',
       description:
-        '把内容写进「自进化工作副本」（source/app）。只允许工作副本内的相对路径（不能 ../ 或绝对路径）。受保护文件（src/engine/ 判定引擎、scripts/perfBaseline.*、evolve/src/ 自进化核心）默认拒绝，确需改动必须显式传 allowProtected=true 并在说明里写清原因。改完要跑 run_guard 门禁，通过后再 apply_evolution 才会生效。',
+        '把内容写进「自进化工作副本」（source/app）。只允许工作副本内的相对路径（不能 ../ 或绝对路径）。受保护文件默认拒绝：判定与口径文件 src/engine/integrity.ts、classify.ts、classificationTable.ts、f02Rules.ts、config.ts、enums.ts、statsModel.ts，以及 scripts/perfBaseline.*（黄金哈希计算与基线）与 evolve/src/（自进化核心）。确需改动必须显式传 allowProtected=true 并在说明里写清原因。src/engine/ 下**其余**文件（excelImport 导入解析、segments 分段、reportExport / dxfExport 导出、columnModel 柱状图、sectionModel / holeGeometry / boreholeGeometry 几何、attachmentMatch 照片匹配、perfUtils）可以改，但会逐次确认；其中 excelImport 与 segments 凡改变判定数值都会被 run_guard 的黄金哈希阶段挡下。改完要跑 run_guard 门禁，通过后再 apply_evolution 才会生效。',
       params: {
         type: 'object',
         properties: {
@@ -897,7 +897,7 @@ export function buildWriteTools(deps: WriteToolDeps): ToolDefinition[] {
           const norm = normalizeRelPath(path);
           if (isProtectedPath(norm) && args.allowProtected !== true) {
             return {
-              error: `受保护文件不能直接改：${norm}（判定引擎 / 黄金哈希基线 / evolve 核心；确需改动请传 allowProtected=true 并说明原因）`,
+              error: `受保护文件不能直接改：${norm}（判定与口径文件 / 黄金哈希基线 / evolve 核心；src/engine/ 下其余文件不在拦截之列，但会逐次确认；确需改动请传 allowProtected=true 并说明原因）`,
             };
           }
           await runtime.writeSource(path, content);
@@ -911,7 +911,7 @@ export function buildWriteTools(deps: WriteToolDeps): ToolDefinition[] {
       name: 'run_guard',
       title: '跑自进化门禁',
       description:
-        '对工作副本跑门禁：受保护文件哈希（对照随包基线）→ tsc 类型检查 → 判定数值黄金哈希 → 前端构建。任何一步失败即停并返回每步详情。参数：allowProtectedChanges（可选，显式解锁受保护文件改动；默认拦截）。',
+        '对工作副本跑门禁：受保护文件哈希（对照随包基线，只含判定与口径文件）→ tsc 类型检查 → 判定数值黄金哈希（覆盖导入解析、分段、分类、完整性判定、默认参数、枚举）→ 前端构建。任何一步失败即停并返回每步详情。参数：allowProtectedChanges（可选，显式解锁受保护文件改动；默认拦截）。',
       params: { type: 'object', properties: { allowProtectedChanges: { type: 'boolean' } } },
       risk: 'write',
       impact: () => '将在工作副本里运行 tsc / 黄金哈希 / vite 构建（只读源码，不改数据库）',

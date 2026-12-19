@@ -12,7 +12,9 @@ tauri-build = { version = "2", features = [] }
 # 与 npm 侧同 minor：tauri CLI 会校验「npm 包版本 vs Rust crate 版本」必须同 major/minor，
 # 写 "2" 会每次拉最新 2.x（曾拉到 tauri 2.13.1 与 @tauri-apps/api 2.12.3 对不上而打包失败）。
 # 升级时两边要一起升：tauri ↔ @tauri-apps/api，tauri-plugin-dialog ↔ @tauri-apps/plugin-dialog。
-tauri = { version = "~2.12.3", features = [] }
+# devtools：让 release 包也能打开开发者工具。界面出问题时（尤其分不清是前端还是 Rust/数据层），
+# 现场看不到 console 就等于只能靠猜；代价是 exe 略增、用户也能开控制台——这是有意接受的取舍。
+tauri = { version = "~2.12.3", features = ["devtools"] }
 tauri-plugin-dialog = "~2.8.2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppDialog, Button, askConfirmAsync } from './ui';
 import { useApp } from '../store/app';
 import { getEvolveRuntime } from '../lib/evolveRuntime';
+import { diagnosticsSnapshot } from '../lib/frontDiagnostics';
 import type { GuardReport, SourceDiff } from '../../../evolve/src/index';
 import type { EvolveBackupEntry, EvolveEnv, EvolveMeta } from '../lib/evolveRuntime';
 
@@ -145,6 +146,25 @@ export function AiEvolvePanel() {
           <div className="mt-1 text-slate-500">
             AI 用 read_source / write_source 改工作副本，用 run_guard 跑门禁，用 apply_evolution 应用（确认 → 备份 →
             替换 web/ → 重新载入）；每次应用前都会弹确认，失败不生效。 备份保留最近 3 份，可随时回滚。
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <Button
+              className="h-6 px-2 text-xs"
+              onClick={() => {
+                const text = [
+                  `RockCore 诊断信息 · ${new Date().toISOString()}`,
+                  `随包版本 ${meta?.nodeVersion ?? '—'} · 生效前端 ${env?.web_dir ?? '—'}`,
+                  diagnosticsSnapshot(),
+                ].join('\n');
+                void navigator.clipboard.writeText(text).then(
+                  () => toast('success', '诊断信息已复制，直接贴给 AI（已脱敏，不含孔号与数值）'),
+                  () => toast('error', '复制失败：请改用 F12 控制台看错误'),
+                );
+              }}
+            >
+              复制诊断信息
+            </Button>
+            <span className="text-xs text-slate-500">界面出问题时点它，把最近的前端错误交给 AI 定位</span>
           </div>
         </div>
 
