@@ -128,12 +128,14 @@ describe('体积与文件名显示', () => {
   });
 
   it('备份文件名带日期与时分，同一天多次备份不会互相覆盖', () => {
-    const a = suggestBackupName(Date.parse('2026-12-16T13:05:00+08:00'));
+    // 备份文件名用本地时间（给用户看的）。断言也要从"本地时间"构造：
+    // 之前写死带 +08:00 的 UTC 时刻，在 CI（UTC 时区）会落到前一天，把门禁跑红过。
+    const a = suggestBackupName(new Date(2026, 11, 16, 13, 5).getTime()); // 本地 2026-12-16 13:05
     expect(a).toMatch(/^rockcore-备份-\d{8}-\d{4}\.db$/);
-    expect(a).toContain('20261216');
-    expect(backupStamp(Date.parse('2026-01-02T03:04:00+08:00'))).toContain('20260102');
-    expect(suggestBackupName(Date.parse('2026-12-16T13:05:00+08:00'))).not.toBe(
-      suggestBackupName(Date.parse('2026-12-16T18:05:00+08:00')),
+    expect(a).toBe('rockcore-备份-20261216-1305.db');
+    expect(backupStamp(new Date(2026, 0, 2, 3, 4).getTime())).toBe('20260102-0304');
+    expect(suggestBackupName(new Date(2026, 11, 16, 13, 5).getTime())).not.toBe(
+      suggestBackupName(new Date(2026, 11, 16, 18, 5).getTime()),
     );
   });
 });
