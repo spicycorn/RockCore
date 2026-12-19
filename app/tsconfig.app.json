@@ -17,7 +17,10 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "vitest": ["./node_modules/vitest"]
+    }
   },
-  "include": ["src"]
+  "include": ["src", "../evolve/src"]
 }

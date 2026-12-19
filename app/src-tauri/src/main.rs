@@ -26,8 +26,12 @@ use rusqlite::{params_from_iter, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::thread;
 use tauri::Manager;
 
 /// 应用数据库：单连接 + 互斥锁（锁跨整个命令/事务，天然串行）。
@@ -613,12 +617,492 @@ fn apply_pending_restore(db: &Path) -> Option<String> {
     }
 }
 
+// ─────────────────────── 阶段 5：自进化（前端热更运行时）───────────────────────
+// 前端不再只能来自内置 dist：启动时若可写目录下的 web/ 可用，就由本进程在 127.0.0.1 随机端口
+// 起一个只读静态服务并让主窗口加载它（仅 release；dev 仍走 devUrl）。
+// web/ 缺失或损坏时，先用随包种子的前端（evolve-runtime/source/initial-web）播种；播不了就回退
+// 内置 dist（窗口仍用 WebviewUrl::App）。AI 改的是 source/app 工作副本，门禁过了之后
+// evolve_deploy_web 把该工作副本构建出的 dist 整体换进 web/（先把旧 web/ 备份到 web-backups/<id>/），
+// evolve_reload 让主窗口跳到本地服务地址；evolve_restore_backup / evolve_prune_backups 负责回滚。
+
+const WEB_CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self' blob:; connect-src 'self' https: http:";
+static WEB_PORT: AtomicU16 = AtomicU16::new(0);
+
+/// 软件根目录（exe 同目录可写则用它；否则应用配置目录；都没有就当前目录）——与数据库位置同一口径。
+fn app_base_dir(app: &tauri::AppHandle) -> PathBuf {
+    let appdata = app.path().app_config_dir().ok();
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    exe_dir
+        .filter(|d| dir_writable(d))
+        .or(appdata)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn web_ready(dir: &Path) -> bool {
+    dir.join("index.html").is_file() && dir.join("assets").is_dir()
+}
+
+fn clear_dir(dir: &Path) -> Result<(), String> {
+    if dir.is_dir() {
+        fs::remove_dir_all(dir).map_err(|e| format!("清理目录失败（{}）：{e}", dir.display()))?;
+    }
+    Ok(())
+}
+
+/// 递归复制目录；返回复制出去的字节数（列备份清单与自进化面板用）
+fn copy_dir_all(src: &Path, dst: &Path) -> Result<u64, String> {
+    fs::create_dir_all(dst).map_err(|e| format!("创建目录失败（{}）：{e}", dst.display()))?;
+    let mut bytes: u64 = 0;
+    let entries = fs::read_dir(src).map_err(|e| format!("读目录失败（{}）：{e}", src.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("读目录项失败：{e}"))?;
+        let ty = entry.file_type().map_err(|e| format!("读文件类型失败：{e}"))?;
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            bytes += copy_dir_all(&entry.path(), &to)?;
+        } else if ty.is_file() {
+            let n = fs::copy(entry.path(), &to)
+                .map_err(|e| format!("复制文件失败（{}）：{e}", entry.path().display()))?;
+            bytes += n;
+        }
+    }
+    Ok(bytes)
+}
+
+fn sanitize_web_id(id: &str) -> Option<&str> {
+    if id.is_empty() || id.len() > 40 {
+        return None;
+    }
+    if id
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        Some(id)
+    } else {
+        None
+    }
+}
+
+#[derive(serde::Serialize)]
+struct EvolveEnv {
+    base_dir: String,
+    web_dir: String,
+    backups_dir: String,
+    source_dir: String,
+    app_dir: String,
+    node_path: String,
+    initial_web_dir: String,
+}
+
+fn evolve_env_of(app: &tauri::AppHandle) -> EvolveEnv {
+    let base = app_base_dir(app);
+    let runtime = app
+        .path()
+        .resource_dir()
+        .map(|d| d.join("evolve-runtime"))
+        .unwrap_or_else(|_| base.join("evolve-runtime"));
+    let source_dir = runtime.join("source");
+    EvolveEnv {
+        base_dir: base.display().to_string(),
+        web_dir: base.join("web").display().to_string(),
+        backups_dir: base.join("web-backups").display().to_string(),
+        app_dir: source_dir.join("app").display().to_string(),
+        source_dir: source_dir.display().to_string(),
+        node_path: runtime.join("node").join("node.exe").display().to_string(),
+        initial_web_dir: source_dir.join("initial-web").display().to_string(),
+    }
+}
+
+/// web/ 缺失或损坏时，用随包种子的前端播种（资源 evolve-runtime/source/initial-web）
+fn seed_web_if_needed(app: &tauri::AppHandle) -> bool {
+    let env = evolve_env_of(app);
+    let web = PathBuf::from(&env.web_dir);
+    if web_ready(&web) {
+        return true;
+    }
+    let seed = PathBuf::from(&env.initial_web_dir);
+    if !web_ready(&seed) {
+        return false;
+    }
+    let _ = clear_dir(&web);
+    copy_dir_all(&seed, &web).is_ok() && web_ready(&web)
+}
+
+fn mime_of(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        Some("ico") => "image/x-icon",
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
+        Some("wasm") => "application/wasm",
+        _ => "application/octet-stream",
+    }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn write_http(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: {WEB_CSP}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
+}
+
+fn handle_http(mut stream: TcpStream, root: &Path) {
+    let mut buf = [0u8; 8192];
+    let Ok(n) = stream.read(&mut buf) else {
+        return;
+    };
+    let req = String::from_utf8_lossy(&buf[..n]);
+    let first = req.lines().next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("/");
+    if method != "GET" && method != "HEAD" {
+        write_http(
+            &mut stream,
+            "405 Method Not Allowed",
+            "text/plain; charset=utf-8",
+            b"method not allowed",
+        );
+        return;
+    }
+    let path_only = target.split('?').next().unwrap_or("/");
+    let decoded = percent_decode(path_only);
+    let rel = decoded.trim_start_matches('/');
+    // 只允许 web 目录内的普通文件：拒绝 .. / 反斜杠，避免路径逃逸
+    if decoded.contains("..") || decoded.contains('\\') {
+        write_http(
+            &mut stream,
+            "400 Bad Request",
+            "text/plain; charset=utf-8",
+            b"bad path",
+        );
+        return;
+    }
+    let rel_final = if rel.is_empty() || rel.ends_with('/') {
+        format!("{rel}index.html")
+    } else {
+        rel.to_string()
+    };
+    let file = root.join(&rel_final);
+    if !file.is_file() {
+        write_http(
+            &mut stream,
+            "404 Not Found",
+            "text/plain; charset=utf-8",
+            b"not found",
+        );
+        return;
+    }
+    match fs::read(&file) {
+        Ok(bytes) => {
+            let body: &[u8] = if method == "HEAD" { b"" } else { &bytes };
+            write_http(&mut stream, "200 OK", mime_of(&file), body);
+        }
+        Err(_) => write_http(
+            &mut stream,
+            "500 Internal Server Error",
+            "text/plain; charset=utf-8",
+            b"read failed",
+        ),
+    }
+}
+
+fn start_web_server(web_dir: PathBuf) -> Option<u16> {
+    let listener = TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            if let Ok(stream) = stream {
+                let root = web_dir.clone();
+                let _ = thread::Builder::new()
+                    .name("evolve-web".to_string())
+                    .spawn(move || handle_http(stream, &root));
+            }
+        }
+    });
+    Some(port)
+}
+
+/// 保证本地静态服务在跑（必要时先播种 web/）；返回可访问的 URL，不可用返回 None
+fn ensure_web_served(app: &tauri::AppHandle) -> Option<String> {
+    let port = WEB_PORT.load(Ordering::Relaxed);
+    if port != 0 {
+        return Some(format!("http://127.0.0.1:{port}/index.html"));
+    }
+    let env = evolve_env_of(app);
+    let web = PathBuf::from(&env.web_dir);
+    if !web_ready(&web) && !seed_web_if_needed(app) {
+        return None;
+    }
+    let p = start_web_server(web)?;
+    WEB_PORT.store(p, Ordering::Relaxed);
+    Some(format!("http://127.0.0.1:{p}/index.html"))
+}
+
+#[tauri::command]
+fn evolve_env(app: tauri::AppHandle) -> EvolveEnv {
+    evolve_env_of(&app)
+}
+
+#[tauri::command]
+fn evolve_serve(app: tauri::AppHandle) -> Result<String, String> {
+    ensure_web_served(&app)
+        .ok_or_else(|| "还没有可用的前端（web/ 与随包种子都不可用）".to_string())
+}
+
+#[tauri::command]
+fn evolve_reload(app: tauri::AppHandle) -> Result<String, String> {
+    let url = ensure_web_served(&app)
+        .ok_or_else(|| "还没有可用的前端（web/ 与随包种子都不可用）".to_string())?;
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    win.eval(&format!("window.location.replace('{url}')"))
+        .map_err(|e| format!("跳转失败：{e}"))?;
+    Ok(url)
+}
+
+#[derive(serde::Serialize)]
+struct EvolveRun {
+    ok: bool,
+    code: i32,
+    output: String,
+}
+
+fn run_evolve_node(app: &tauri::AppHandle, args: &[&str]) -> Result<EvolveRun, String> {
+    use std::process::Command;
+    let env = evolve_env_of(app);
+    let node = PathBuf::from(&env.node_path);
+    if !node.is_file() {
+        return Err(format!("找不到内置 node：{}", env.node_path));
+    }
+    let mut cmd = Command::new(&node);
+    cmd.args(args).current_dir(&env.app_dir);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW：别闪黑框
+    }
+    let out = cmd.output().map_err(|e| format!("启动内置 node 失败：{e}"))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    if !err.trim().is_empty() {
+        text.push('\n');
+        text.push_str(&err);
+    }
+    // 输出截到约 20000 字符（头尾都留：错误通常在尾部）
+    let trimmed: String = if text.chars().count() > 20000 {
+        let chars: Vec<char> = text.chars().collect();
+        let head: String = chars[..12000].iter().collect();
+        let tail: String = chars[chars.len() - 7000..].iter().collect();
+        format!("{head}\n…（中间省略）…\n{tail}")
+    } else {
+        text
+    };
+    Ok(EvolveRun {
+        ok: out.status.success(),
+        code: out.status.code().unwrap_or(-1),
+        output: trimmed,
+    })
+}
+
+/// 白名单构建命令（参数写死，前端只传 kind）：
+///   tsc   → 源码类型检查（tsconfig.guard.json，排除测试）
+///   build → vite build（产物在 source/app/dist）
+///   perf  → 判定数值黄金哈希基线（失败=判定口径被动过）
+#[tauri::command]
+fn evolve_run(app: tauri::AppHandle, kind: String) -> Result<EvolveRun, String> {
+    match kind.as_str() {
+        "tsc" => run_evolve_node(
+            &app,
+            &[
+                "node_modules/typescript/bin/tsc",
+                "-p",
+                "tsconfig.guard.json",
+                "--noEmit",
+            ],
+        ),
+        "build" => run_evolve_node(&app, &["node_modules/vite/bin/vite.js", "build"]),
+        "perf" => run_evolve_node(&app, &["scripts/perfBaseline.mjs"]),
+        other => Err(format!("不允许的自进化命令：{other}")),
+    }
+}
+
+#[derive(serde::Serialize)]
+struct BackupEntry {
+    id: String,
+    files: u32,
+    bytes: u64,
+}
+
+fn count_files(dir: &Path) -> (u32, u64) {
+    let mut files = 0u32;
+    let mut bytes = 0u64;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    for entry in entries.flatten() {
+        let Ok(ty) = entry.file_type() else { continue };
+        if ty.is_dir() {
+            let (f, b) = count_files(&entry.path());
+            files += f;
+            bytes += b;
+        } else if ty.is_file() {
+            files += 1;
+            bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    (files, bytes)
+}
+
+#[tauri::command]
+fn evolve_backups(app: tauri::AppHandle) -> Vec<BackupEntry> {
+    let env = evolve_env_of(&app);
+    let dir = PathBuf::from(&env.backups_dir);
+    let mut out: Vec<BackupEntry> = Vec::new();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let id = entry.file_name().to_string_lossy().to_string();
+        let (files, bytes) = count_files(&entry.path());
+        out.push(BackupEntry { id, files, bytes });
+    }
+    out.sort_by(|a, b| b.id.cmp(&a.id));
+    out
+}
+
+/// 把工作副本的构建产物（source/app/dist）整体换进 web/；换之前先把当前可用的 web/ 备份成
+/// web-backups/<backup_id>/（backup_id 由前端给，必须只含字母数字-_）。
+#[tauri::command]
+fn evolve_deploy_web(app: tauri::AppHandle, backup_id: String) -> Result<u64, String> {
+    let env = evolve_env_of(&app);
+    let dist = PathBuf::from(&env.app_dir).join("dist");
+    if !web_ready(&dist) {
+        return Err("工作副本还没有构建产物（source/app/dist 缺失或不完整）".to_string());
+    }
+    let web = PathBuf::from(&env.web_dir);
+    let backups = PathBuf::from(&env.backups_dir);
+    if web_ready(&web) {
+        let id = sanitize_web_id(&backup_id)
+            .ok_or_else(|| "备份 id 不合法（只允许字母数字-_，≤40）".to_string())?;
+        let target = backups.join(id);
+        clear_dir(&target)?;
+        copy_dir_all(&web, &target)?;
+    }
+    clear_dir(&web)?;
+    let bytes = copy_dir_all(&dist, &web)?;
+    if !web_ready(&web) {
+        return Err("部署后 web/ 不完整（index.html 或 assets/ 缺失）".to_string());
+    }
+    Ok(bytes)
+}
+
+#[tauri::command]
+fn evolve_restore_backup(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    let env = evolve_env_of(&app);
+    let id = sanitize_web_id(&id).ok_or_else(|| "备份 id 不合法".to_string())?;
+    let src = PathBuf::from(&env.backups_dir).join(id);
+    if !web_ready(&src) {
+        return Err("这个备份不完整（缺 index.html 或 assets/）".to_string());
+    }
+    let web = PathBuf::from(&env.web_dir);
+    clear_dir(&web)?;
+    copy_dir_all(&src, &web)?;
+    if !web_ready(&web) {
+        return Err("回滚后 web/ 不完整".to_string());
+    }
+    Ok(())
+}
+
+/// 只保留最新 keep 个备份，旧的删掉；返回删掉的个数
+#[tauri::command]
+fn evolve_prune_backups(app: tauri::AppHandle, keep: u32) -> u32 {
+    let env = evolve_env_of(&app);
+    let dir = PathBuf::from(&env.backups_dir);
+    let mut ids: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            if entry.path().is_dir() {
+                ids.push(entry.file_name().to_string_lossy().to_string());
+            }
+        }
+    }
+    ids.sort_by(|a, b| b.cmp(a));
+    let mut removed = 0u32;
+    for id in ids.into_iter().skip(keep as usize) {
+        if fs::remove_dir_all(dir.join(&id)).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn evolve_window(
+    app: &tauri::AppHandle,
+    external: Option<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let url = match external {
+        Some(url) => tauri::WebviewUrl::External(tauri::Url::parse(&url)?),
+        None => tauri::WebviewUrl::App("index.html".into()),
+    };
+    tauri::WebviewWindowBuilder::new(app, "main", url)
+        .title("RockCore · 岩心围岩评价")
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(1100.0, 700.0)
+        .center()
+        .build()?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let path = resolve_db_path(&app.handle().clone());
+            let handle = app.handle().clone();
+            let path = resolve_db_path(&handle);
             // 有待换身的备份就先换身——必须赶在任何连接打开库文件之前做，那时文件没被占用
             if let Some(reason) = apply_pending_restore(&path) {
                 app.manage::<DbState>(Err(format!("从备份恢复没有完成：{reason}")));
@@ -635,6 +1119,14 @@ fn main() {
                 })
             })();
             app.manage(state);
+            // 阶段 5：release 下优先用可写 web/（缺失时先用随包种子播种），不可用就回退内置 dist；
+            // dev（debug_assertions）始终走 devUrl（WebviewUrl::App("index.html")）。
+            let external = if cfg!(debug_assertions) {
+                None
+            } else {
+                ensure_web_served(&handle)
+            };
+            evolve_window(&handle, external)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -648,7 +1140,15 @@ fn main() {
             backup_database,
             verify_backup,
             stage_restore,
-            db_sizes
+            db_sizes,
+            evolve_env,
+            evolve_serve,
+            evolve_reload,
+            evolve_run,
+            evolve_backups,
+            evolve_deploy_web,
+            evolve_restore_backup,
+            evolve_prune_backups
         ])
         .run(tauri::generate_context!())
         .expect("RockCore 启动失败");

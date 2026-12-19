@@ -3,7 +3,7 @@
  * 菜单项与右键、快捷键共用同一批动作。
  */
 
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react';
 import {
   ConfirmHost,
   ContextMenuHost,
@@ -19,6 +19,10 @@ import { fontScaleLabel, toneForTab } from './lib/theme';
 import { canCancelTask, taskPercent, type ProgressTask } from './engine/perfUtils';
 import { Sidebar } from './components/Sidebar';
 import { ImportFlowHost, startImport, useGlobalDrop } from './components/ImportFlow';
+import { AiDrawer, toggleAiDrawer } from './components/AiDrawer';
+import { isAiBusy, subscribeAiBusy } from './components/AiConfirm';
+import { PluginManager, openPluginManager } from './components/PluginManager';
+import { AiEvolvePanel, openAiEvolvePanel } from './components/AiEvolvePanel';
 
 // ── 视图全部懒加载（计划 14·S3）───────────────────────────────────────────
 // 九个视图原本全在首屏 chunk 里，连带把 three（三维）、echarts（图表）、exceljs（读写表）
@@ -65,6 +69,7 @@ export default function App() {
   const dbStatus = useApp((s) => s.dbStatus);
   const busy = useApp((s) => s.busy);
   const toast = useApp((s) => s.toast);
+  const aiBusy = useSyncExternalStore(subscribeAiBusy, isAiBusy);
 
   useEffect(() => {
     void init();
@@ -74,6 +79,11 @@ export default function App() {
   // Ctrl+I 导入；Ctrl+1..9 切视图（与标签页顺序同源，见 lib/views.ts）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        toggleAiDrawer();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
         e.preventDefault();
         startImport();
@@ -213,6 +223,30 @@ export default function App() {
         <button type="button" className="px-3 h-full text-[0.8125rem] hover:bg-white/10" onClick={helpMenu}>
           帮助
         </button>
+        <button
+          type="button"
+          className="px-3 h-full text-[0.8125rem] hover:bg-white/10"
+          title="AI 助手（Ctrl+Shift+I）"
+          onClick={toggleAiDrawer}
+        >
+          AI 助手
+        </button>
+        <button
+          type="button"
+          className="px-3 h-full text-[0.8125rem] hover:bg-white/10"
+          title="插件管理（热插拔）"
+          onClick={openPluginManager}
+        >
+          插件
+        </button>
+        <button
+          type="button"
+          className="px-3 h-full text-[0.8125rem] hover:bg-white/10"
+          title="自进化（前端热更）：状态 / 门禁 / 回滚"
+          onClick={openAiEvolvePanel}
+        >
+          自进化
+        </button>
         {/* 面包屑：现在在哪个项目、哪个孔、哪个页——多窗口并排时不至于认错孔 */}
         <div className="ml-4 flex items-center gap-1.5 text-[0.75rem] text-white/75 min-w-0">
           <Icon name="project" className="opacity-80" />
@@ -229,48 +263,52 @@ export default function App() {
       </header>
 
       <div className="flex-1 flex min-h-0">
-        {sidebarCollapsed ? (
-          <div className="w-8 shrink-0 border-r border-line bg-surface flex flex-col items-center pt-1.5 gap-1">
-            <button
-              type="button"
-              className="size-6 rounded hover:bg-primary-50 text-slate-500 inline-flex items-center justify-center"
-              title="展开项目树（Ctrl+B）"
-              aria-label="展开项目树"
-              onClick={toggleSidebar}
-            >
-              <Icon name="chevronRight" className="text-[1.1em]" />
-            </button>
-            <span className="rc-section-label [writing-mode:vertical-rl] text-[0.625rem] mt-1">项目树已折叠</span>
-          </div>
-        ) : (
-          <Sidebar />
-        )}
-        <main className="flex-1 flex flex-col min-w-0 bg-surface-alt">
-          <Tabs<TabKey>
-            active={activeTab}
-            onChange={setTab}
-            items={VIEW_TABS.map((v) => ({
-              key: v.key,
-              label: v.label,
-              icon: v.icon,
-              hint: `${v.hint}（Ctrl+${VIEW_TABS.indexOf(v) + 1}）`,
-              tone: toneForTab({ hasBorehole: borehole != null, loading: dataLoading }),
-            }))}
-          />
-          <div className="flex-1 min-h-0">
-            <Suspense fallback={<ViewSkeleton />}>
-              {activeTab === 'import' && <ImportView />}
-              {activeTab === 'runs' && <RunStatsView />}
-              {activeTab === 'segments' && <SegmentsView />}
-              {activeTab === 'column' && <Borehole3DView />}
-              {activeTab === 'chart' && <ColumnChartView />}
-              {activeTab === 'stats' && <StatsView />}
-              {activeTab === 'report' && <ReportView />}
-              {activeTab === 'section' && <SectionView />}
-              {activeTab === 'settings' && <SettingsView />}
-            </Suspense>
-          </div>
-        </main>
+        {/* AI 执行写/操作期间锁定主界面交互，避免和 AI 抢着改库（AI 抽屉仍可操作） */}
+        <div className={aiBusy ? 'flex-1 flex min-h-0 pointer-events-none opacity-60' : 'flex-1 flex min-h-0'}>
+          {sidebarCollapsed ? (
+            <div className="w-8 shrink-0 border-r border-line bg-surface flex flex-col items-center pt-1.5 gap-1">
+              <button
+                type="button"
+                className="size-6 rounded hover:bg-primary-50 text-slate-500 inline-flex items-center justify-center"
+                title="展开项目树（Ctrl+B）"
+                aria-label="展开项目树"
+                onClick={toggleSidebar}
+              >
+                <Icon name="chevronRight" className="text-[1.1em]" />
+              </button>
+              <span className="rc-section-label [writing-mode:vertical-rl] text-[0.625rem] mt-1">项目树已折叠</span>
+            </div>
+          ) : (
+            <Sidebar />
+          )}
+          <main className="flex-1 flex flex-col min-w-0 bg-surface-alt">
+            <Tabs<TabKey>
+              active={activeTab}
+              onChange={setTab}
+              items={VIEW_TABS.map((v) => ({
+                key: v.key,
+                label: v.label,
+                icon: v.icon,
+                hint: `${v.hint}（Ctrl+${VIEW_TABS.indexOf(v) + 1}）`,
+                tone: toneForTab({ hasBorehole: borehole != null, loading: dataLoading }),
+              }))}
+            />
+            <div className="flex-1 min-h-0">
+              <Suspense fallback={<ViewSkeleton />}>
+                {activeTab === 'import' && <ImportView />}
+                {activeTab === 'runs' && <RunStatsView />}
+                {activeTab === 'segments' && <SegmentsView />}
+                {activeTab === 'column' && <Borehole3DView />}
+                {activeTab === 'chart' && <ColumnChartView />}
+                {activeTab === 'stats' && <StatsView />}
+                {activeTab === 'report' && <ReportView />}
+                {activeTab === 'section' && <SectionView />}
+                {activeTab === 'settings' && <SettingsView />}
+              </Suspense>
+            </div>
+          </main>
+        </div>
+        <AiDrawer />
       </div>
 
       {/* 状态栏 */}
@@ -278,6 +316,7 @@ export default function App() {
         <div className="h-6 flex items-center gap-4 px-3">
           <span>{borehole != null ? `钻孔 ${borehole.number}` : '未选择钻孔'}</span>
           <span>{busy ?? ''}</span>
+          {aiBusy && <span className="text-amber-700">AI 正在执行操作，界面已暂时锁定…</span>}
           {/* 备份状态常驻状态栏：只在真的超阈值时才用黄色，点一下直达设置页 */}
           {dbStatus?.overdue === true && (
             <button
@@ -312,6 +351,8 @@ export default function App() {
       <ConfirmHost />
       <ToastHost />
       <ImportFlowHost />
+      <PluginManager />
+      <AiEvolvePanel />
     </div>
   );
 }

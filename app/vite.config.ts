@@ -11,6 +11,10 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     watch: { ignored: ['**/src-tauri/**'] },
+    fs: {
+      // evolve/ 是仓库根的通用核心（在 app 之外）：dev 时也要能读到它
+      allow: ['..'],
+    },
   },
   build: {
     target: 'es2022',
@@ -49,7 +53,7 @@ export default defineConfig({
     environment: 'node',
     // .tsx 必须在采集范围内：只写 *.test.ts 的话，界面交互用例会被静默跳过——
     // 测试全绿、数字好看，实际一条都没跑，这是最坏的一种"通过"
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', '../evolve/src/**/*.test.ts'],
     // jsdom 缺 ResizeObserver / scrollIntoView，虚拟表格要靠它们量尺寸；垫片见 src/test/domSetup.ts。
     // 注意键名是 setupFiles（写成 setup 会被静默忽略——踩过一次，症状是"环境少 API"的假失败）
     setupFiles: ['src/test/domSetup.ts'],

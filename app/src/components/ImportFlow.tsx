@@ -99,10 +99,6 @@ export function ImportFlowHost() {
     // 这里显式包一层 void，把"不等待"写成看得见的决定（内部 run() 自己有 try/catch 与 toast）。
     trigger = (p?: string | string[]): void => {
       void (async (): Promise<void> => {
-        if (useApp.getState().boreholeId == null) {
-          toast('warn', '请先在左侧选择（或新建）一个钻孔，再导入数据');
-          return;
-        }
         const paths = typeof p === 'string' ? [p] : (p ?? (await pickExcelFiles()));
         if (paths == null || paths.length === 0) return;
         // 多选（≥2 个文件）走批量：归属按各文件表内孔号，不再受"当前选中孔"支配
@@ -148,6 +144,8 @@ export function ImportFlowHost() {
   /** 孔号在项目里找不到对应钻孔：必须显式勾选新建，或改选目标孔，不允许静默写入 */
   const unknownHoleNo = templateNo != null && matchedBorehole == null;
   const targetIsNew = unknownHoleNo && createNewHole;
+  /** 表内没填孔号时只能落到当前选中孔；没选孔就不放行（不猜要写进哪个孔） */
+  const noHoleNoTarget = templateNo == null && selectedBorehole == null;
   /** 参数比对的目标孔：新建场景没有现值；否则优先 Excel 对应的孔，退化到当前选中孔 */
   const targetBorehole = targetIsNew ? null : (matchedBorehole ?? selectedBorehole);
   const holeParams = preview?.holeParams ?? {};
@@ -162,7 +160,7 @@ export function ImportFlowHost() {
     preview != null &&
     preview.error == null &&
     blockedCount === 0 &&
-    boreholeId != null &&
+    !noHoleNoTarget &&
     !(unknownHoleNo && !createNewHole);
 
   const visibleRows =
@@ -217,8 +215,10 @@ export function ImportFlowHost() {
                 blockedCount > 0
                   ? '存在阻断问题行，修正后重新导入'
                   : unknownHoleNo && !createNewHole
-                    ? '孔号在项目里不存在：勾选「按该孔号新建钻孔」，或先在左侧选中要写入的钻孔'
-                    : '写入数据库（替换该钻孔旧批次）'
+                    ? '孔号在项目里不存在：勾选「按该孔号新建钻孔」'
+                    : noHoleNoTarget
+                      ? '表内没填孔号，左侧也未选钻孔：先在左侧选一个钻孔，或把孔号填进 B1'
+                      : '写入数据库（替换该钻孔旧批次）'
               }
               onClick={(): void => {
                 // 写库失败必须看得见：这个 handler 内部已有 try/catch/finally，
@@ -229,14 +229,28 @@ export function ImportFlowHost() {
                   try {
                     const store = useApp.getState();
                     let wroteParams = 0;
+                    const targetId = targetIsNew ? null : (matchedBorehole?.id ?? boreholeId ?? null);
                     if (targetIsNew && templateNo != null) {
                       // 陌生孔号：先按模板参数建孔（建完自动切到该孔），再导入数据
                       const newId = await store.createBoreholeFromTemplate(templateNo, holeParams);
                       if (newId == null) throw new Error('新建钻孔失败（未选择项目？）');
-                    } else if (writeParams && paramEntries.length > 0 && boreholeId != null) {
-                      wroteParams = await store.applyTemplateParams(boreholeId, holeParams);
+                      await store.commitImport(
+                        preview,
+                        path?.split(/[\\/]/).pop() ?? '',
+                        Number(startDepth) || 0,
+                        newId,
+                      );
+                    } else {
+                      if (writeParams && paramEntries.length > 0 && targetId != null) {
+                        wroteParams = await store.applyTemplateParams(targetId, holeParams);
+                      }
+                      await store.commitImport(
+                        preview,
+                        path?.split(/[\\/]/).pop() ?? '',
+                        Number(startDepth) || 0,
+                        targetId ?? undefined,
+                      );
                     }
-                    await store.commitImport(preview, path?.split(/[\\/]/).pop() ?? '', Number(startDepth) || 0);
                     setOpen(false);
                     if (targetIsNew) toast('success', `已按孔号「${templateNo}」新建钻孔并导入`);
                     else if (wroteParams > 0) toast('success', `已随表写入 ${wroteParams} 项孔参数`);
@@ -289,14 +303,16 @@ export function ImportFlowHost() {
               className={
                 unknownHoleNo
                   ? 'rc-notice rc-notice-block'
-                  : boreholeMismatch
-                    ? 'rc-notice rc-notice-warn'
+                  : noHoleNoTarget
+                    ? 'rc-notice rc-notice-block'
                     : 'rc-notice rc-notice-idle'
               }
             >
               {templateNo == null ? (
                 <div className="text-slate-500">
-                  Excel 第 1 行没填孔号——数据将写入当前选中钻孔「{selectedBorehole?.number ?? '—'}」，孔参数保持不变。
+                  {selectedBorehole == null
+                    ? 'Excel 第 1 行没填孔号，左侧也没有选中钻孔——请在左侧选一个钻孔再导入（或把孔号填进 B1）。'
+                    : `Excel 第 1 行没填孔号——数据将写入当前选中钻孔「${selectedBorehole.number}」，孔参数保持不变。`}
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
@@ -316,9 +332,10 @@ export function ImportFlowHost() {
                     </label>
                   )}
                   {!unknownHoleNo && boreholeMismatch && (
-                    <span className="font-medium text-red-600">
-                      与当前选中「{selectedBorehole?.number}」不一致——数据仍会写入选中孔；若要导入「{templateNo}
-                      」，请先在左侧选中它。
+                    <span className="font-medium text-amber-700">
+                      与左侧选中的「{selectedBorehole?.number}」不同——本次写入 Excel 孔号对应的「
+                      {matchedBorehole?.number}
+                      」。
                     </span>
                   )}
                   {paramEntries.length > 0 && !targetIsNew && (

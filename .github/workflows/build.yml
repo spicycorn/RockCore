@@ -67,6 +67,19 @@ jobs:
         working-directory: app/src-tauri
         run: cargo check
 
+      - name: 缓存便携 node 下载（自进化运行时用）
+        uses: actions/cache@v4
+        with:
+          path: app/.evolve-runtime-cache
+          key: evolve-runtime-node-${{ runner.os }}-${{ hashFiles('app/package-lock.json') }}
+
+      # 自进化要「自带源码 + 工具链」：便携 node + 精简 node_modules + 前端源码快照 → app/src-tauri/evolve-runtime/
+      # 实测体积写进 evolve-runtime/meta.json（本机读得到，CI 日志里也有汇总行）
+      - name: 准备自进化运行时（含 tauri.conf 的 evolve-runtime 资源）
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_installer) }}
+        working-directory: app
+        run: node scripts/prepare-evolve-runtime.mjs
+
       # 推 main 与手动勾选打包时出安装包；PR 不打包（只跑门禁）。
       # 产物只进 Actions 的 Artifacts；**不创建标签、不创建 Release**，那两件事由维护者在网页上自己做。
       - name: Tauri 打包 NSIS 安装包（推 main 或手动触发且勾选打包）

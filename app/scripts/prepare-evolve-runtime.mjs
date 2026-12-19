@@ -1,0 +1,379 @@
+#!/usr/bin/env node
+/**
+ * 阶段 5·S1：准备「自进化运行时」staging 目录（随安装包资源发布）。
+ *
+ * 产出 <app>/src-tauri/evolve-runtime/：
+ *   source/app/          前端源码快照（index.html、src/、public/、vite.config.ts、tsconfig*.json、package.json、
+ *                        scripts/perfBaseline.mjs + 黄金哈希）＋ 精简 node_modules（放在 source/app/node_modules，
+ *                        这样 tsconfig 的 "paths": {"vitest": ["./node_modules/vitest"]} 与常规解析都对得上）
+ *   source/evolve/       evolve 通用核心源码（app 的 tsconfig include 与 import 都指向 ../evolve）
+ *   node/node.exe        便携 node（下载官方 win-x64 zip 并缓存，或 --node-dir 用本机已装的）
+ *   meta.json            版本 / 生成时间 / 顶层依赖清单 / 各块体积（实测）
+ *
+ * 精简依赖 = app 的 dependencies 全量 + 类型检查/构建必需 devDependencies（vite、@vitejs/plugin-react、
+ * @tailwindcss/vite、tailwindcss、typescript、@types/react、@types/react-dom、@types/three）的传递闭包
+ * （dependencies + optionalDependencies（平台二进制）+ 非 optional 的 peerDependencies）；不装 eslint/prettier/tauri-cli，
+ * 也不装 vitest/jsdom/@testing-library（守卫的 tsc 只查源码、不查测试：工作副本里的 tsconfig.guard.json 会排除 __tests__）。
+ *
+ * 用法：
+ *   node scripts/prepare-evolve-runtime.mjs                 # 生成（node zip 走缓存）
+ *   node scripts/prepare-evolve-runtime.mjs --dry-run       # 只打印清单与预计体积，不下载/不写
+ *   node scripts/prepare-evolve-runtime.mjs --node-dir "C:\Program Files\nodejs"
+ *   node scripts/prepare-evolve-runtime.mjs --node-version v24.18.0 --out .tmp-runtime
+ */
+
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { get as httpGet } from 'node:https';
+
+const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = resolve(APP_ROOT, '..');
+
+/** 前端源码快照要带的 app 顶层文件/目录 */
+const APP_SOURCE_ENTRIES = [
+  'index.html',
+  'public',
+  'src',
+  'vite.config.ts',
+  'tsconfig.json',
+  'tsconfig.app.json',
+  'tsconfig.node.json',
+  'package.json',
+  'scripts/perfBaseline.mjs',
+  'scripts/perfBaseline.hash.json',
+];
+
+/** sourceHashes / sourceSnapshot 共用的 app 顶层文件清单（两边必须一致，否则 diff 会多报改动） */
+const APP_TOP_FILES = [
+  'index.html',
+  'package.json',
+  'scripts/perfBaseline.hash.json',
+  'scripts/perfBaseline.mjs',
+  'tsconfig.app.json',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'vite.config.ts',
+];
+
+/** 类型检查 / 构建需要保留的 devDependencies（其余 eslint/prettier/@tauri-apps/cli 等不进安装包） */
+const KEEP_DEV_DEPS = [
+  'vite',
+  '@vitejs/plugin-react',
+  '@tailwindcss/vite',
+  'tailwindcss',
+  'typescript',
+  '@types/react',
+  '@types/react-dom',
+  '@types/three',
+  'jsdom',
+];
+
+function parseArgs(argv) {
+  const out = {
+    out: join(APP_ROOT, 'src-tauri', 'evolve-runtime'),
+    cache: join(APP_ROOT, '.evolve-runtime-cache'),
+    nodeDir: null,
+    nodeVersion: process.version,
+    dryRun: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--dry-run') out.dryRun = true;
+    else if (a === '--out') out.out = resolve(APP_ROOT, argv[++i] ?? '');
+    else if (a === '--cache') out.cache = resolve(APP_ROOT, argv[++i] ?? '');
+    else if (a === '--node-dir') out.nodeDir = argv[++i] ?? null;
+    else if (a === '--node-version') out.nodeVersion = argv[++i] ?? process.version;
+    else throw new Error(`不认识的参数：${a}`);
+  }
+  return out;
+}
+
+const pkgDir = (name) => join(APP_ROOT, 'node_modules', ...name.split('/'));
+const readPkg = (name) => {
+  const p = join(pkgDir(name), 'package.json');
+  if (!existsSync(p)) return null;
+  return JSON.parse(readFileSync(p, 'utf8'));
+};
+
+/** 计算精简依赖闭包（顶层包名集合） */
+export function resolveSlimDeps() {
+  const appPkg = JSON.parse(readFileSync(join(APP_ROOT, 'package.json'), 'utf8'));
+  const roots = new Set(Object.keys(appPkg.dependencies ?? {}));
+  for (const name of KEEP_DEV_DEPS) {
+    if ((appPkg.devDependencies ?? {})[name] != null) roots.add(name);
+  }
+  const seen = new Set();
+  const queue = [...roots];
+  const missing = [];
+  while (queue.length > 0) {
+    const name = queue.shift();
+    if (seen.has(name)) continue;
+    const pkg = readPkg(name);
+    if (pkg == null) {
+      missing.push(name);
+      continue;
+    }
+    seen.add(name);
+    const next = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.optionalDependencies ?? {})]);
+    for (const peer of Object.keys(pkg.peerDependencies ?? {})) {
+      if (pkg.peerDependenciesMeta?.[peer]?.optional === true) continue;
+      next.add(peer);
+    }
+    for (const dep of next) {
+      if (!seen.has(dep)) queue.push(dep);
+    }
+  }
+  for (const name of missing) seen.delete(name);
+  return { names: [...seen].sort(), missing: [...new Set(missing)].sort(), rootCount: roots.size };
+}
+
+function dirSize(p) {
+  if (!existsSync(p)) return 0;
+  const st = statSync(p);
+  if (st.isFile()) return st.size;
+  let total = 0;
+  for (const entry of readdirSync(p, { withFileTypes: true })) {
+    total += dirSize(join(p, entry.name));
+  }
+  return total;
+}
+
+const mb = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+/** 下载（跟随 302）到文件；HTTP 错误即抛 */
+function download(url, dest) {
+  return new Promise((resolvePromise, reject) => {
+    const go = (u, redirects) => {
+      httpGet(u, { headers: { 'User-Agent': 'rockcore-prepare-evolve-runtime' } }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location != null) {
+          res.resume();
+          if (redirects > 5) return reject(new Error('重定向次数过多'));
+          go(res.headers.location, redirects + 1);
+          return;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`下载失败 HTTP ${res.statusCode}: ${u}`));
+        }
+        const chunks = [];
+        let got = 0;
+        res.on('data', (c) => {
+          chunks.push(c);
+          got += c.length;
+        });
+        res.on('end', () => {
+          mkdirSync(dirname(dest), { recursive: true });
+          writeFileSync(dest, Buffer.concat(chunks));
+          resolvePromise(got);
+        });
+      }).on('error', reject);
+    };
+    go(url, 0);
+  });
+}
+
+function sha256File(p) {
+  return createHash('sha256').update(readFileSync(p)).digest('hex');
+}
+
+function copyDir(src, dest) {
+  mkdirSync(dest, { recursive: true });
+  cpSync(src, dest, { recursive: true, force: true });
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const { names, missing, rootCount } = resolveSlimDeps();
+
+  // node.exe 来源：--node-dir 用本机 / 否则下载并缓存官方 zip
+  const version = args.nodeVersion.startsWith('v') ? args.nodeVersion.slice(1) : args.nodeVersion;
+  const zipUrl = `https://nodejs.org/dist/v${version}/node-v${version}-win-x64.zip`;
+  const zipPath = join(args.cache, `node-v${version}-win-x64.zip`);
+  const localNode = args.nodeDir != null ? join(args.nodeDir, 'node.exe') : null;
+
+  const sourceBytes = APP_SOURCE_ENTRIES.reduce((n, e) => n + dirSize(join(APP_ROOT, e)), 0);
+  const evolveBytes = dirSize(join(REPO_ROOT, 'evolve', 'src'));
+  const depsBytes = names.reduce((n, name) => n + dirSize(pkgDir(name)), 0);
+  console.log(`准备自进化运行时 → ${args.out}`);
+  console.log(`  node：${localNode != null ? localNode : zipUrl}`);
+  console.log(`  源码快照：app ${mb(sourceBytes)} + evolve ${mb(evolveBytes)}（${APP_SOURCE_ENTRIES.length} 个入口）`);
+  console.log(`  精简依赖：${names.length} 个包（根 ${rootCount} 个）${mb(depsBytes)}`);
+  // 其它平台的可选二进制不算缺失（win32/x64 上 npm 本来就不装它们），只报真正该有的
+  const otherPlatform =
+    /(?:^|[-/])(aix|android|darwin|freebsd|linux|netbsd|openbsd|openharmony|sunos|wasm32|win32-arm64|win32-ia32)(?:-|$)/;
+  const reallyMissing = missing.filter((n) => !otherPlatform.test(n) && n !== 'fsevents');
+  if (reallyMissing.length > 0) {
+    console.log(`  ⚠ 本机 node_modules 里没有：${reallyMissing.join(', ')}（构建时可能缺类型）`);
+  }
+  if (args.dryRun) {
+    const total = sourceBytes + evolveBytes + depsBytes + (localNode != null ? dirSize(localNode) : 0);
+    console.log(`  [dry-run] 合计约 ${mb(total)}（node 若走下载还需加上解压后的 node.exe）`);
+    return;
+  }
+
+  rmSync(args.out, { recursive: true, force: true });
+  const outApp = join(args.out, 'source', 'app');
+  const outEvolve = join(args.out, 'source', 'evolve');
+
+  // 1) 源码快照
+  for (const entry of APP_SOURCE_ENTRIES) {
+    const src = join(APP_ROOT, entry);
+    if (!existsSync(src)) throw new Error(`源码快照缺少：${entry}`);
+    const dest = join(outApp, entry);
+    if (statSync(src).isDirectory()) copyDir(src, dest);
+    else {
+      mkdirSync(dirname(dest), { recursive: true });
+      cpSync(src, dest);
+    }
+  }
+  copyDir(join(REPO_ROOT, 'evolve', 'src'), join(outEvolve, 'src'));
+  // 首次启动播种 web/ 用的前端种子（Rust 读资源 evolve-runtime/source/initial-web）：
+  // 只在 app/dist 已构建时才有；没有也不影响（Rust 回退内置 dist）
+  const initialWeb = join(APP_ROOT, 'dist');
+  if (existsSync(join(initialWeb, 'index.html'))) {
+    copyDir(initialWeb, join(outApp, '..', 'initial-web'));
+    console.log('  ✓ 前端种子（source/initial-web）');
+  } else {
+    console.log('  ⚠ app/dist 还没构建：没有前端种子（先 npm run build 再跑本脚本才有）');
+  }
+  // 守卫的 tsc 只查源码不查测试（测试依赖 vitest/jsdom 不进安装包）：生成一份排除 __tests__ 的 tsconfig
+  writeFileSync(
+    join(outApp, 'tsconfig.guard.json'),
+    JSON.stringify(
+      {
+        extends: './tsconfig.app.json',
+        compilerOptions: { tsBuildInfoFile: './node_modules/.tmp/tsconfig.guard.tsbuildinfo' },
+        include: ['src', '../evolve/src'],
+        exclude: ['src/**/__tests__/**', 'src/**/*.test.ts', 'src/**/*.test.tsx'],
+      },
+      null,
+      2,
+    ) + '\n',
+  );
+  console.log('  ✓ 源码快照（app + evolve）');
+
+  // 2) 精简 node_modules（放 source/app/node_modules，相对 paths 对得上）
+  const outModules = join(outApp, 'node_modules');
+  for (const name of names) {
+    const dest = join(outModules, ...name.split('/'));
+    if (!existsSync(dest)) copyDir(pkgDir(name), dest);
+  }
+  console.log(`  ✓ 精简依赖 ${names.length} 个包`);
+
+  // 随包基线（守卫用）：受保护文件哈希 + 全部源码哈希/行数（diff 摘要用；行数口径与前端 countSourceLines 一致）
+  const walk = (dir, rel, out) => {
+    if (!existsSync(dir)) return;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const abs = join(dir, e.name);
+      const r = rel === '' ? e.name : `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(abs, r, out);
+      else if (e.isFile()) out.push({ abs, rel: r });
+    }
+  };
+  const utf8 = (abs) => readFileSync(abs, 'utf8').replace(/^\uFEFF/, '');
+  const shaText = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
+  const lineCount = (t) => t.split(/\r?\n/).length;
+  const appSrcEntries = [];
+  walk(join(outApp, 'src'), 'src', appSrcEntries);
+  const evolveEntries = [];
+  walk(join(outEvolve, 'src'), 'evolve/src', evolveEntries);
+  const sourceHashes = [];
+  for (const e of appSrcEntries) {
+    const t = utf8(e.abs);
+    sourceHashes.push({ path: `app/${e.rel}`, sha256: shaText(t), lines: lineCount(t) });
+  }
+  for (const k of APP_TOP_FILES) {
+    const abs = join(outApp, k);
+    if (!existsSync(abs)) continue;
+    const t = utf8(abs);
+    sourceHashes.push({ path: `app/${k}`, sha256: shaText(t), lines: lineCount(t) });
+  }
+  for (const e of evolveEntries) {
+    const t = utf8(e.abs);
+    sourceHashes.push({ path: e.rel, sha256: shaText(t), lines: lineCount(t) });
+  }
+  const protectedHashes = [];
+  for (const e of appSrcEntries.filter((e) => e.rel.startsWith('src/engine/'))) {
+    protectedHashes.push({ path: e.rel, sha256: shaText(utf8(e.abs)) });
+  }
+  for (const k of ['scripts/perfBaseline.mjs', 'scripts/perfBaseline.hash.json']) {
+    const abs = join(outApp, k);
+    if (existsSync(abs)) protectedHashes.push({ path: k, sha256: shaText(utf8(abs)) });
+  }
+  for (const e of evolveEntries) {
+    protectedHashes.push({ path: e.rel, sha256: shaText(utf8(e.abs)) });
+  }
+  sourceHashes.sort((a, b) => a.path.localeCompare(b.path));
+  protectedHashes.sort((a, b) => a.path.localeCompare(b.path));
+  console.log(`  ✓ 随包基线：${protectedHashes.length} 个受保护文件 / ${sourceHashes.length} 个源码文件`);
+
+  // 3) 便携 node
+  const outNode = join(args.out, 'node');
+  mkdirSync(outNode, { recursive: true });
+  if (localNode != null) {
+    if (!existsSync(localNode)) throw new Error(`--node-dir 里没有 node.exe：${args.nodeDir}`);
+    cpSync(localNode, join(outNode, 'node.exe'));
+    console.log(`  ✓ 便携 node（复制本机 node.exe，${mb(dirSize(localNode))}）`);
+  } else {
+    if (!existsSync(zipPath) || dirSize(zipPath) === 0) {
+      console.log(`  … 下载 ${zipUrl}`);
+      const bytes = await download(zipUrl, zipPath);
+      console.log(`  ✓ 下载完成 ${mb(bytes)}（缓存 ${zipPath}）`);
+    }
+    const tmp = join(args.cache, `node-v${version}-x64-extract`);
+    rmSync(tmp, { recursive: true, force: true });
+    mkdirSync(tmp, { recursive: true });
+    execFileSync('tar', ['-xf', zipPath, '-C', tmp], { stdio: 'inherit' });
+    const inner = join(tmp, `node-v${version}-win-x64`);
+    const exe = join(inner, 'node.exe');
+    if (!existsSync(exe)) throw new Error(`zip 里没找到 node.exe：${exe}`);
+    cpSync(exe, join(outNode, 'node.exe'));
+    for (const extra of ['LICENSE']) {
+      const p = join(inner, extra);
+      if (existsSync(p)) cpSync(p, join(outNode, extra));
+    }
+    rmSync(tmp, { recursive: true, force: true });
+    console.log(`  ✓ 便携 node（解压 node.exe，${mb(dirSize(join(outNode, 'node.exe')))}）`);
+  }
+
+  // 4) meta.json（清单 + 体积实测）
+  const sizes = {
+    sourceApp: dirSize(outApp) - dirSize(outModules),
+    nodeModules: dirSize(outModules),
+    evolve: dirSize(outEvolve),
+    node: dirSize(outNode),
+  };
+  const total = sizes.sourceApp + sizes.nodeModules + sizes.evolve + sizes.node;
+  const meta = {
+    generatedAt: new Date().toISOString(),
+    nodeVersion: `v${version}`,
+    nodeSource: localNode != null ? 'local' : zipUrl,
+    nodeSha256: sha256File(join(outNode, 'node.exe')),
+    deps: names,
+    topDeps: rootCount,
+    appSourceEntries: APP_SOURCE_ENTRIES,
+    protectedHashes,
+    sourceHashes,
+    sizesBytes: { ...sizes, total },
+    sizesText: {
+      sourceApp: mb(sizes.sourceApp),
+      nodeModules: mb(sizes.nodeModules),
+      evolve: mb(sizes.evolve),
+      node: mb(sizes.node),
+      total: mb(total),
+    },
+  };
+  writeFileSync(join(args.out, 'meta.json'), JSON.stringify(meta, null, 2) + '\n');
+  console.log(
+    `  ✓ 完成：源码 ${mb(sizes.sourceApp)} + 依赖 ${mb(sizes.nodeModules)} + evolve ${mb(sizes.evolve)} + node ${mb(sizes.node)} = ${mb(total)}`,
+  );
+  console.log(`  meta：${join(args.out, 'meta.json')}`);
+}
+
+main().catch((ex) => {
+  console.error(`准备失败：${ex instanceof Error ? ex.message : String(ex)}`);
+  process.exitCode = 1;
+});

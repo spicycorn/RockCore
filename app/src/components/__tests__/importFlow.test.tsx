@@ -94,12 +94,16 @@ function mountWith(args: {
   previewValue: ImportPreview;
   boreholes?: BoreholeRow[];
   commit?: () => Promise<void>;
-  /** false = 模拟"左侧没选中任何钻孔"（导入入口必须先有目标孔，绝不猜要写进哪个孔） */
+  /** false = 模拟"左侧没选中任何钻孔"（表内有孔号仍可导入；没填孔号时不可确认，绝不猜写进哪个孔） */
   selected?: boolean;
 }) {
   const spies = {
     previewFile: vi.fn(async (): Promise<ImportPreview> => args.previewValue),
-    commitImport: vi.fn(args.commit ?? (async (): Promise<void> => undefined)),
+    commitImport: vi.fn(async (..._a: unknown[]): Promise<void> => {
+      if (args.commit) await args.commit();
+    }),
+    createBoreholeFromTemplate: vi.fn(async (..._a: unknown[]): Promise<number | null> => 99),
+    applyTemplateParams: vi.fn(async (..._a: unknown[]): Promise<number> => 0),
     toast: vi.fn(),
   };
   const selected = args.selected ?? true;
@@ -107,10 +111,12 @@ function mountWith(args: {
     db: null,
     projectId: 7,
     projects: [{ id: 7, name: '测试工程', cave_axis_azimuth: null, created_at: '', updated_at: '' } as never],
-    boreholes: selected ? (args.boreholes ?? [hole()]) : [],
+    boreholes: args.boreholes ?? (selected ? [hole()] : []),
     boreholeId: selected ? 1 : null,
     previewFile: spies.previewFile as never,
     commitImport: spies.commitImport as never,
+    createBoreholeFromTemplate: spies.createBoreholeFromTemplate as never,
+    applyTemplateParams: spies.applyTemplateParams as never,
     toast: spies.toast as never,
   });
   render(<ImportFlowHost />);
@@ -136,14 +142,67 @@ afterEach(() => {
 });
 
 describe('导入预览的放行闸门', () => {
-  it('没选中钻孔时不开对话框，只提示先选孔（不猜要写进哪个孔）', async () => {
+  it('没选中钻孔且表内没填孔号：预览照开，但「确认导入」是灰的并说清原因（不猜写进哪个孔）', async () => {
     const spies = mountWith({ previewValue: preview(), selected: false });
     startImport('C:\\台账\\ZK1.xlsx');
     await waitFor(() => {
-      expect(spies.toast).toHaveBeenCalledWith('warn', expect.stringContaining('请先在左侧选择'));
+      expect(screen.getByRole('button', { name: '确认导入' })).toBeTruthy();
     });
-    expect(spies.previewFile).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: '确认导入' })).toBeNull();
+    expect(spies.previewFile).toHaveBeenCalledTimes(1);
+    const btn = confirmButton();
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toContain('表内没填孔号');
+    expect(screen.getByText(/左侧也没有选中钻孔/)).toBeTruthy();
+  });
+
+  it('没选中钻孔也能导入：表内孔号对得上就直接写进那个孔（不需要先建孔/先选孔）', async () => {
+    const spies = mountWith({
+      previewValue: preview({ boreholeNo: 'ZK2' }),
+      selected: false,
+      boreholes: [hole({ id: 2, number: 'ZK2' })],
+    });
+    await openDialog();
+    expect(screen.queryByText(/项目内无此孔号/)).toBeNull();
+    expect(confirmButton().disabled).toBe(false);
+    fireEvent.click(confirmButton());
+    await waitFor(() => {
+      expect(spies.commitImport).toHaveBeenCalledTimes(1);
+    });
+    expect(spies.commitImport.mock.calls[0][3]).toBe(2);
+  });
+
+  it('没选中钻孔 + 陌生孔号：勾选「按该孔号新建钻孔」才放行，提交时先建孔再把新孔 id 传给 commitImport', async () => {
+    const spies = mountWith({ previewValue: preview({ boreholeNo: 'ZK9' }), selected: false, boreholes: [] });
+    await openDialog();
+    expect(confirmButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: /按该孔号新建钻孔/ }));
+    expect(confirmButton().disabled).toBe(false);
+    fireEvent.click(confirmButton());
+    await waitFor(() => {
+      expect(spies.createBoreholeFromTemplate).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(spies.commitImport).toHaveBeenCalledTimes(1);
+    });
+    expect(spies.commitImport.mock.calls[0][3]).toBe(99);
+  });
+
+  it('左侧选了别的孔也按表内孔号写入对应孔（参数也写到对应孔，不写选中孔）', async () => {
+    const spies = mountWith({
+      previewValue: preview({ boreholeNo: 'ZK2', holeParams: { collarX: 12 } }),
+      boreholes: [hole({ id: 1, number: 'ZK1' }), hole({ id: 2, number: 'ZK2' })],
+    });
+    await openDialog();
+    expect(screen.getByText(/与左侧选中的「ZK1」不同/)).toBeTruthy();
+    fireEvent.click(confirmButton());
+    await waitFor(() => {
+      expect(spies.applyTemplateParams).toHaveBeenCalledTimes(1);
+    });
+    expect(spies.applyTemplateParams.mock.calls[0][0]).toBe(2);
+    await waitFor(() => {
+      expect(spies.commitImport).toHaveBeenCalledTimes(1);
+    });
+    expect(spies.commitImport.mock.calls[0][3]).toBe(2);
   });
 
   it('有阻断行时「确认导入」必须是灰的，并且鼠标悬停说清为什么', async () => {
