@@ -71,7 +71,7 @@
 
 ```
 RockCore/
-├── .github/workflows/build.yml   # GitHub Actions：测试 + 构建 + 打包 + Release
+├── .github/workflows/build.yml   # GitHub Actions：测试 + 构建 + 手动打包（单个安装包 exe）
 ├── app/                          # 全部应用代码（Tauri 2 工程）
 │   ├── src/engine/               # 判定内核（纯 TS，无 UI 依赖，vitest 全覆盖）
 │   ├── src/db/                   # schema 建表与 user_version 迁移、repos 集中全部 SQL
@@ -89,12 +89,12 @@ RockCore/
 ## 🏗️ 开发
 
 > 需要 **Windows 10/11 x64** + **Node.js 22**；构建安装包另需 Rust 工具链（`rustup` 默认 stable）。
-> 本机不想装 Rust 也能出安装包：在 GitHub 仓库的 **Actions** 页手动触发 **Build & Release** 工作流，保持勾选 `build_installer`，跑完从该次运行的 **Artifacts** 下载。
+> 本机不想装 Rust 也能出安装包：推送到 `main` 会自动打包（也可以在 **Actions** 页手动触发 **Build & Release** 工作流，保持勾选 `build_installer`），跑完从该次运行的 **Artifacts** 下载（解压就是单个 `.exe` 安装包）。
 
 ```powershell
 cd app
 npm ci
-npm test              # 判定引擎 + 数据层 + 界面交互测试（401 项 / 31 文件）
+npm test              # 判定引擎 + 数据层 + 界面交互测试（403 项 / 31 文件）
 npm run dev           # 浏览器开发模式（文件对话框等桌面能力不可用）
 npm run tauri:dev     # 完整桌面开发模式
 ```
@@ -111,7 +111,7 @@ npm run tauri:dev     # 完整桌面开发模式
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run lint`                  | ESLint 9 + typescript-eslint 类型感知，`--max-warnings=0`：未用变量、floating promise、async 交给同步入口、Hook 写在提前返回之后、跨枚举比较                                                    | 按报错改代码；**只有在配置里写清理由才允许关规则**，不许在文件头贴 `eslint-disable` 绕过                                                                                |
 | `npm run format:check`          | Prettier 风格一致（printWidth 120、单引号、尾逗号、`endOfLine: auto`）                                                                                                                          | `npm run format` 一把重排；只动格式不动语义                                                                                                                             |
-| `npm test`                      | 401 条用例：判定引擎 298（含表 F.0.2 全空间 56,700 格等价性指纹、统计口径与旧实现逐值等价、DXF 层名与 CI 打包链路的文本守卫 7 条）、数据层 41（假 Sql）、通用库 42、界面交互 20（jsdom 真渲染） | 先判断是代码坏了还是用例的预期口径变了；**改口径必须走最后一条**                                                                                                        |
+| `npm test`                      | 403 条用例：判定引擎 300（含表 F.0.2 全空间 56,700 格等价性指纹、统计口径与旧实现逐值等价、DXF 层名与 CI 打包链路的文本守卫 9 条）、数据层 41（假 Sql）、通用库 42、界面交互 20（jsdom 真渲染） | 先判断是代码坏了还是用例的预期口径变了；**改口径必须走最后一条**                                                                                                        |
 | `npm run test:coverage`         | 覆盖率阈值 lines/statements 68、branches 82、functions 55                                                                                                                                       | 阈值按"观察到的最低值"留余量定的（v8 计数随并行度浮动：本机多 worker 74.08 / 84.87 / 64.49，CI 4 核 70.39 / 83.15 / 56.56），**只用于挡倒退**：删测试或让覆盖变小才会红 |
 | `npm run check:consistency`     | 账实一致：版本号四处同步、文档口径对齐模板 v14、无废弃依赖与旧口径残留、界面令牌与 rem 字号约定、`.gitignore` 编码                                                                              | 按它点名的那一处补，别改门禁规则本身                                                                                                                                    |
 | `node scripts/perfBaseline.mjs` | **判定数值黄金哈希看门狗**：基线 `4a00b0099ac50c14`                                                                                                                                             | 数值变了就 exit=1。要改口径必须在提交说明里写清为什么，并由维护者显式重写基线；顺手改动把数字带跑一律算 bug                                                             |
@@ -126,19 +126,24 @@ npm run tauri:dev     # 完整桌面开发模式
 
 ## ☁️ GitHub Actions
 
-- 推送到 `main` / 提 PR → 自动跑 静态检查（lint + 格式）+ 覆盖率门禁 + 黄金哈希基线 + 测试与前端构建 + 账实一致 + 模板校验 + Rust 编译检查。
-- 推送 `v*` 形式的标签 → 自动创建 **GitHub Release**，附 **Windows 安装包（.exe）**，并上传 **《岩心回次统计导入模板》xlsx** 与 **使用说明**。
-- **手动触发（Actions → Build & Release → Run workflow，保持勾选 `build_installer`）** → 同样跑完六道门禁并打包，安装包作为 **Artifacts** 上传（保留 30 天）供下载实测；这条路**不创建标签、不创建 Release**。
+- 推送到 `main` → 自动跑 静态检查（lint + 格式）+ 覆盖率门禁 + 黄金哈希基线 + 测试与前端构建 + 账实一致 + 模板校验 + Rust 编译检查，然后**打包**并把单个安装包 exe 上传为 **Artifacts**（保留 30 天；不创建标签、不创建 Release）。提 PR → 只跑门禁（不打包）。
+- **手动触发（Actions → Build & Release → Run workflow，保持勾选 `build_installer`）** → 跑完门禁后打包，**单个安装包 exe** 作为 **Artifacts** 上传（保留 30 天；解压即 `RockCore_0.0.1_x64-setup.exe`，没有目录嵌套）；**不创建标签、不创建 Release**。
+- 标签与 Release 由维护者在 GitHub 网页上手动操作，工作流不参与。
 
 ## 🔖 版本与发布约定
 
 - 当前版本统一固定为 **0.0.1**（`app/package.json`、`app/src-tauri/tauri.conf.json`、`app/src-tauri/Cargo.toml`、界面关于文案与文档一致）。
-- **未经维护者明确指示，不升版本号、不创建标签、不触发发布**。发布动作由维护者手动打 `v*` 标签驱动。
+- **未经维护者明确指示，不升版本号、不创建标签、不触发发布**。标签与 Release 由维护者在 GitHub 网页上手动创建。
 
-## 📥 下载
+## 📥 取安装包
 
-到 [Releases](../../releases) 下载 Windows 安装包（当前产物名 `RockCore_0.0.1_x64-setup.exe`，双击安装，`currentUser` 模式无需管理员）。
-没有 Release 时（版本号固定 0.0.1、未经指示不打标签），在仓库 **Actions → Build & Release → Run workflow**（保持勾选 `build_installer`）跑一次，从该次运行的 Artifacts 里取安装包。
+推送到 `main` 会自动打包；也可以在仓库 **Actions → Build & Release → Run workflow**（保持勾选 `build_installer`）手动跑一次。从那次运行的 **Artifacts** 下载；解压后就是单个 `RockCore_0.0.1_x64-setup.exe`。
+
+- 安装向导里**可以选安装位置**（默认装到当前用户目录，免管理员）。
+- 安装包**自带 WebView2 离线安装器**（安装包约 130 MB），缺运行时会自动装，**不需要联网**。
+- 数据库 `rockcore.db` 就在**安装目录**里：安装时选哪个目录，数据就在那里。
+- 卸载会**先提醒备份数据**（文件 → 备份数据库…）；确认后把程序、数据库、应用数据与 WebView2 缓存一起删净。
+
 首次使用请先在软件内 **文件 → 下载导入模板**。
 
 ---

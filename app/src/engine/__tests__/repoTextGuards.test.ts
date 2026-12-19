@@ -48,7 +48,7 @@ describe('DXF 类别层名只有一份映射（台账 E12 的收口成果）', (
   });
 });
 
-describe('打包链路：不建标签也能出包，但 Release 仍只认 tag（计划 14·S4）', () => {
+describe('打包与发布：手动出单个安装包，标签与 Release 由人操作（2026-12-19 定的新流程）', () => {
   let workflow = '';
 
   beforeAll(async () => {
@@ -60,25 +60,48 @@ describe('打包链路：不建标签也能出包，但 Release 仍只认 tag（
     );
   });
 
-  it('支持手动触发，并带「是否打包」输入项与 Artifacts 上传', () => {
+  it('手动触发出包：workflow_dispatch 带 build_installer 输入项与 upload-artifact', () => {
     expect(workflow).toMatch(/^\s*workflow_dispatch:\s*$/m);
     expect(workflow).toMatch(/build_installer/);
     expect(workflow).toMatch(/actions\/upload-artifact@v\d+/);
   });
 
-  it('tag 条件仍≥2 处（否则说明打包/发布范围被人改松了）', () => {
-    const hits = workflow.match(/startsWith\(github\.ref, 'refs\/tags\/v'\)/g) ?? [];
-    expect(hits.length).toBeGreaterThanOrEqual(2);
+  it('工作流不再碰标签与 Release：没有 tags 触发、没有 gh release、步骤名里也没有 Release', () => {
+    expect(workflow).not.toMatch(/tags:\s*\[/);
+    expect(workflow).not.toMatch(/gh release/);
+    const lines = workflow.split(/\r?\n/);
+    const stepNames = lines.filter((l) => /^\s*-\s+name:/.test(l)).join('\n');
+    expect(stepNames).not.toMatch(/Release/);
   });
 
-  it('创建 Release 那一步的 if 里没有 workflow_dispatch（手动触发绝不能发 Release）', () => {
+  it('打包步骤在推 main（push）与手动勾选时跑，PR 与标签不打包', () => {
     const lines = workflow.split(/\r?\n/);
-    // 只认步骤名行（"- name:"），否则会被文件里解释性注释中的同样措辞抢先命中
-    const nameIdx = lines.findIndex((l) => /^\s*-\s+name:.*创建 Release/.test(l));
+    const nameIdx = lines.findIndex((l) => /^\s*-\s+name:.*Tauri 打包/.test(l));
     expect(nameIdx).toBeGreaterThan(-1);
     const condIdx = lines.findIndex((l, i) => i > nameIdx && /^\s*if:\s*/.test(l));
     expect(condIdx).toBeGreaterThan(nameIdx);
-    expect(lines[condIdx]).toContain("startsWith(github.ref, 'refs/tags/v')");
-    expect(lines[condIdx]).not.toContain('workflow_dispatch');
+    expect(lines[condIdx]).toContain("github.event_name == 'push'");
+    expect(lines[condIdx]).toContain('workflow_dispatch');
+    expect(lines[condIdx]).not.toContain('pull_request');
+    expect(lines[condIdx]).not.toContain('refs/tags');
+  });
+
+  it('上传安装包的步骤与打包步骤同一条件（不打包就不传空产物）', () => {
+    const lines = workflow.split(/\r?\n/);
+    const nameIdx = lines.findIndex((l) => /^\s*-\s+name:.*上传安装包/.test(l));
+    expect(nameIdx).toBeGreaterThan(-1);
+    const condIdx = lines.findIndex((l, i) => i > nameIdx && /^\s*if:\s*/.test(l));
+    expect(condIdx).toBeGreaterThan(nameIdx);
+    expect(lines[condIdx]).toContain("github.event_name == 'push'");
+    expect(lines[condIdx]).toContain('workflow_dispatch');
+  });
+
+  it('artifact 只上传安装包 exe 一个文件（不混模板与使用说明，避免目录嵌套）', () => {
+    const at = workflow.indexOf('actions/upload-artifact');
+    expect(at).toBeGreaterThan(-1);
+    const block = workflow.slice(at, at + 700);
+    expect(block).toMatch(/path:\s*app\/src-tauri\/target\/release\/bundle\/nsis\/\*\.exe/);
+    expect(block).not.toMatch(/xlsx/);
+    expect(block).not.toMatch(/使用说明/);
   });
 });

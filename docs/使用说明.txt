@@ -377,7 +377,7 @@ RockCore 用于洞室钻孔岩心回次数据的录入、自动分析与围岩�
 
   npm run lint            预期：无输出、退出码 0（规则是"零错零警"，出现 warning 也算红）
   npm run format:check    预期：退出码 0；想统一风格跑 npm run format（只会重排格式，不改行为）
-npm test                预期：Test Files 31、Tests 401，全 passed
+npm test                预期：Test Files 31、Tests 403，全 passed
   npm run test:coverage   预期：退出码 0；会打印语句/分支/函数覆盖率并生成 coverage/index.html
   npm run check:consistency  预期：打印"账实一致检查通过…"，版本号四处同步
   node scripts/perfBaseline.mjs  预期：末行"✓ 黄金哈希一致（4a00b0099ac50c14）"
@@ -463,7 +463,13 @@ npm run build           预期：退出码 0、无体积警告；首屏 index �
 十五、拿安装包
 
 · **本机打不出安装包**（没有 Rust / MSVC 工具链）。要装到别的电脑，走 GitHub 网页：
-  Actions → Build & Release → Run workflow → 保持勾选 `build_installer` →
-  在该次运行底部的 Artifacts 下载 `RockCore-Windows-安装包`。
-  这条手动路径**不建 git 标签、不发 Release**；Actions 打的是**已上传到 GitHub 的代码**，
-  所以本地改动要先上传。装的是 `RockCore_0.0.1_x64-setup.exe`，装到当前用户、**免管理员**。
+  把代码推到 `main` 就会自动跑门禁并打包；也可以在 Actions → Build & Release →
+  Run workflow → 保持勾选 `build_installer` 手动触发。
+  在该次运行底部的 Artifacts 下载 `RockCore-Windows-安装包`；解压出来就是**单个**
+  `RockCore_0.0.1_x64-setup.exe`（没有目录嵌套）。
+  **不建 git 标签、不发 Release**；Actions 打的是**已上传到 GitHub 的代码**。装到当前用户、**免管理员**。
+· 安装向导里**可以选安装位置**；安装包自带 **WebView2 离线安装器**（约 130MB），
+  缺运行时会自动装、不需要联网。数据 `rockcore.db` 就在安装目录里（跟着安装位置走），
+  装到不可写的目录（如 Program Files）时才退回 `%APPDATA%\com.rockcore.desktop`。
+· 卸载先**提醒备份数据**（文件 → 备份数据库…）；确认后程序、数据库、应用数据与
+  WebView2 缓存一起删净。导入/打开文件没有路径限制，任意文件夹都能选。

@@ -37,16 +37,17 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "windows": {
-      "webviewInstallMode": {
-        "type": "embedBootstrapper"
-      },
-      "nsis": {
-        "installMode": "currentUser",
-        "languages": ["SimpChinese", "English"],
-        "displayLanguageSelector": false
+      "windows": {
+        "webviewInstallMode": {
+          "type": "offlineInstaller"
+        },
+        "nsis": {
+          "installMode": "currentUser",
+          "installerHooks": "./windows/hooks.nsh",
+          "languages": ["SimpChinese", "English"],
+          "displayLanguageSelector": false
+        }
       }
-    }
   },
   "plugins": {}
 }
