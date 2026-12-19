@@ -51,6 +51,13 @@ describe('DXF 类别层名只有一份映射（台账 E12 的收口成果）', (
 describe('打包与发布：手动出单个安装包，标签与 Release 由人操作（2026-12-19 定的新流程）', () => {
   let workflow = '';
 
+  /** 完整 prepare 的 run 行（行尾不带任何参数；带 --placeholder 之类占位尾巴的不算「完整」） */
+  const PREPARE_RUN = /^\s*run:\s*node scripts\/prepare-evolve-runtime\.mjs\s*$/;
+
+  /** 从某行往上找本步骤自己的 "- name:" 行，用来按步骤切块（判断这一步自己有没有带 if:） */
+  const stepStart = (lines: string[], idx: number) =>
+    lines.slice(0, idx).reduce((acc, l, i) => (/^\s*-\s+name:/.test(l) ? i : acc), -1);
+
   beforeAll(async () => {
     const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as NodeFsLike;
     const url = (await import(/* @vite-ignore */ 'node:' + 'url')) as NodeUrlLike;
@@ -103,5 +110,39 @@ describe('打包与发布：手动出单个安装包，标签与 Release 由人�
     expect(block).toMatch(/path:\s*app\/src-tauri\/target\/release\/bundle\/nsis\/\*\.exe/);
     expect(block).not.toMatch(/xlsx/);
     expect(block).not.toMatch(/使用说明/);
+  });
+
+  // 下面三条锁的是 2026-12-19 CI 那次红的现场：tauri 的 build script（cargo check 也会跑它）会校验
+  // bundle.resources 里**每条** glob 至少命中一个文件，而 tauri.conf.json 声明了 "evolve-runtime/**/*"。
+  // 那个目录是 gitignore 的构建产物：本机一直有、CI 干净检出没有，所以错只在 CI 出现，报的是
+  //   glob pattern evolve-runtime/**/* path not found or didn't match any files.
+  // 当时 prepare 步骤既排在 cargo check 之后、又只在 push / 手动触发时跑。修法是「先备好运行时再碰 cargo」；
+  // 这三条里任何一条被改掉，那个红就会回来——而且本地跑 tauri build 完全看不出来。
+
+  it('自进化运行时在任何 cargo 调用之前生成（build script 会校验 resources 的 glob）', () => {
+    const lines = workflow.split(/\r?\n/);
+    const prep = lines.findIndex((l) => PREPARE_RUN.test(l));
+    const cargo = lines.findIndex((l) => /^\s*-\s+name:.*Rust 代码检查/.test(l));
+    expect(prep).toBeGreaterThan(-1);
+    expect(cargo).toBeGreaterThan(-1);
+    expect(prep).toBeLessThan(cargo);
+  });
+
+  it('准备运行时的步骤不许带条件（cargo check 对 PR 也跑，prepare 有 if 就照样红）', () => {
+    const lines = workflow.split(/\r?\n/);
+    const prep = lines.findIndex((l) => PREPARE_RUN.test(l));
+    expect(prep).toBeGreaterThan(-1);
+    const start = stepStart(lines, prep);
+    expect(start).toBeGreaterThan(-1);
+    expect(lines.slice(start, prep + 1).some((l) => /^\s*if:\s*/.test(l))).toBe(false);
+  });
+
+  it('node zip 的缓存步骤在准备运行时之前（否则每个 PR 都白下一遍约 35 MB）', () => {
+    const lines = workflow.split(/\r?\n/);
+    const cache = lines.findIndex((l) => /^\s*path:\s*app\/\.evolve-runtime-cache\s*$/.test(l));
+    const prep = lines.findIndex((l) => PREPARE_RUN.test(l));
+    expect(cache).toBeGreaterThan(-1);
+    expect(prep).toBeGreaterThan(-1);
+    expect(cache).toBeLessThan(prep);
   });
 });

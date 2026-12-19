@@ -1,4 +1,4 @@
-﻿RockCore 使用说明
+RockCore 使用说明
 ====================
 
 RockCore 用于洞室钻孔岩心回次数据的录入、自动分析与围岩分类。
@@ -381,7 +381,7 @@ RockCore 用于洞室钻孔岩心回次数据的录入、自动分析与围岩�
 
   npm run lint            预期：无输出、退出码 0（规则是"零错零警"，出现 warning 也算红）
   npm run format:check    预期：退出码 0；想统一风格跑 npm run format（只会重排格式，不改行为）
-npm test                预期：Test Files 45、Tests 561，全 passed
+npm test                预期：Test Files 45、Tests 564，全 passed
   npm run test:coverage   预期：退出码 0；会打印语句/分支/函数覆盖率并生成 coverage/index.html
   npm run check:consistency  预期：打印"账实一致检查通过…"，版本号四处同步
   node scripts/perfBaseline.mjs  预期：末行"✓ 黄金哈希一致（4a00b0099ac50c14）"

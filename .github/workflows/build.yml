@@ -57,16 +57,13 @@ jobs:
         working-directory: app
         run: node scripts/validate-template.mjs
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: app/src-tauri
-
-      - name: Rust 代码检查
-        working-directory: app/src-tauri
-        run: cargo check
-
+      # 自进化运行时必须在**任何 cargo 调用之前**就位：tauri 的 build script（cargo check 也会跑它）
+      # 会校验 bundle.resources 里每条 glob 至少命中一个文件，而 tauri.conf.json 声明了
+      #   "evolve-runtime/**/*": "evolve-runtime/"
+      # 目录不在就直接红：glob pattern evolve-runtime/**/* path not found or didn't match any files.
+      # 这个目录是 gitignore 的构建产物——本机一直有、CI 干净检出没有，所以这个红只在 CI 出现。
+      # 因此下面两步**无条件**跑（PR 也要跑，因为 cargo check 对 PR 也跑）；但仍留在前端门禁之后，
+      # 免得门禁已经红了还白拷 309 MB。顺序由 app/src/engine/__tests__/repoTextGuards.test.ts 锁住。
       - name: 缓存便携 node 下载（自进化运行时用）
         uses: actions/cache@v4
         with:
@@ -76,9 +73,20 @@ jobs:
       # 自进化要「自带源码 + 工具链」：便携 node + 精简 node_modules + 前端源码快照 → app/src-tauri/evolve-runtime/
       # 实测体积写进 evolve-runtime/meta.json（本机读得到，CI 日志里也有汇总行）
       - name: 准备自进化运行时（含 tauri.conf 的 evolve-runtime 资源）
-        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_installer) }}
         working-directory: app
         run: node scripts/prepare-evolve-runtime.mjs
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      # 下面这一步现在能只代表「Rust 代码本身有没有问题」：evolve-runtime 已在上两步生成，
+      # resources 的 glob 不会再把它挡在门外。
+      - name: Rust 代码检查
+        working-directory: app/src-tauri
+        run: cargo check
 
       # 推 main 与手动勾选打包时出安装包；PR 不打包（只跑门禁）。
       # 产物只进 Actions 的 Artifacts；**不创建标签、不创建 Release**，那两件事由维护者在网页上自己做。
