@@ -50,9 +50,8 @@ app/.evolve-runtime-cache/
 ##### 本地自用说明（不上传 GitHub）#####
 docs/打包发布.md
 docs/最终测试说明.md
-docs/自进化核心-设计.md
-docs/自进化核心-执行计划.md
-docs/插件测评-pairforge.md
+docs/自进化核心-*.md
+docs/插件测评*.md
 
 ##### 本地参考案例（测试数据，不上传）#####
 参考案例/
