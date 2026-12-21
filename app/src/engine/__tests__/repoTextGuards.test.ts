@@ -107,7 +107,10 @@ describe('打包与发布：手动出单个安装包，标签与 Release 由人�
     const at = workflow.indexOf('actions/upload-artifact');
     expect(at).toBeGreaterThan(-1);
     const block = workflow.slice(at, at + 700);
-    expect(block).toMatch(/path:\s*app\/src-tauri\/target\/release\/bundle\/nsis\/\*\.exe/);
+    // 产物落点由仓库根 .cargo/config.toml 的 target-dir 定义，本地与 CI 共用同一条规则；
+    // 这里锁新落点，并额外禁止再出现入库前的旧路径——否则 CI 与本地会各自漂移（2026-12-21 就是这么红的）。
+    expect(block).toMatch(/path:\s*\.build\/rust-target\/release\/bundle\/nsis\/\*\.exe/);
+    expect(block).not.toMatch(/src-tauri[/\\]target[/\\]release[/\\]bundle/);
     expect(block).not.toMatch(/xlsx/);
     expect(block).not.toMatch(/使用说明/);
   });

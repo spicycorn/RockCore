@@ -95,12 +95,13 @@ jobs:
         working-directory: app
         run: npx tauri build
 
-      # 只上传安装包 exe 一个文件：Artifact 解压后就是 RockCore_..._setup.exe，没有目录嵌套。
+      # 产物落点由仓库根的 .cargo/config.toml（target-dir = .build/rust-target）定义，
+      # 本地与 CI 共用同一条规则；改落点只改那一个文件，不要在这里再造第二套路径。
       - name: 上传安装包为构建产物（推 main 与手动触发时；单文件 exe）
         if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_installer) }}
         uses: actions/upload-artifact@v4
         with:
           name: RockCore-Windows-安装包
-          path: app/src-tauri/target/release/bundle/nsis/*.exe
+          path: .build/rust-target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 30
