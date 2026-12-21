@@ -116,14 +116,29 @@ pub fn merge_tools(base: Vec<Value>) -> Vec<Value> {
     tools
 }
 
+/// 由 mcp.rs 直连 SQLite 实现的工具，**永不转发**到前端。
+/// 前端注册表里若出现同名，视为注册表写错并忽略，避免把只读查询误路由到界面。
+const DATA_TOOLS: [&str; 12] = [
+    "capability_list",
+    "mode_get",
+    "version_get",
+    "db_health",
+    "logs_read",
+    "project_list",
+    "project_get",
+    "borehole_list",
+    "segments_get",
+    "stats_get",
+    "backup_now",
+    "segment_update",
+];
+
+fn is_data_tool(name: &str) -> bool {
+    DATA_TOOLS.contains(&name)
+}
+
 fn lookup(name: &str) -> Option<Value> {
-    // 数据类工具绝不能被转发（它们由 Rust 直连 SQLite 实现）。前端注册表里出现同名，
-    // 一律视为注册表写错，忽略之，避免把只读查询误路由到界面去。
-    const DATA_TOOLS: [&str; 12] = [
-        "capability_list", "mode_get", "version_get", "db_health", "logs_read", "project_list", "project_get",
-        "borehole_list", "segments_get", "stats_get", "backup_now", "segment_update",
-    ];
-    if DATA_TOOLS.contains(&name) {
+    if is_data_tool(name) {
         return None;
     }
     registry().into_iter().find(|t| t.get("name").and_then(|n| n.as_str()) == Some(name))
@@ -132,7 +147,27 @@ fn lookup(name: &str) -> Option<Value> {
 /// 数据类工具名（这些绝不转发）。由调用方给出的已知集合判断，这里保守取反：
 /// 只要前端注册表里有同名条目，就当成控制类。
 pub fn try_forward(name: &str, args: &Value, mode: &str, backup_ok: bool) -> Option<Result<Value, String>> {
-    let spec = lookup(name)?;
+    // 数据类工具由 mcp.rs 直连 SQLite 处理，这里必须**先**放行，绝不能进入下面的兜底分支
+    // （真实翻过一次：兜底分支把 version_get 也报成了 E_APP_NOT_RUNNING）。
+    if is_data_tool(name) {
+        return None;
+    }
+    let spec = match lookup(name) {
+        Some(s) => s,
+        None => {
+            // 数据类工具已在 mcp.rs 里处理过，走到这里说明它不是内置只读工具。
+            // 控制类清单只有软件在运行时才拿得到，所以先探桥再定性：
+            // 连不上＝控制类不可用（E_APP_NOT_RUNNING），连得上但清单里没有＝名字写错（E_UNKNOWN_CONTROL）。
+            // 绝不能悄悄 fallthrough 成"未知工具"，那样 agent 会以为是拼写问题而反复重试。
+            return Some(Err(if registry().is_empty() {
+                format!(
+                    "E_APP_NOT_RUNNING｜`{name}` 不是内置只读工具。控制类工具需要 RockCore 正在运行（界面开着）才能列出并执行；只想查数据可用只读工具，无需开界面。"
+                )
+            } else {
+                format!("E_UNKNOWN_CONTROL｜`{name}` 不在前端注册表里；用 tools/list 可看到当前可用的控制类工具。")
+            }));
+        }
+    };
     let need = spec.get("requiredMode").and_then(|m| m.as_str()).unwrap_or("data");
     if rank(mode) < rank(need) {
         return Some(Err(format!(
@@ -161,5 +196,31 @@ pub fn try_forward(name: &str, args: &Value, mode: &str, backup_ok: bool) -> Opt
         None => Some(Err(format!(
             "E_APP_NOT_RUNNING｜`{name}` 是控制软件的动作，需要 RockCore 正在运行（界面开着）。若只想查数据，用只读工具即可，无需启动界面。"
         ))),
+    }
+}
+
+// ────────────────────── 回归测试 ──────────────────────
+// 这两条钉住真实翻过的车：兜底分支曾把只读工具 version_get 也报成 E_APP_NOT_RUNNING。
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_tools_are_never_forwarded() {
+        for n in ["version_get", "segments_get", "backup_now", "mode_get"] {
+            assert!(
+                try_forward(n, &json!({}), "data", true).is_none(),
+                "`{n}` 是数据类工具，绝不该被转发或报错"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_name_without_bridge_reports_app_not_running() {
+        std::env::set_var("ROCKCORE_DATA_DIR", "C:/projects/RockCore/.build/tmp/control-unit-empty");
+        match try_forward("ui_state", &json!({}), "data", true) {
+            Some(Err(m)) => assert!(m.contains("E_APP_NOT_RUNNING"), "实际：{m}"),
+            other => panic!("桥不存在时应返回 E_APP_NOT_RUNNING，实际：{other:?}"),
+        }
     }
 }
