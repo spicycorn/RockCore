@@ -22,17 +22,6 @@ import { parseSpacingRange } from '../engine/integrity';
 import { AppDialog, Button, Field, Select, TextInput, showContextMenu } from '../components/ui';
 import { getSetting, setSetting } from '../db/repos';
 import {
-  AI_DEFAULTS,
-  isLocalEndpoint,
-  loadAiConfig,
-  parseMaxTokens,
-  parseMaxToolRounds,
-  parseTemperature,
-  saveAiConfig,
-  type AiConfig,
-} from '../lib/aiConfig';
-import { AI_AUTO_APPROVE_LOW_RISK_KEY } from '../lib/evolveAdapter';
-import {
   BACKUP_REMINDER_DAYS_KEY,
   COMPRESS_MAX_EDGE_KEY,
   COMPRESS_MIN_KB_KEY,
@@ -449,132 +438,6 @@ function DataCard() {
   );
 }
 
-/**
- * AI 助手配置（OpenAI 兼容端点）：云端与本地（Ollama 等）同一个接口，只有 Base URL 不同。
- * 三个约定：Key 只存本机 settings；留空 = 不启用；端点不在本机时明确提示会外发数据。
- */
-function AiCard() {
-  const db = useApp((s) => s.db);
-  const toast = useApp((s) => s.toast);
-  const [draft, setDraft] = useState<AiConfig>({ ...AI_DEFAULTS });
-  const [autoApprove, setAutoApprove] = useState(false);
-
-  useEffect(() => {
-    if (db == null) return;
-    let alive = true;
-    void (async (): Promise<void> => {
-      const cfg = await loadAiConfig(db);
-      const raw = await getSetting(db, AI_AUTO_APPROVE_LOW_RISK_KEY);
-      if (alive) {
-        setDraft(cfg);
-        setAutoApprove(raw === '1');
-      }
-    })();
-    return (): void => {
-      alive = false;
-    };
-  }, [db]);
-
-  const commit = (patch: Partial<AiConfig>): void => {
-    const next = { ...draft, ...patch };
-    setDraft(next);
-    if (db == null) return;
-    void (async (): Promise<void> => {
-      await saveAiConfig(db, next);
-      toast('success', 'AI 配置已保存。');
-    })();
-  };
-
-  const external = draft.baseUrl.trim() !== '' && !isLocalEndpoint(draft.baseUrl);
-
-  return (
-    <section className="rc-card p-4">
-      <h2 className="text-sm font-semibold text-slate-700 mb-3">AI 助手（OpenAI 兼容接口）</h2>
-      <p className="mb-3 text-xs text-slate-500 leading-5">
-        填入 OpenAI 兼容端点后，右侧抽屉即可与 AI 对话：云端如 DeepSeek / OpenAI，本地如
-        Ollama（http://127.0.0.1:11434/v1）。 留空 = 不启用。Key 只保存在本机设置里。
-      </p>
-      {external && (
-        <div className="rc-notice rc-notice-warn mb-3">
-          这是外部端点：对话内容与工程数据会发送到该服务，由你配置的服务处理。
-        </div>
-      )}
-      <div className="grid grid-cols-2 gap-4">
-        <TextField
-          label="接口地址（Base URL）"
-          hint="以 /v1 结尾，如 https://api.deepseek.com/v1；本地端点不外发数据"
-          value={draft.baseUrl}
-          onCommit={(raw) => commit({ baseUrl: raw })}
-        />
-        <TextField
-          label="API Key"
-          hint="本地端点可不填；只保存在本机设置里"
-          type="password"
-          value={draft.apiKey}
-          onCommit={(raw) => commit({ apiKey: raw })}
-        />
-        <TextField
-          label="模型名"
-          hint="例如 deepseek-chat / gpt-4o / qwen2.5:7b"
-          value={draft.model}
-          onCommit={(raw) => commit({ model: raw })}
-        />
-        <NumField
-          label="单轮最多工具调用次数"
-          hint="1–50；超过就停下等你（默认 8）"
-          value={draft.maxToolRounds}
-          min={1}
-          max={50}
-          onCommit={(raw) => commit({ maxToolRounds: parseMaxToolRounds(raw) })}
-        />
-        <TextField
-          label="温度（可空）"
-          hint="0–2；留空 = 用端点默认"
-          value={draft.temperature == null ? '' : String(draft.temperature)}
-          onCommit={(raw) => commit({ temperature: parseTemperature(raw) })}
-        />
-        <TextField
-          label="最大输出 token（可空）"
-          hint="正整数；留空 = 用端点默认"
-          value={draft.maxTokens == null ? '' : String(draft.maxTokens)}
-          onCommit={(raw) => commit({ maxTokens: parseMaxTokens(raw) })}
-        />
-      </div>
-      <div className="mt-4 border-t border-line pt-3">
-        {/* 「可操作（关 = 只读）」勾选项已移除（用户拍板）：权限真相只在 AI 工作台的三档模式里，
-            设置页不再留第二个能拨的开关——两处开关并存会互相骗。存储键 ai.operable 仍保留兼容，但不再参与权限判定。 */}
-        <p className="text-xs text-slate-500 leading-5">
-          AI 能不能改数据、动软件，由 AI 工作台的三档模式决定：计划模式只读；操作软件可改数据（本会话先备份过才放行）；
-          修改软件可改工作副本源码并跑门禁与热更。每一步写与危险操作仍会在软件里弹确认框（高风险操作每次都问），并留审计。
-        </p>
-        <label className="mt-2 flex items-center gap-2 text-[0.8125rem] text-slate-700">
-          <input
-            type="checkbox"
-            checked={autoApprove}
-            onChange={(e) => {
-              const v = e.target.checked;
-              setAutoApprove(v);
-              if (db == null) return;
-              void (async (): Promise<void> => {
-                await setSetting(db, AI_AUTO_APPROVE_LOW_RISK_KEY, v ? '1' : '0');
-                toast(
-                  'success',
-                  v ? '已开启：非高风险写/操作不再逐次确认（高风险仍逐次确认）。' : '已关闭自动放行：写/操作逐次确认。',
-                );
-              })();
-            }}
-          />
-          <span>非高风险写/操作自动放行（高风险仍逐次确认；默认关）</span>
-        </label>
-        <p className="mt-0.5 text-xs text-slate-500 leading-5">
-          高风险 = 删项目 / 删孔 / 删分段 / 恢复备份 / 覆盖导入 / 立即备份
-          等不可撤销操作，永远逐次询问，不受这个开关影响。
-        </p>
-      </div>
-    </section>
-  );
-}
-
 export function SettingsView() {
   const config = useApp((s) => s.config);
   const applyConfig = useApp((s) => s.applyConfig);
@@ -738,7 +601,6 @@ export function SettingsView() {
       <div className="max-w-4xl space-y-6">
         <FontScaleCard />
         <DataCard />
-        <AiCard />
 
         <section className="rc-card p-4">
           <h2 className="text-sm font-semibold text-slate-700 mb-3">判定阈值</h2>

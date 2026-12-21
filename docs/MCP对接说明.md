@@ -1,0 +1,125 @@
+# RockCore 对外 MCP 接口说明
+
+RockCore 通过 **stdio 上的 MCP（Model Context Protocol）** 对外提供工程数据的查询与操作能力。**软件内不再内置 AI 工作台**：与 AI 有关的一切（模型、对话、上下文、确认交互）由外部 agent 承担，RockCore 只负责**数据、领域动作、权限判定与审计**。
+
+> **一句话架构**：外部 agent 是"手和嘴"，RockCore 是"账本和闸机"。**授权判定只在这里（服务端）发生**，任何 agent 客户端的确认 UI 都只是额外保护，不能当作授权。
+
+---
+
+## 1. 启动方式
+
+```
+rockcore.exe mcp --stdio
+```
+
+- 随安装包自带，**零额外运行时**（与主程序同一个二进制、同一套 rusqlite）。
+- 传输：**stdio**。stdout **只写 JSON-RPC 帧**（一行一帧），诊断与日志只写 stderr 与日志文件——第三方客户端若报协议解析失败，先确认没有人往 stdout 写日志。
+- 帧格式：换行分隔的 JSON-RPC 2.0（无 `Content-Length` 头）。
+- 生命周期：`initialize` →（客户端）`notifications/initialized` → `tools/list` → `tools/call`。`initialize` 响应含 `protocolVersion`（按客户端请求版本回退）、`capabilities.tools`、`serverInfo{name:"rockcore", version:"0.0.1"}`。
+- 进程无状态：每次调用独立开库；**只读工具用 `SQLITE_OPEN_READ_ONLY` 打开**，不锁主程序。
+- 未实现的方法返回 JSON-RPC error `-32601`；未知工具、参数不合 schema、库打不开一律返回 `tools/call` 的 `isError:true` 结果，**进程不 panic**。
+
+## 2. 权限档（人配，agent 不可自改）
+
+策略文件 `mcp-policy.json`，查找顺序：环境变量 `ROCKCORE_MCP_POLICY` 指向的路径 → 软件数据目录下的 `mcp-policy.json`。**文件不存在时按最保守的 `read` 档运行**。
+
+```json
+{
+  "mode": "read",
+  "requireBackup": ["import_commit", "segment_update", "batch_apply", "recompute", "export_report"]
+}
+```
+
+> 当前实现只读这两个字段：**每工具要求的最低档由服务端写死**（见下表「档」列），不能在策略里放宽——
+> 这是有意的：配置能放宽权限就等于给 agent 留了提权面。想扩面只能改代码并过一遍门禁。
+> 「按工具细粒度 allow/deny」是后续项，目前**未实现**，不要照着它配。
+
+- 三档：`read`（默认，只读 + 备份）→ `data`（可改工程数据）→ `code`（可改工作副本源码，且仍走四步门禁）。
+- **不提供任何 `mode_set` 之类的工具**：agent 只能 `mode_get` 读到当前档；改档的唯一途径是**人在软件「设置 → 对外接口（MCP）」里操作**（或直接编辑该 JSON）。
+- 被拒时结果文案必须包含：**当前档名、缺什么前置、该由谁在哪里改成什么**。例：`当前权限档为 read，segment_update 需要 data 档；请由用户在 RockCore「设置 → 对外接口（MCP）」中调整，或编辑 mcp-policy.json。`
+- **写类前置**：`requireBackup` 里的工具在**本进程未见成功备份记录**时一律拒绝，先调 `backup_now`。
+
+## 3. 工具总表
+
+| 工具 | 作用 | 关键入参 | 返回 | 常见错误码 | 需要档 | 需先备份 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `capability_list` | 列工具与所需档（自描述） | — | `{tools:[{name,mode,requiresBackup}]}` | — | read | 否 |
+| `mode_get` | 读当前权限档与策略文件路径 | — | `{mode,policyPath,requireBackup}` | — | read | 否 |
+| `version_get` | 软件/模板/引擎版本 | — | `{app,template,engine}` | — | read | 否 |
+| `project_list` | 项目列表 | `{limit?,offset?}` | `{items:[{id,name,holeCount,updatedAt}]}` | `E_DB_OPEN` | read | 否 |
+| `project_get` | 单项目详情 | `{projectId}` | `{id,name,holes[],meta}` | `E_NOT_FOUND` | read | 否 |
+| `borehole_list` | 钻孔列表 | `{projectId}` | `{items:[{id,name,depth,meters}]}` | `E_NOT_FOUND` | read | 否 |
+| `segments_get` | 分段与岩性（分页） | `{holeId,limit?,offset?}` | `{items:[{depthTop,depthBottom,lithology,rqd,…}],total}` | `E_NOT_FOUND` | read | 否 |
+| `stats_get` | 统计（RQD、岩性占比、分级汇总） | `{holeId?,projectId?}` | `{rqdAvg,lithologyPct,classPct,…}` | `E_PARAM` | read | 否 |
+| `classification_table_get` | 判级表与口径版本 | — | `{tableVersion,rows[]}` | — | read | 否 |
+| `template_get` | 内置导入模板结构（v14） | — | `{columns[],rules}` | — | read | 否 |
+| `validate_import` | 导入校验**干跑**（不落库） | `{csvPath 或 rows[]}` | `{ok,blocking[],warnings[],rowIssues[]}` | `E_PARAM` | read | 否 |
+| `db_health` | 库健康（表数、版本、体积、完整性） | — | `{sqliteVersion,tables,sizeBytes,integrity}` | `E_DB_OPEN` | read | 否 |
+| `logs_read` | 读启动/运行日志尾部 | `{lines?}` | `{path,tail[]}` | `E_NOT_FOUND` | read | 否 |
+| `backup_now` | 立即在线备份（VACUUM INTO） | `{dest?}` | `{path,bytes,verified}` | `E_BACKUP` | **任意档均放行** | 否 |
+| `import_commit` | 提交导入（覆盖该孔旧数据） | `{holeId,csvPath 或 rows[]}` | `{imported,skipped}` | `E_VALIDATE` `E_MODE` `E_NO_BACKUP` | data | **是** |
+| `segment_update` | 改一个分段 | `{segmentId,patch{…}}` | `{segment}` | `E_NOT_FOUND` `E_MODE` `E_NO_BACKUP` | data | **是** |
+| `batch_apply` | 批量应用参数 | `{scope,patch}` | `{affected}` | `E_PARAM` `E_MODE` `E_NO_BACKUP` | data | **是** |
+| `recompute` | 一键重算 | `{projectId 或 holeId}` | `{recomputed,elapsedMs}` | `E_MODE` `E_NO_BACKUP` | data | **是** |
+| `export_report` | 导出成果表 Excel | `{projectId,destDir}` | `{path,bytes}` | `E_MODE` `E_NO_BACKUP` `E_IO` | data | **是** |
+| `workspace_patch` | 改工作副本源码 | `{path,patch}` | `{path,diffSummary}` | `E_PROTECTED` `E_MODE` | code | 是 |
+| `guard_run` | 跑四步门禁 | `{}` | `{protectedHash,tsc,goldenHash,build,pass}` | `E_GUARD` | code | 否 |
+| `evolution_apply` | 应用前端热更 | `{backupId}` | `{applied,backupId}` | `E_GUARD` `E_MODE` | code | **是** |
+| `evolution_rollback` | 回滚到某备份 | `{backupId}` | `{restored}` | `E_NOT_FOUND` | code | 否 |
+
+### 实现状态（2026-12-21 实测，以 `tools/list` 为准）
+
+上面是**目标接口面**。当前构建实际暴露 **22 个工具**，实现程度分三级，**别照文档想象它有全部能力**：
+
+| 状态 | 工具 | 说明 |
+| --- | --- | --- |
+| ✅ 已实现并端到端验证 | `capability_list`、`mode_get`、`version_get`、`db_health`、`logs_read`、`project_list`、`borehole_list`、`segments_get`、`stats_get`、`backup_now`、`segment_update` | 副本库上跑通：只读取到真实数值；`segment_update` 在 data 档且已备份时确实改到了 `rqd` |
+| ⚠️ 已在 `tools/list` 里声明，但调用返回 `E_NOT_IMPLEMENTED` | `validate_import`、`classification_table_get`、`template_get`、`import_commit`、`batch_apply`、`recompute`、`export_report`、`workspace_patch`、`guard_run`、`evolution_apply`、`evolution_rollback` | 保留声明是为了让客户端能看到接口形状与所需档；**下一步补实现**，调用不会有任何副作用 |
+| ❌ 表里写了但当前没有 | `project_get` | 未进 `tools/list`；需要时按同一形状补 |
+
+- 表中的「档」列即服务端硬编码的最低要求，无法用配置放宽。
+- **备份前置按会话计**：同一个 MCP 进程内先成功调用 `backup_now` 才算满足；重开进程需重新备份。
+- 端到端取证方式见仓库内 `.build/tmp/mcp-e2e/`（临时目录、不入库）：用 `app/src/db/schema.ts` 的**真实 DDL** 造副本库，断言只读档写被 `E_MODE` 拒、缺备份被 `E_NO_BACKUP` 拒、不存在的列被 `E_PARAM` 拒、`mode_set` 不存在、审计 JSONL 落盘、官方 MCP inspector 可连。
+
+**参数校验**：`tools/list` 会原样返回；未列出的字段被拒绝（`additionalProperties:false`），避免拼错参数静默生效。错误码在 `isError` 结果的 `text` 与 `structuredContent.code` 两处都给。
+
+**保护清单**：`src/engine/{integrity,classify,classificationTable,f02Rules,config,enums,statsModel}.ts`、`scripts/perfBaseline.mjs` 与其哈希基线 `perfBaseline.hash.json`，在任何档下都需**显式解锁**才允许 `workspace_patch`，且若改动导致判定数值变化，`guard_run` 的黄金哈希一步会红、`evolution_apply` 不生效。
+
+## 4. 各家 agent 的最小配置样例
+
+**Claude Desktop**（`claude_desktop_config.json`）
+```json
+{ "mcpServers": { "rockcore": { "command": "C:\\Program Files\\RockCore\\rockcore.exe", "args": ["mcp", "--stdio"],
+  "env": { "ROCKCORE_MCP_POLICY": "C:\\RockCoreConfig\\mcp-policy.json" } } } }
+```
+
+**opencode**（项目或全局 `opencode.json`；权限保持 ask 由宿主再兜一层）
+```json
+{ "mcp": { "servers": { "rockcore": { "type": "local",
+  "command": ["C:\\Program Files\\RockCore\\rockcore.exe", "mcp", "--stdio"],
+  "environment": { "ROCKCORE_MCP_POLICY": "C:\\RockCoreConfig\\mcp-policy.json" } } },
+  "permissions": { "mcp": { "rockcore": "ask" } } } }
+```
+
+**goose**（扩展配置，`goose configure` 里选 Developer → 直接写 YAML）
+```yaml
+extensions:
+  rockcore:
+    cmd: 'C:\Program Files\RockCore\rockcore.exe'
+    args: [mcp, --stdio]
+    envvars:
+      ROCKCORE_MCP_POLICY: C:\RockCoreConfig\mcp-policy.json
+```
+
+**DSH（DeepSeek Harness）**：在 MCP 配置里加一个 stdio server，`command` 同上、`args` 为 `["mcp","--stdio"]`；RockCore 不假设宿主有确认 UI，**所有写类限制由本文第 2 节决定**。
+
+任何其它支持 MCP stdio 的客户端同理：**一条命令 + 一个环境变量**。
+
+## 5. 安全边界（必读）
+
+1. **服务端是唯一授权边界**：档别与备份前置在 RockCore 内判定；不要依赖 agent 客户端"会弹确认"。
+2. **agent 不能自行提权**：无 `mode_set`；策略文件不在任何工具的可写范围内。
+3. **写操作前先 `backup_now`**：`requireBackup` 里的工具没有成功备份记录就一律拒绝；备份用 `VACUUM INTO`，不锁主程序。
+4. **判定口径不可被 AI 顺手改动**：受保护文件清单 + 四步门禁（受保护哈希 → tsc → 黄金哈希 → 构建）+ 回滚点。
+5. **审计**：每次 `tools/call` 追加一行 JSONL（时间、工具、参数摘要、结果、是否 isError、耗时、档别）到软件日志目录；出问题按时间戳回溯。
+6. 软件界面与 MCP 共用同一个 SQLite；MCP 只读工具用只读连接，但**写类工具会真实写库**——档别请按需最小授予。

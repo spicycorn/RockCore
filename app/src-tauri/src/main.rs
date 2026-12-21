@@ -23,6 +23,9 @@
 
 use rusqlite::types::{ToSql, Value as SqlValue, ValueRef as SqlValueRef};
 use rusqlite::{params_from_iter, Connection, OpenFlags};
+
+// 对外 MCP 服务（stdio）。授权判定、审计都在这一个文件里，见 docs/MCP对接说明.md。
+mod mcp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -1181,6 +1184,12 @@ fn report_startup_failure(app: &tauri::AppHandle, stage: &str, detail: &str) {
 }
 
 fn main() {
+    // `rockcore.exe mcp --stdio`：只跑 MCP，不建窗口、不加载 WebView。
+    // 这样任何 agent（Claude Desktop / opencode / goose / DSH）一条命令就能接手，
+    // 且与主程序共用同一个 rusqlite 与同一个 SQLite 文件，不会出现第二套数据访问。
+    if std::env::args().any(|a| a == "mcp") {
+        std::process::exit(mcp::serve());
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
