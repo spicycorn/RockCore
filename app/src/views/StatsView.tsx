@@ -9,7 +9,6 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import ExcelJS from 'exceljs';
 import { useApp } from '../store/app';
 import {
   effectiveF02,
@@ -43,7 +42,7 @@ import {
 import { useChart } from '../lib/chart';
 import { Button, EmptyState, showContextMenu, SkeletonRows } from '../components/ui';
 import { saveFileAs } from '../lib/dialogs';
-import { writeFileBytes } from '../lib/tauri';
+import { segmentExportBaseName, writeSegmentExport } from '../lib/exports';
 
 type StatsRange = 'hole' | 'project';
 
@@ -67,7 +66,7 @@ function toStats(rows: readonly SegmentRow[]): StatsSegment[] {
 }
 
 /** 成果表行（导出与表格共用一套口径；地下水/洞轴夹角按孔参自动判定后落表） */
-function exportRows(
+export function exportRows(
   segments: readonly SegmentRow[],
   boreholeOf: (id: number) => BoreholeRow | null,
   project: ProjectRow | null,
@@ -100,7 +99,7 @@ function exportRows(
   });
 }
 
-const EXPORT_HEADERS = [
+export const EXPORT_HEADERS = [
   '段号',
   '顶深(m)',
   '底深(m)',
@@ -252,29 +251,20 @@ export function StatsView() {
         },
   );
 
-  const baseName = () =>
-    range === 'hole'
-      ? `分段成果_${borehole?.number ?? 'unknown'}`
-      : `分段成果_项目_${project?.name ?? project?.id ?? 'unknown'}`;
+  const baseName = () => segmentExportBaseName(range, borehole?.number, project?.name ?? project?.id);
 
+  // 导出只负责「选路径 + 取行」，写文件的口径全在 lib/exports.ts（MCP 也走同一份）
   const exportExcel = async () => {
     if (activeSegs.length === 0) return;
     const path = await saveFileAs(`${baseName()}.xlsx`, ['xlsx']);
     if (path == null) return;
     const headers = range === 'project' ? ['孔号', ...EXPORT_HEADERS] : EXPORT_HEADERS;
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('分段成果');
-    ws.addRow(headers);
-    ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } };
-    for (const r of exportRows(activeSegs, boreholeOf, project, caveThreshold, range === 'project')) ws.addRow(r);
-    ws.columns.forEach((col) => {
-      col.width = 12;
-    });
-    ws.getColumn(headers.length).width = 42;
-    ws.views = [{ state: 'frozen', ySplit: 1 }];
-    const buf = await wb.xlsx.writeBuffer();
-    await writeFileBytes(path, new Uint8Array(buf as ArrayBuffer));
+    await writeSegmentExport(
+      'xlsx',
+      path,
+      headers,
+      exportRows(activeSegs, boreholeOf, project, caveThreshold, range === 'project'),
+    );
     toast('success', `已导出 ${path}`);
   };
 
@@ -282,14 +272,13 @@ export function StatsView() {
     if (activeSegs.length === 0) return;
     const path = await saveFileAs(`${baseName()}.csv`, ['csv']);
     if (path == null) return;
-    const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
     const headers = range === 'project' ? ['孔号', ...EXPORT_HEADERS] : EXPORT_HEADERS;
-    const text =
-      '\ufeff' +
-      [headers, ...exportRows(activeSegs, boreholeOf, project, caveThreshold, range === 'project')]
-        .map((r) => r.map(esc).join(','))
-        .join('\r\n');
-    await writeFileBytes(path, new TextEncoder().encode(text));
+    await writeSegmentExport(
+      'csv',
+      path,
+      headers,
+      exportRows(activeSegs, boreholeOf, project, caveThreshold, range === 'project'),
+    );
     toast('success', `已导出 ${path}`);
   };
 

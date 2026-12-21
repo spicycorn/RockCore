@@ -29,6 +29,12 @@ mod mcp;
 
 // 「接入 AI」设置块的后端：客户端检测、带备份的配置写入与撤销、接入自检、权限档与审计。
 mod access;
+
+// 内部回环桥：让外部 MCP 进程把「控制软件」类调用交给正在运行的前端执行（只监听 127.0.0.1）。
+mod bridge;
+
+// MCP 侧的控制类转发：清单来自前端注册表，权限档与备份前置在服务端把关。
+mod control;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -1198,6 +1204,8 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
+            // 控制类 MCP 调用的通道；起不来也不影响 GUI 本身（控制类会退化成 E_APP_NOT_RUNNING）
+            bridge::start(handle.clone());
             let path = resolve_db_path(&handle);
             // 有待换身的备份就先换身——必须赶在任何连接打开库文件之前做，那时文件没被占用
             if let Some(reason) = apply_pending_restore(&path) {
@@ -1248,6 +1256,8 @@ fn main() {
             access::policy_get,
             access::policy_set,
             access::audit_tail,
+            bridge::mcp_resolve,
+            bridge::bridge_status,
             stage_restore,
             db_sizes,
             evolve_env,

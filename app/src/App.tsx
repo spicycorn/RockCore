@@ -46,6 +46,7 @@ function ViewSkeleton() {
   );
 }
 import { useApp, type TabKey } from './store/app';
+import { mountMcpBridge } from './lib/mcpOps';
 import { saveFileAs } from './lib/dialogs';
 import { bundledTemplate, isTauri, writeFileBytes } from './lib/tauri';
 import { installFrontDiagnostics } from './lib/frontDiagnostics';
@@ -77,6 +78,21 @@ export default function App() {
     void init();
   }, [init]);
   useGlobalDrop();
+
+  // 桌面版挂上「控制软件」MCP 回环桥：外部 agent 的调用会经 Rust 转给界面真实动作执行。
+  // 浏览器开发模式下 mountMcpBridge 内部直接跳过，不会装监听。
+  useEffect(() => {
+    let disposed = false;
+    let un: (() => void) | null = null;
+    void mountMcpBridge().then((f) => {
+      if (disposed) f();
+      else un = f;
+    });
+    return () => {
+      disposed = true;
+      if (un != null) un();
+    };
+  }, []);
 
   // Ctrl+I 导入；Ctrl+1..9 切视图（与标签页顺序同源，见 lib/views.ts）
   useEffect(() => {

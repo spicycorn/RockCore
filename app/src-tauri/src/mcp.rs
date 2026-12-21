@@ -260,6 +260,11 @@ fn tool_specs() -> Vec<Value> {
 // ───────────────────────── 调用实现 ─────────────────────────
 
 fn call_tool(name: &str, args: &Value, policy: &Policy, session: &mut Session) -> Result<Value, String> {
+    // 控制类工具：转给正在运行的前端执行。清单由前端注册表给出；软件没在跑就返回
+    // E_APP_NOT_RUNNING，绝不挂住、也不假装成功。权限档/备份前置在服务端判定，不信前端。
+    if let Some(r) = crate::control::try_forward(name, args, &policy.mode, session.backup_ok) {
+        return r;
+    }
     match name {
         "capability_list" => Ok(json!({
             "mode": policy.mode,
@@ -573,7 +578,8 @@ pub fn serve() -> i32 {
                 }),
             ),
             "ping" => ok(&id, &json!({})),
-            "tools/list" => ok(&id, &json!({ "tools": tool_specs() })),
+            // 控制类工具由前端注册表在运行时提供；软件没开时只列数据类（描述里会写明）
+            "tools/list" => ok(&id, &json!({ "tools": crate::control::merge_tools(tool_specs()) })),
             "tools/call" => handle_call(&id, &params, &policy, &mut session),
             "" => rpc_err(&id, -32600, "E_PARAM｜缺少 method"),
             other => rpc_err(&id, -32601, &format!("E_METHOD｜不支持的方法：{other}")),

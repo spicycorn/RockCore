@@ -1,0 +1,455 @@
+/**
+ * 控制类 MCP 的**操作注册表**。
+ *
+ * 铁律：每条 `run()` 只调用**界面已经在用的同一个 store action 或 lib 函数**，
+ * 绝不复制业务逻辑——否则 MCP 与界面会出现两套口径，那是最危险的漂移。
+ *
+ * 故意**不注册**的东西（红线，别加回来）：
+ * - 判定阈值、判级表 F.0.4、F0.2 定名规则的任何写入口（判定口径只读）；
+ * - 权限档切换、MCP 接入/撤销/自检（AI 不得自我提权、不得自我接入）；
+ * - 会弹系统对话框/确认框的动作（如带确认的删除、备份、恢复）——要先有免对话框入口才能注册。
+ */
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { useApp } from '../store/app';
+import { listProjectSegments } from '../db/repos';
+import { writeSegmentExport } from './exports';
+// 行口径就在视图模块里导出（界面上那张表用的同一个函数）；宁可这样也不在 MCP 侧另写一份，
+// 否则界面导出的表和 agent 导出的表会出现两种口径。
+import { EXPORT_HEADERS, exportRows } from '../views/StatsView';
+
+export type ControlMode = 'read' | 'data' | 'code';
+
+export type ControlSpec = {
+  name: string;
+  description: string;
+  inputSchema: object;
+  requiredMode: ControlMode;
+  requiresBackup?: boolean;
+};
+
+type ControlOp = ControlSpec & {
+  run: (args: Record<string, any>) => Promise<unknown>;
+};
+
+const obj = (props: Record<string, unknown>, required: string[] = []): object => ({
+  type: 'object',
+  properties: props,
+  required,
+  additionalProperties: false,
+});
+const num = (desc: string) => ({ type: 'number', description: desc });
+const int = (desc: string) => ({ type: 'integer', description: desc });
+const str = (desc: string) => ({ type: 'string', description: desc });
+
+/** 只把对 agent 有用的当前状态吐出去，别倒整个 store */
+function snapshot() {
+  const s = useApp.getState();
+  return {
+    ready: s.ready,
+    initError: s.initError,
+    activeTab: s.activeTab,
+    projectId: s.projectId,
+    boreholeId: s.boreholeId,
+    profileLineId: s.profileLineId,
+    busy: s.busy,
+    dataLoading: s.dataLoading,
+    projects: s.projects.length,
+    boreholes: s.boreholes.length,
+    segments: s.segments.length,
+    profileLines: s.profileLines.length,
+    fontScale: s.fontScale,
+    dbStatus: s.dbStatus
+      ? {
+          dbPath: s.dbStatus.dbPath,
+          holes: s.dbStatus.holes,
+          segments: s.dbStatus.segments,
+          lastBackupAt: s.dbStatus.lastBackupAt,
+        }
+      : null,
+  };
+}
+
+/**
+ * 导出分段成果表：与统计页**完全同一条路径**（取段 → exportRows → writeSegmentExport）。
+ * 界面走「另存为」拿路径，MCP 由调用方直接给 destPath，两条路共用同一套行口径与样式。
+ */
+async function writeSegmentFile(kind: 'xlsx' | 'csv', destPath: string, scope: unknown) {
+  const s = useApp.getState();
+  if (s.db == null) throw new Error('数据库尚未就绪');
+  if (s.projectId == null) throw new Error('请先选择项目');
+  const ext = kind === 'xlsx' ? '.xlsx' : '.csv';
+  if (!destPath.toLowerCase().endsWith(ext)) throw new Error(`destPath 必须以 ${ext} 结尾`);
+  const withHole = scope === 'project';
+  const segs = withHole ? await listProjectSegments(s.db, s.projectId) : s.segments;
+  if (segs.length === 0) throw new Error('没有可导出的分段（先选孔或先导入数据）');
+  const boreholeOf = (id: number) => s.boreholes.find((b) => b.id === id) ?? null;
+  const project = s.projects.find((p) => p.id === s.projectId) ?? null;
+  const headers = withHole ? ['孔号', ...EXPORT_HEADERS] : EXPORT_HEADERS;
+  const rows = exportRows(segs, boreholeOf, project, s.config.thresholds.caveAxisAngleThreshold, withHole);
+  const bytes = await writeSegmentExport(kind, destPath, headers, rows);
+  return { path: destPath, rows: rows.length, bytes };
+}
+
+export const CONTROL_OPS: ControlOp[] = [
+  {
+    name: 'ui_state',
+    description:
+      '读取界面当前状态：在哪个页签、当前项目/钻孔/剖面线、是否忙碌、库与备份概况。控制类调用后用它的回读证明生效。说法：「现在界面上停在哪个孔」「刚才那步生效了吗」',
+    inputSchema: obj({}),
+    requiredMode: 'read',
+    run: async () => snapshot(),
+  },
+  {
+    name: 'ui_navigate',
+    description:
+      '切换主视图。说法：「切到分段界面」「打开三维」「跳到报表」。view 取值：import|segments|stats|report|section|column|runs|settings',
+    inputSchema: obj({ view: str('目标视图名') }, ['view']),
+    requiredMode: 'read',
+    run: async ({ view }) => {
+      useApp.getState().setTab(view);
+      return { activeTab: useApp.getState().activeTab };
+    },
+  },
+  {
+    name: 'project_refresh',
+    description: '重新读取项目列表。说法：「项目列表刷新一下」',
+    inputSchema: obj({}),
+    requiredMode: 'read',
+    run: async () => {
+      await useApp.getState().refreshProjects();
+      return { projects: useApp.getState().projects.map((p) => ({ id: p.id, name: p.name })) };
+    },
+  },
+  {
+    name: 'project_select',
+    description: '切换当前项目（后续页面都以它为目标）。说法：「切项目到 K12+300」',
+    inputSchema: obj({ projectId: int('项目 id') }, ['projectId']),
+    requiredMode: 'read',
+    run: async ({ projectId }) => {
+      await useApp.getState().selectProject(projectId);
+      return { projectId: useApp.getState().projectId };
+    },
+  },
+  {
+    name: 'project_save',
+    description:
+      '新建或修改项目（名称、编号、地点、施工单位、洞轴线方位等）。projectId 省略＝新建。说法：「新建一个叫某某工点的项目」',
+    inputSchema: obj(
+      { projectId: int('省略＝新建'), input: { type: 'object', description: '与界面项目表单同结构（name 必填）' } },
+      ['input'],
+    ),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ projectId, input }) => {
+      const id = await useApp.getState().saveProject(projectId ?? null, input);
+      await useApp.getState().refreshProjects();
+      return { projectId: id };
+    },
+  },
+  {
+    name: 'borehole_refresh',
+    description: '重新读取当前项目的钻孔列表。说法：「钻孔列表刷新」',
+    inputSchema: obj({}),
+    requiredMode: 'read',
+    run: async () => {
+      await useApp.getState().refreshBoreholes();
+      return { boreholes: useApp.getState().boreholes.map((b) => ({ id: b.id, number: b.number })) };
+    },
+  },
+  {
+    name: 'borehole_select',
+    description: '把当前工作钻孔切到指定孔。说法：「切到 ZK5」',
+    inputSchema: obj({ boreholeId: int('钻孔 id') }, ['boreholeId']),
+    requiredMode: 'read',
+    run: async ({ boreholeId }) => {
+      await useApp.getState().selectBorehole(boreholeId);
+      return { boreholeId: useApp.getState().boreholeId };
+    },
+  },
+  {
+    name: 'borehole_save',
+    description:
+      '新建或修改钻孔（孔号、孔口高程、坐标、方位/倾角、孔径等）。boreholeId 省略＝新建。说法：「新建孔号 ZK12，孔口高程 358.6」',
+    inputSchema: obj(
+      { boreholeId: int('省略＝新建'), input: { type: 'object', description: '与界面钻孔表单同结构（number 必填）' } },
+      ['input'],
+    ),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ boreholeId, input }) => {
+      const id = await useApp.getState().saveBorehole(boreholeId ?? null, input);
+      await useApp.getState().refreshBoreholes();
+      return { boreholeId: id };
+    },
+  },
+  {
+    name: 'borehole_create_from_template',
+    description:
+      '按导入模板里的孔号与孔参数新建钻孔（陌生孔号在导入流程里就是这么建的）。说法：「照表里的孔号先把孔建出来」',
+    inputSchema: obj({ number: str('孔号'), params: { type: 'object', description: '模板孔参数（与界面同一结构）' } }, [
+      'number',
+      'params',
+    ]),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ number, params }) => ({
+      boreholeId: await useApp.getState().createBoreholeFromTemplate(number, params),
+    }),
+  },
+  {
+    name: 'borehole_apply_template_params',
+    description:
+      '把模板里的孔参数写入已有钻孔；模板空着的项不覆盖库里已有值（与界面「随表写入孔参数」同一条规则）。说法：「按表把这个孔的参数补上」',
+    inputSchema: obj({ boreholeId: int('钻孔 id'), params: { type: 'object' } }, ['boreholeId', 'params']),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ boreholeId, params }) => ({
+      written: await useApp.getState().applyTemplateParams(boreholeId, params),
+    }),
+  },
+  {
+    name: 'segments_refresh',
+    description: '重新读取当前钻孔的回次与分段（改过分段页或导完数据后要刷新）。说法：「把这个孔的数据重载」',
+    inputSchema: obj({}),
+    requiredMode: 'read',
+    run: async () => {
+      await useApp.getState().refreshBoreholeData();
+      const s = useApp.getState();
+      return { segments: s.segments.length, batches: s.batches.length, runStatsCount: s.runStatsCount };
+    },
+  },
+  {
+    name: 'run_stats_ensure',
+    description: '按需加载当前孔的回次明细（大孔只在真要用时才拉）。说法：「把回次明细取出来」',
+    inputSchema: obj({}),
+    requiredMode: 'read',
+    run: async () => ({ runStats: (await useApp.getState().ensureRunStats(), useApp.getState().runStats.length) }),
+  },
+  {
+    name: 'segment_split',
+    description: '在指定深度把一段拆成两段（拆分点必须落在该段内）。说法：「在 12.5 米把这段切开」',
+    inputSchema: obj({ segmentId: int('分段 id'), depth: num('拆分深度 m') }, ['segmentId', 'depth']),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ segmentId, depth }) => ({ ok: await useApp.getState().splitSegmentAt(segmentId, depth) }),
+  },
+  {
+    name: 'segment_merge',
+    description: '把相邻的多个分段并成一段（只动分段边界，原始回次不改）。说法：「这几段合成一段」',
+    inputSchema: obj({ segmentIds: { type: 'array', items: { type: 'integer' }, description: '≥2 且必须相邻' } }, [
+      'segmentIds',
+    ]),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ segmentIds }) => ({ ok: await useApp.getState().mergeSegmentsAt(segmentIds) }),
+  },
+  {
+    name: 'segment_save_edits',
+    description:
+      '提交分段编辑（与界面「保存」同一入口，写库并重算）。writes 结构与界面待保存队列一致。说法：「把刚才改的分段保存」',
+    inputSchema: obj({ writes: { type: 'array', items: { type: 'object' }, description: '分段编辑写入项' } }, [
+      'writes',
+    ]),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ writes }) => {
+      await useApp.getState().saveSegmentEdits(writes);
+      await useApp.getState().refreshBoreholeData();
+      return { saved: writes.length };
+    },
+  },
+  {
+    name: 'recompute',
+    description:
+      '按当前判定口径重算分段等级（不修改口径本身）。scope：hole＝本孔，project＝整个项目。说法：「整项目重算一遍等级」',
+    inputSchema: obj({ scope: { type: 'string', enum: ['hole', 'project'] } }, ['scope']),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ scope }) => ({ result: await useApp.getState().regradeSegments(scope) }),
+  },
+  {
+    name: 'recompute_impact',
+    description: '预览重算影响面（多少段会自动变化、多少已被人工覆盖），不写库。说法：「重算会动多少段」',
+    inputSchema: obj({}),
+    requiredMode: 'read',
+    run: async () => ({ impact: await useApp.getState().regradeImpact() }),
+  },
+  {
+    name: 'import_preview',
+    description: '解析一个 Excel 成导入预览（孔号匹配、问题行、阻断项），不写库。说法：「先解析这个表看看有没有问题」',
+    inputSchema: obj({ filePath: str('xlsx 绝对路径'), startDepth: num('起始深度 m，默认 0') }, ['filePath']),
+    requiredMode: 'read',
+    run: async ({ filePath, startDepth }) => ({
+      preview: await useApp.getState().previewFile(filePath, Number(startDepth) || 0),
+    }),
+  },
+  {
+    name: 'import_commit',
+    description:
+      '把解析好的预览写库（先 preview 再 commit，与界面同一条路径；**导入是整体替换该孔原有回次与分段**）。说法：「确认导入这个表」',
+    inputSchema: obj(
+      {
+        filePath: str('xlsx 绝对路径'),
+        startDepth: num('起始深度 m，默认 0'),
+        boreholeId: int('目标孔；省略＝按孔号匹配'),
+      },
+      ['filePath'],
+    ),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ filePath, startDepth, boreholeId }) => {
+      const s = useApp.getState();
+      const depth = Number(startDepth) || 0;
+      const preview = await s.previewFile(filePath, depth);
+      const name = String(filePath).split(/[\\/]/).pop() || '';
+      await s.commitImport(preview, name, depth, boreholeId ?? null);
+      await s.refreshBoreholeData();
+      return { fileName: name };
+    },
+  },
+  {
+    name: 'import_batch_commit',
+    description:
+      '批量提交多个已体检通过的导入项（与界面批量面板同一条路径；有冲突时界面拒绝，这里同样拒绝）。说法：「这批表一次全导进去」',
+    inputSchema: obj({ items: { type: 'array', items: { type: 'object' }, description: '与界面批量待提交项同结构' } }, [
+      'items',
+    ]),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ items }) => {
+      await useApp.getState().commitBatch(items);
+      await useApp.getState().refreshBoreholeData();
+      return { committed: items.length };
+    },
+  },
+  {
+    name: 'section_lines_refresh',
+    description: '重新读取当前项目的剖面线列表。说法：「剖面线列表刷新」',
+    inputSchema: obj({}),
+    requiredMode: 'read',
+    run: async () => {
+      await useApp.getState().refreshProfileLines();
+      return { lines: useApp.getState().profileLines.map((l) => ({ id: l.id, name: l.name })) };
+    },
+  },
+  {
+    name: 'section_select',
+    description: '把当前剖面切换为指定剖面线。说法：「看第二条剖面」',
+    inputSchema: obj({ lineId: int('剖面线 id') }, ['lineId']),
+    requiredMode: 'read',
+    run: async ({ lineId }) => {
+      await useApp.getState().selectProfileLine(lineId);
+      return { profileLineId: useApp.getState().profileLineId };
+    },
+  },
+  {
+    name: 'section_save',
+    description:
+      '保存剖面线或地质界线（kind：line＝剖面线，boundary＝人工圈定界线；points 为折点序列，剖面线≥2 点）。说法：「把这条剖面线存下来，折点是这些坐标」',
+    inputSchema: obj(
+      {
+        kind: { type: 'string', enum: ['line', 'boundary'] },
+        id: int('省略＝新建'),
+        name: str('剖面线名（kind=line 用）'),
+        boundaryKind: { type: 'string', description: '界线类型（kind=boundary 用，取值与界面一致）' },
+        points: { type: 'array', items: { type: 'object' }, description: '折点序列 [{x,y}…]' },
+        note: str('备注'),
+      },
+      ['kind', 'points'],
+    ),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ kind, id, name, boundaryKind, points, note }) => {
+      const s = useApp.getState();
+      if (kind === 'line') {
+        await s.saveProfileLine(id ?? null, name ?? '', points, note ?? '');
+        await s.refreshProfileLines();
+        return { kind, profileLineId: s.profileLineId };
+      }
+      await s.saveProfileBoundary(id ?? null, boundaryKind, points, note ?? '');
+      await s.refreshProfileBoundaries();
+      return { kind, profileBoundaries: s.profileBoundaries.length };
+    },
+  },
+  {
+    name: 'stats_export_excel',
+    description:
+      '导出分段成果表 Excel（与统计页「导出 Excel 成果表」同一行口径、同一写出样式：深蓝加粗表头、首行冻结）。说法：「导出成果表」「把成果表打成 Excel 交付」',
+    inputSchema: obj(
+      {
+        destPath: str('目标文件绝对路径，必须带 .xlsx 后缀'),
+        scope: {
+          type: 'string',
+          enum: ['hole', 'project'],
+          description: 'hole＝当前孔；project＝当前项目（多一列孔号）',
+        },
+      },
+      ['destPath'],
+    ),
+    requiredMode: 'read',
+    run: async ({ destPath, scope }) => writeSegmentFile('xlsx', String(destPath), scope),
+  },
+  {
+    name: 'stats_export_csv',
+    description: '导出分段成果 CSV（带 BOM，Excel 双击不乱码）。说法：「统计结果导个 csv」',
+    inputSchema: obj(
+      {
+        destPath: str('目标文件绝对路径，必须带 .csv 后缀'),
+        scope: { type: 'string', enum: ['hole', 'project'] },
+      },
+      ['destPath'],
+    ),
+    requiredMode: 'read',
+    run: async ({ destPath, scope }) => writeSegmentFile('csv', String(destPath), scope),
+  },
+  {
+    name: 'settings_font_scale',
+    description:
+      '改界面字号档位（比例值，与设置页那排按钮一致）。说法：「字体调大一号」。判定阈值与判级表不在此列、也改不动',
+    inputSchema: obj({ ratio: num('字号比例') }, ['ratio']),
+    requiredMode: 'read',
+    run: async ({ ratio }) => {
+      await useApp.getState().setFontScale(ratio);
+      return { fontScale: useApp.getState().fontScale };
+    },
+  },
+];
+
+export function controlToolList(): ControlSpec[] {
+  return CONTROL_OPS.map(({ name, description, inputSchema, requiredMode, requiresBackup }) => ({
+    name,
+    description,
+    inputSchema,
+    requiredMode,
+    requiresBackup: requiresBackup === true,
+  }));
+}
+
+/**
+ * 挂到回环桥上：GUI 收到 Rust 转来的 `mcp:invoke` 就在这里执行，结果经 `mcp_resolve` 回传。
+ * 只应在桌面版（Tauri）挂载；浏览器开发模式没有这个事件源，直接返回空清理函数。
+ */
+export async function mountMcpBridge(): Promise<() => void> {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {};
+  const un = await listen<{ id: number; tool: string; args: Record<string, any> }>('mcp:invoke', async (e) => {
+    const { id, tool, args } = e.payload;
+    const reply = (ok: boolean, result: unknown, error: unknown) =>
+      invoke('mcp_resolve', { id, ok, result: result ?? null, error: error ?? null }).catch(() => undefined);
+    if (tool === '__list__') {
+      await reply(true, controlToolList(), null);
+      return;
+    }
+    const op = CONTROL_OPS.find((o) => o.name === tool);
+    if (op == null) {
+      await reply(false, null, { code: 'E_UNKNOWN_CONTROL', message: `未注册的控制类工具：${tool}` });
+      return;
+    }
+    try {
+      await reply(true, await op.run(args || {}), null);
+    } catch (ex) {
+      await reply(false, null, { code: 'E_CONTROL_FAILED', message: ex instanceof Error ? ex.message : String(ex) });
+    }
+  });
+  return un;
+}
