@@ -8,6 +8,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store/app';
 import { Button, askConfirmAsync } from './ui';
+import { AiModeSwitch, AiPermissionNote } from './AiModeSwitch';
+import { openPluginManager } from './PluginManager';
 import {
   HISTORY_KEY,
   createEvolve,
@@ -16,15 +18,7 @@ import {
   type Evolve,
   type ToolProgress,
 } from '../../../evolve/src/index';
-import {
-  AI_DEFAULTS,
-  isAiConfigured,
-  isAiReady,
-  isLocalEndpoint,
-  loadAiConfig,
-  saveAiConfig,
-  type AiConfig,
-} from '../lib/aiConfig';
+import { AI_DEFAULTS, isAiConfigured, isAiReady, isLocalEndpoint, loadAiConfig, type AiConfig } from '../lib/aiConfig';
 import { createRockCoreEvolveAdapter } from '../lib/evolveAdapter';
 import { getSetting } from '../db/repos';
 import { pickAttachmentFiles } from '../lib/dialogs';
@@ -370,17 +364,6 @@ export function AiDrawer() {
     }
   }
 
-  function toggleOperable(next: boolean): void {
-    const nextCfg = { ...cfg, operable: next };
-    setConfig(nextCfg);
-    const db = useApp.getState().db;
-    if (db == null) return;
-    void (async (): Promise<void> => {
-      await saveAiConfig(db, nextCfg);
-      toast('success', next ? '已打开「可操作」：写数据/操作前仍会逐次确认。' : '已切换为只读：只能读数据与回答。');
-    })();
-  }
-
   function newSession(): void {
     if (sending) return;
     void (async (): Promise<void> => {
@@ -397,7 +380,7 @@ export function AiDrawer() {
   return (
     <aside
       className="w-[380px] shrink-0 border-l border-line bg-surface flex flex-col min-h-0"
-      aria-label="AI 助手"
+      aria-label="AI 工作台"
       onDragOver={(e) => {
         if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
       }}
@@ -408,15 +391,24 @@ export function AiDrawer() {
         void addFileObjects(files);
       }}
     >
-      <div className="shrink-0 flex items-center gap-2 px-3 h-10 border-b border-line">
-        <span className="text-sm font-semibold text-slate-700">AI 助手</span>
+      <div className="shrink-0 flex flex-wrap items-center gap-1.5 px-3 py-1.5 min-h-10 border-b border-line">
+        <span className="text-sm font-semibold text-slate-700 whitespace-nowrap">AI 工作台</span>
         {external && (
           <span className="text-[0.6875rem] text-amber-700" title="端点不在本机：对话内容与工程数据会发送到该服务">
             外部端点·数据外发
           </span>
         )}
+        {/* 权限档就在标题旁边：看不见模式就等于在未知权限下操作 */}
+        <AiModeSwitch />
         <Button
-          className="ml-auto h-6 px-2 text-xs"
+          className="h-6 px-2 text-xs"
+          onClick={openPluginManager}
+          title="插件管理（热插拔）：插件只能调用软件工具，与 AI 同一套闸门，无文件系统 / shell 权限"
+        >
+          插件
+        </Button>
+        <Button
+          className="h-6 px-2 text-xs"
           onClick={() => useApp.getState().setTab('settings')}
           title="去设置里改 AI 端点 / 模型 / Key"
         >
@@ -496,16 +488,10 @@ export function AiDrawer() {
 
       <div className="shrink-0 border-t border-line p-2 space-y-2">
         <div className="flex items-center justify-between text-xs">
-          <label className="flex items-center gap-1.5 text-slate-600">
-            <input type="checkbox" checked={cfg.operable} onChange={(e) => toggleOperable(e.target.checked)} />
-            可操作（关 = 只读）
-            <span
-              className="text-[0.6875rem] text-slate-400"
-              title="打开后 AI 还能改自进化源码并应用（门禁 + 确认 + 可回滚）"
-            >
-              含自进化
-            </span>
-          </label>
+          {/* 旧「可操作（关 = 只读）」勾选框已收编进三档模式（你拍板的 C）：
+              权限真相只剩一处——计划模式只读、操作软件与修改软件可写；
+              写与危险操作的「软件内确认 + 审计」一层原样保留，不降级。 */}
+          <AiPermissionNote />
           <button
             type="button"
             className="text-slate-500 hover:underline"

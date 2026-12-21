@@ -21,8 +21,8 @@ import { Sidebar } from './components/Sidebar';
 import { ImportFlowHost, startImport, useGlobalDrop } from './components/ImportFlow';
 import { AiDrawer, toggleAiDrawer } from './components/AiDrawer';
 import { isAiBusy, subscribeAiBusy } from './components/AiConfirm';
-import { PluginManager, openPluginManager } from './components/PluginManager';
-import { AiEvolvePanel, openAiEvolvePanel } from './components/AiEvolvePanel';
+import { PluginManager } from './components/PluginManager';
+import { AiEvolvePanel } from './components/AiEvolvePanel';
 
 // ── 视图全部懒加载（计划 14·S3）───────────────────────────────────────────
 // 九个视图原本全在首屏 chunk 里，连带把 three（三维）、echarts（图表）、exceljs（读写表）
@@ -230,30 +230,19 @@ export default function App() {
         <button type="button" className="px-3 h-full text-[0.8125rem] hover:bg-white/10" onClick={helpMenu}>
           帮助
         </button>
+        {/* AI 能力收敛成一个入口：三档权限（计划 / 操作软件 / 修改软件）在抽屉里由用户自己切换。
+            原来顶栏并列「AI 助手」「自进化」两个按钮，会让人以为是两套东西，实际是同一个助手的不同权限档；
+            「插件」保留独立入口——它是扩展管理，不属于这三档。 */}
         <button
           type="button"
           className="px-3 h-full text-[0.8125rem] hover:bg-white/10"
-          title="AI 助手（Ctrl+Shift+I）"
+          title="AI 工作台（Ctrl+Shift+I）：计划 / 操作软件 / 修改软件"
           onClick={toggleAiDrawer}
         >
-          AI 助手
+          AI 工作台
         </button>
-        <button
-          type="button"
-          className="px-3 h-full text-[0.8125rem] hover:bg-white/10"
-          title="插件管理（热插拔）"
-          onClick={openPluginManager}
-        >
-          插件
-        </button>
-        <button
-          type="button"
-          className="px-3 h-full text-[0.8125rem] hover:bg-white/10"
-          title="自进化（前端热更）：状态 / 门禁 / 回滚"
-          onClick={openAiEvolvePanel}
-        >
-          自进化
-        </button>
+        {/* 插件管理入口已并入 AI 工作台抽屉（见 AiDrawer 的「插件」按钮）：
+            插件常由 AI 用 write_plugin 写出、再由人启用，放在工作台里比另开一个顶栏入口更顺。 */}
         {/* 面包屑：现在在哪个项目、哪个孔、哪个页——多窗口并排时不至于认错孔 */}
         <div className="ml-4 flex items-center gap-1.5 text-[0.75rem] text-white/75 min-w-0">
           <Icon name="project" className="opacity-80" />
@@ -269,9 +258,15 @@ export default function App() {
         <div className="ml-auto px-3 text-[0.75rem] text-white/70">{dataLoading ? '读取中…' : ''}</div>
       </header>
 
-      <div className="flex-1 flex min-h-0">
+      <div className="flex-1 flex min-h-0 min-w-0">
         {/* AI 执行写/操作期间锁定主界面交互，避免和 AI 抢着改库（AI 抽屉仍可操作） */}
-        <div className={aiBusy ? 'flex-1 flex min-h-0 pointer-events-none opacity-60' : 'flex-1 flex min-h-0'}>
+        {/* 两层包裹都必须带 min-w-0：否则 flex 子项的固有宽度（这里等于标签条 9 个标签的总宽）
+            会把整行顶出视口，窄屏下右侧内容被直接切掉——1024 宽下实测过。 */}
+        <div
+          className={
+            aiBusy ? 'flex-1 flex min-h-0 min-w-0 pointer-events-none opacity-60' : 'flex-1 flex min-h-0 min-w-0'
+          }
+        >
           {sidebarCollapsed ? (
             <div className="w-8 shrink-0 border-r border-line bg-surface flex flex-col items-center pt-1.5 gap-1">
               <button
@@ -324,11 +319,11 @@ export default function App() {
           <span>{borehole != null ? `钻孔 ${borehole.number}` : '未选择钻孔'}</span>
           <span>{busy ?? ''}</span>
           {aiBusy && <span className="text-amber-700">AI 正在执行操作，界面已暂时锁定…</span>}
-          {/* 备份状态常驻状态栏：只在真的超阈值时才用黄色，点一下直达设置页 */}
+          {/* 备份状态常驻状态栏：它是"提醒"级，不是"待办/阻断"级——用灰字加图标，不跟顶部真待办抢视线 */}
           {dbStatus?.overdue === true && (
             <button
               type="button"
-              className="rc-flag rc-flag-warn"
+              className="rc-flag rc-flag-idle"
               title={`${dbStatus.hint ?? ''}\n点击到 设置 → 数据备份与体积`}
               onClick={() => setTab('settings')}
             >

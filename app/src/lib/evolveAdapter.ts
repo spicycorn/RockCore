@@ -40,6 +40,8 @@ import {
 import { AI_DEFAULTS, loadAiConfig as loadAiConfigFn, type AiConfig } from './aiConfig';
 import { VIEW_TABS } from './views';
 import { buildWriteTools } from './evolveWriteTools';
+import { withAiGate } from './aiGate';
+import { getAiMode } from './aiMode';
 import { confirmAiTool, setAiBusy } from '../components/AiConfirm';
 import type {
   AuditEvent,
@@ -487,7 +489,9 @@ export function createRockCoreEvolveAdapter(overrides: Partial<RockCoreEvolveDep
   };
 
   // AI 执行写/操作期间置全局忙碌标记（主界面据此禁用交互）；read 工具不置
-  const allTools = [...buildReadTools(deps), ...buildWriteTools(deps)];
+  // 唯一权限闸门：读与写工具都在这里包一层，按当前 AI 模式判定（矩阵见 .pairforge/ai-modes-spec.md）。
+  // 包在装配处而不是各 handler 里，是为了让"有没有闸门"只有一个答案；判定不过会返回可读 error，不会静默。
+  const allTools = [...buildReadTools(deps), ...buildWriteTools(deps)].map(withAiGate);
   const tools: ToolDefinition[] = allTools.map((t) =>
     t.risk === 'read'
       ? t
@@ -517,7 +521,10 @@ export function createRockCoreEvolveAdapter(overrides: Partial<RockCoreEvolveDep
         baseUrl: cfg.baseUrl,
         apiKey: cfg.apiKey,
         model: cfg.model,
-        operable: cfg.operable,
+        // 权限真相只有一处：由 AI 工作台的三档模式决定（计划模式=只读）。
+        // 不再读 settings 里的旧「可操作」开关——两套开关并存会互相骗（用户拍板收编）。
+        // 深层的「软件内确认 + 审计」一层原样保留，这里只决定"能不能写"，不降低任何确认强度。
+        operable: getAiMode() !== 'plan',
         maxToolRounds: cfg.maxToolRounds,
         temperature: cfg.temperature,
         maxTokens: cfg.maxTokens,

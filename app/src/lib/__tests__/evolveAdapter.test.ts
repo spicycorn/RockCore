@@ -320,10 +320,20 @@ describe('RockCore 适配器：分段/统计/视图/设置', () => {
   });
 });
 
+// 权限收编后新增的依赖：getConfig 的 operable 由三档模式决定，不再读旧开关（用户拍板，决策 D-5 A）
+import { setAiMode } from '../aiMode';
+
 describe('RockCore 适配器：配置、确认与审计', () => {
-  it('getConfig：把 AI 配置原样交给核心（含 key）', async () => {
+  it('getConfig：把 AI 配置交给核心（含 key），operable 由三档模式决定', async () => {
     const { adapter } = setup();
-    await expect(adapter.getConfig()).resolves.toEqual(cfg);
+    // 计划模式：交给核心的必须是只读——这一条就是"计划档写不进"的深层保证
+    setAiMode('plan');
+    await expect(adapter.getConfig()).resolves.toEqual({ ...cfg, operable: false });
+    // 操作软件档：可操作；其余字段仍按配置原样传递（含 key，核心要用它连端点）
+    setAiMode('operate');
+    await expect(adapter.getConfig()).resolves.toEqual({ ...cfg, operable: true });
+    // 回到默认档，避免污染后续用例
+    setAiMode('plan');
   });
 
   it('注入的 confirm 会被适配器原样使用（核心拿到的就是它）', async () => {

@@ -182,7 +182,10 @@ export function Sidebar() {
                         boreholeId === b.id ? 'text-white/70' : 'text-slate-400',
                       )}
                     >
-                      {boreholeId === b.id ? `${segments.length} 段` : b.total_depth != null ? `${b.total_depth}m` : ''}
+                      {/* 口径统一：这一列永远是深度；段数只有当前选中的孔才拿得到（未选中的孔没有加载分段，
+                          标「未导入」会是假信息），所以已知时以「 · N 段」追加，选中且确实一段都没有才写「未导入」。 */}
+                      {b.total_depth != null ? `${b.total_depth}m` : '未填深度'}
+                      {boreholeId === b.id ? ` · ${segments.length > 0 ? `${segments.length} 段` : '未导入'}` : ''}
                     </span>
                   </div>
                 ))}
@@ -199,10 +202,7 @@ export function Sidebar() {
         ))}
       </div>
 
-      <div className="border-t border-line p-2 text-[0.6875rem] text-slate-400 leading-5">
-        提示：把 .xlsx 拖进窗口任意位置即可导入；一次选多个文件会按表内孔号自动对上钻孔。
-        右键项目名可「批量挂附件」，照片按文件名开头的孔号自动归位。
-      </div>
+      <div className="border-t border-line p-2 text-[0.6875rem] text-slate-400 leading-5">拖入 .xlsx 即可导入</div>
 
       <ProjectDialog
         open={projectDialog.open}

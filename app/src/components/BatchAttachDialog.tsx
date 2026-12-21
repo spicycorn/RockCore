@@ -374,7 +374,7 @@ export function BatchAttachDialog({
       {rows.length === 0 ? (
         <EmptyState
           title="把岩心照片交进来"
-          hint="整个文件夹直接拖到这个窗口上（桌面版），或点「选择文件夹…」；也可以只挑其中几个文件。文件名开头写钻孔编号即可自动归位：ZK3-3.jpg 挂到 ZK3，ZK3-1-2.jpg 优先挂到 ZK3-1；配不上的会列出来由你指定或跳过，不会猜。"
+          hint="把文件夹拖到本窗口，或点「选择文件夹…」；文件名开头写钻孔编号即可自动归位。归位与未匹配的处理细则见使用说明。"
         />
       ) : (
         <div className="max-h-[52vh] overflow-auto border border-line rounded">

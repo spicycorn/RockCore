@@ -12,6 +12,11 @@ coverage/
 ##### Tauri Rust 构建产物 #####
 app/src-tauri/target/
 
+##### 本地构建产物 #####
+# 由 .cargo/config.toml 的 target-dir 与根目录 local-build.ps1 脚本共同决定落点；
+# 旧的 app/src-tauri/target/ 规则保留，防止有人绕过脚本直接构建。
+.build/
+
 ##### 本地数据 / 密钥 #####
 *.db
 *.db-shm

@@ -372,13 +372,23 @@ function DataCard() {
         <Field
           label="上次备份"
           hint={
-            status?.lastBackupAt == null
+            // 只挡 null 不够：库里存的是空串时 new Date('') 得 Invalid Date，会被原样打到界面上（无头实测抓到 1 次）。
+            // 口径分两层：空串与 null 同义，都是"从来没备份过"；只有确实有值却读不出时间，才说"无法识别"。
+            status?.lastBackupAt == null ||
+            String(status.lastBackupAt).trim() === '' ||
+            Number.isNaN(new Date(status.lastBackupAt).getTime())
               ? '这份数据还没有备份过，建议现在就备份一次。'
               : `提醒阈值 ${status.remindDays} 天（填 0 = 不再提醒）`
           }
         >
           <div className="h-7 flex items-center text-[0.8125rem] text-slate-700">
-            {status?.lastBackupAt == null ? '从未备份' : new Date(status.lastBackupAt).toLocaleString('zh-CN')}
+            {(() => {
+              const raw = status?.lastBackupAt;
+              if (raw == null || String(raw).trim() === '') return '从未备份';
+              const parsed = new Date(raw);
+              // 读不出时间就说不清的话，绝不让 Invalid Date 出现在界面上；仍复用既有的 zh-CN 本地化格式，不另造一套
+              return Number.isNaN(parsed.getTime()) ? '备份时间无法识别' : parsed.toLocaleString('zh-CN');
+            })()}
           </div>
         </Field>
       </div>
@@ -531,13 +541,11 @@ function AiCard() {
         />
       </div>
       <div className="mt-4 border-t border-line pt-3">
-        <label className="flex items-center gap-2 text-[0.8125rem] text-slate-700">
-          <input type="checkbox" checked={draft.operable} onChange={(e) => commit({ operable: e.target.checked })} />
-          <span className="font-medium">可操作（关 = 只读）</span>
-        </label>
-        <p className="mt-1 text-xs text-slate-500 leading-5">
-          关：AI 只能读数据、回答问题、看界面。开：AI
-          可以改数据、执行软件功能——每次写/操作前都会在软件里弹确认框（高风险操作每次都问）。
+        {/* 「可操作（关 = 只读）」勾选项已移除（用户拍板）：权限真相只在 AI 工作台的三档模式里，
+            设置页不再留第二个能拨的开关——两处开关并存会互相骗。存储键 ai.operable 仍保留兼容，但不再参与权限判定。 */}
+        <p className="text-xs text-slate-500 leading-5">
+          AI 能不能改数据、动软件，由 AI 工作台的三档模式决定：计划模式只读；操作软件可改数据（本会话先备份过才放行）；
+          修改软件可改工作副本源码并跑门禁与热更。每一步写与危险操作仍会在软件里弹确认框（高风险操作每次都问），并留审计。
         </p>
         <label className="mt-2 flex items-center gap-2 text-[0.8125rem] text-slate-700">
           <input

@@ -17,6 +17,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 vi.mock('../../lib/evolvePlugins', () => ({ getPluginRuntime: () => h.runtime }));
 
 import { PluginManager, openPluginManager } from '../PluginManager';
+import { setAiMode } from '../../lib/aiMode';
 import { ConfirmHost } from '../ui';
 import { useApp } from '../../store/app';
 import type { PluginRecord } from '../../../../evolve/src/index';
@@ -50,6 +51,9 @@ let runtime: FakeRuntime;
 let toast: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  // 插件的启用 / 停用 / 删除已按模式收口：只在「修改软件」档可做。
+  // 这一组用例测的是面板行为本身，所以统一切到你授权的那一档；**断言内容一字未改**。
+  setAiMode('modify');
   toast = vi.fn();
   runtime = {
     list: vi.fn(async () => [rec()]),
@@ -145,6 +149,34 @@ describe('插件面板', () => {
     await waitFor(() => {
       expect(runtime.runCommand).toHaveBeenCalledWith('demo', 'c1');
     });
+  });
+
+  // 负面用例（本轮新增）：权限收编后，插件管理类动作只在「修改软件」档可做，
+  // 且被拒时必须**根本不调 runtime**——只看有没有真调用，不看提示文字写得多漂亮。
+  it('计划模式点「启用」：被拒且 runtime.enable 一次都没被调用', async () => {
+    setAiMode('plan');
+    await openPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '启用' }));
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledWith('error', expect.stringContaining('修改软件'));
+    });
+    expect(runtime.enable).not.toHaveBeenCalled();
+  });
+
+  it('操作软件档点「删除」：连确认框都不该弹，runtime.remove 未被调用', async () => {
+    setAiMode('operate');
+    await openPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '删除' }));
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledWith('error', expect.stringContaining('修改软件'));
+    });
+    expect(runtime.remove).not.toHaveBeenCalled();
+  });
+
+  it('计划模式仍能浏览插件列表（没有把功能封死）', async () => {
+    setAiMode('plan');
+    await openPanel();
+    expect(await screen.findByText('演示插件')).toBeTruthy();
   });
 
   it('删除：先弹软件内确认框，点确认才调 runtime.remove', async () => {

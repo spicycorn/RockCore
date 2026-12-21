@@ -1,0 +1,9 @@
+# 本项目自己的 Rust 产物落点（见 dev-tools/部署-通用构建环境.md §9.1）
+#
+# 为什么放在项目里而不是设全局 CARGO_TARGET_DIR：
+#   全局变量会把所有项目的产物堆到同一处，环境就带上个人机器偏好了。
+#   每个项目自己声明，环境保持通用；产物只落本仓库 .build/（已被 .gitignore 忽略）。
+#
+# cargo 会从当前目录逐级向上找到本文件，所以在 app/src-tauri 里构建同样生效。
+[build]
+target-dir = ".build/rust-target"

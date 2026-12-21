@@ -415,8 +415,12 @@ function ReportPage({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={`${r.boreholeId}-${r.seq}`}>
+          {rows.map((r, i) => (
+            // key 原先只用「孔 id + 序号」，而序号在同一孔内可以重复（实测撞上的是 10-1），
+            // React 因此报「two children with the same key」并明确说这会导致行被复制或漏渲染——
+            // 这是要打印交甲方的表，少一行都不行。改成业务字段打底、行位置兜底：
+            // 业务字段保证正常数据下的身份稳定，位置只在前几个字段完全相同的极端情况下才决定归属。
+            <tr key={`${r.boreholeId}-${r.seq}-${r.depthStart.toFixed(3)}-${r.depthEnd.toFixed(3)}-${i}`}>
               <td>{r.boreholeNumber}</td>
               <td>{r.seq}</td>
               <td>{r.depthStart.toFixed(2)}</td>

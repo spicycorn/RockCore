@@ -1152,6 +1152,34 @@ fn evolve_window(
     Ok(())
 }
 
+/// 启动期失败的唯一出口：先把「哪一步、什么原因、日志在哪」写成可读证据，再弹原生对话框告知用户。
+/// 绝不能让错误一路冒到 tauri 的 setup 包装层——它只会 panic，用户看到的只是「双击没反应」，
+/// 而发布版又剥了符号，连崩溃栈都读不出任何东西。
+fn report_startup_failure(app: &tauri::AppHandle, stage: &str, detail: &str) {
+    let dir = app_base_dir(app).join("logs");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("startup-error.log");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let body = format!(
+        "[{stamp}] RockCore 启动失败｜环节：{stage}｜原因：{detail}｜日志：{}\n",
+        path.display()
+    );
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        use std::io::Write;
+        let _ = f.write_all(body.as_bytes());
+    }
+    eprintln!("{body}");
+    let tip = format!(
+        "RockCore 无法启动。\n\n环节：{stage}\n原因：{detail}\n\n详细信息已写入：\n{}\n\n把这段内容发给维护人员即可定位。",
+        path.display()
+    );
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog().message(&tip).title("RockCore 启动失败").blocking_show();
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -1162,6 +1190,9 @@ fn main() {
             // 有待换身的备份就先换身——必须赶在任何连接打开库文件之前做，那时文件没被占用
             if let Some(reason) = apply_pending_restore(&path) {
                 app.manage::<DbState>(Err(format!("从备份恢复没有完成：{reason}")));
+                // 这一支以前直接返回：不建主窗口、不写日志，用户只会看到「双击没反应」。
+                // 保持不建窗口的原有行为（避免半恢复状态下写库），但必须把原因说出来。
+                report_startup_failure(&handle, "从备份恢复没有完成", &reason);
                 return Ok(());
             }
             // Connection::open 默认即"不存在则创建"；busy_timeout 兜底外部工具占用
@@ -1182,7 +1213,10 @@ fn main() {
             } else {
                 ensure_web_served(&handle)
             };
-            evolve_window(&handle, external)?;
+            if let Err(err) = evolve_window(&handle, external) {
+                report_startup_failure(&handle, "创建主窗口失败", &err.to_string());
+                std::process::exit(1);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

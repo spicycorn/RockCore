@@ -27,4 +27,7 @@ rusqlite = { version = "0.40", features = ["bundled"] }
 codegen-units = 1
 lto = true
 opt-level = "s"
-strip = true
+# 发布版保留行号级调试信息：上一次现场排障时，strip=true 把符号全剥了，
+# 程序在 setup 钩子失败后只剩一句「拒绝访问 (os error 5)」，完全无法定位。
+strip = false
+debug = 1

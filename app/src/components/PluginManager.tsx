@@ -1,6 +1,6 @@
 /**
  * 插件管理面板（阶段 4，热插拔）：列出插件 → 启用 / 停用 / 删除 / 跑插件命令。
- * 打开方式：顶栏「插件」按钮（openPluginManager()）。
+ * 打开方式：AI 工作台抽屉里的「插件」按钮（openPluginManager()）；顶栏不再有独立插件入口。
  * 规则：启用插件本身不弹确认（它只加载代码；插件要用工具/改数据仍走可操作开关 + 确认 + 审计）；
  *      删除是危险操作（软件内确认框）。
  */
@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppDialog, Button, askConfirmAsync } from './ui';
 import { useApp } from '../store/app';
+import { getAiMode, aiModeLabel } from '../lib/aiMode';
 import { getPluginRuntime } from '../lib/evolvePlugins';
 import type { PluginRecord } from '../../../evolve/src/index';
 
@@ -50,7 +51,23 @@ export function PluginManager() {
     if (open) void refresh();
   }, [open, refresh]);
 
+  /**
+   * 插件管理类动作（启用 / 停用 / 删除 = 加载或移除本机代码）只在「修改软件」档允许。
+   * 被拒时直接返回、绝不触碰 runtime，并给出可读原因（当前是哪一档、该切去哪一档）。
+   * 列表浏览与「跑插件命令」不受此限制——命令能不能改数据，由它调用的宿主工具自己的闸门决定。
+   */
+  function canManagePlugins(action: string): boolean {
+    const mode = getAiMode();
+    if (mode === 'modify') return true;
+    toast(
+      'error',
+      `当前是「${aiModeLabel(mode)}」：不能${action}插件。启用等于把一段代码加载进本机、删除等于移除代码，属"改软件"范畴——要管理插件请手动切到「修改软件」档。`,
+    );
+    return false;
+  }
+
   async function toggle(rec: PluginRecord): Promise<void> {
+    if (!canManagePlugins(rec.status === 'enabled' ? '停用' : '启用')) return;
     setBusy(true);
     try {
       if (rec.status === 'enabled') {
@@ -73,6 +90,8 @@ export function PluginManager() {
   }
 
   async function remove(rec: PluginRecord): Promise<void> {
+    // 先判权限再弹确认框：不该让用户确认完了才被拒
+    if (!canManagePlugins('删除')) return;
     const ok = await askConfirmAsync({
       title: `删除插件「${rec.manifest?.name ?? rec.id}」`,
       detail: '删除后插件代码从本机移除，不可恢复。',

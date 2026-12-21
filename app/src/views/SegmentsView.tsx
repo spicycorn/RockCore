@@ -459,7 +459,7 @@ export function SegmentsView() {
 
       {/* 分段表 */}
       <div className="flex-1 overflow-auto bg-surface" ref={vscroll.scrollRef}>
-        <table className="rc-table">
+        <table className="rc-table rc-freeze3">
           <thead>
             <tr>
               <th className="w-8">
@@ -492,8 +492,10 @@ export function SegmentsView() {
               <th>结构类型</th>
               <th>坚硬程度</th>
               <th>均一性</th>
-              <th>地下水（自动）</th>
-              <th>洞轴夹角&lt;30°（自动）</th>
+              {/* 列头不再重复写「（自动）」：自动判级还是人工覆盖是**逐段**属性，不是整列属性，
+                  真正的标记在单元格里；这里只用 title 说明默认口径，避免和单元格说两遍。 */}
+              <th title="默认按水位埋深自动判有水/无水，可逐段覆盖">地下水</th>
+              <th title="默认按洞轴夹角与阈值自动判定，可逐段覆盖">洞轴夹角&lt;30°</th>
               <th>围岩类别</th>
             </tr>
           </thead>

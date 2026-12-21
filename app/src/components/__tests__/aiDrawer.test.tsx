@@ -93,14 +93,14 @@ async function openDrawer(): Promise<void> {
   act(() => {
     toggleAiDrawer();
   });
-  await screen.findByText('AI 助手');
+  await screen.findByText('AI 工作台');
 }
 
 describe('AI 抽屉', () => {
   it('默认收起；toggle 开合；未配置端点显示引导且发送是灰的', async () => {
     useApp.setState({ db: null });
     render(<AiDrawer />);
-    expect(screen.queryByText('AI 助手')).toBeNull();
+    expect(screen.queryByText('AI 工作台')).toBeNull();
 
     act(() => {
       toggleAiDrawer();
@@ -111,7 +111,7 @@ describe('AI 抽屉', () => {
     act(() => {
       toggleAiDrawer();
     });
-    expect(screen.queryByText('AI 助手')).toBeNull();
+    expect(screen.queryByText('AI 工作台')).toBeNull();
   });
 
   it('已配置本地端点：发送 → 用户与助手消息出现，历史落在 settings', async () => {
@@ -158,18 +158,10 @@ describe('AI 抽屉', () => {
     });
   });
 
-  it('可操作开关写 settings（ai.operable=1），并弹出提示', async () => {
-    const { db, store } = fakeDb({ 'ai.baseUrl': 'http://127.0.0.1:11434/v1', 'ai.model': 'm' });
-    const toast = vi.fn();
-    useApp.setState({ db, toast: toast as never });
-    await openDrawer();
-    const box = screen.getByRole('checkbox', { name: /可操作/ });
-    fireEvent.click(box);
-    await waitFor(() => {
-      expect(store.get('ai.operable')).toBe('1');
-    });
-    expect(toast).toHaveBeenCalledWith('success', expect.stringContaining('可操作'));
-  });
+  // 原用例「可操作开关写 settings（ai.operable=1），并弹出提示」已按用户授权删除（2026-12-21，决策 D-4 A）：
+  // 该勾选框与三档模式重复表达权限，控件本身已移除，测它的用例没有存在理由。
+  // 它原本守的"计划档不可写"这件事，改由 src/lib/__tests__/aiModeGate.test.ts 的负面用例覆盖
+  // （计划模式下 13 个写工具逐个断言被拒，且断言 handler 完全没被调用）。
 
   it('外部端点：顶栏显示「数据外发」提示', async () => {
     const { db } = fakeDb({ 'ai.baseUrl': 'https://api.example.com/v1', 'ai.model': 'm', 'ai.apiKey': 'sk' });

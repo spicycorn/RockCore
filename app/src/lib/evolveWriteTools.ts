@@ -1009,7 +1009,7 @@ export function buildWriteTools(deps: WriteToolDeps): ToolDefinition[] {
       name: 'write_plugin',
       title: '写入/更新一个插件',
       description:
-        '把插件（plugin.json 元信息 + main.js 的 ESM 源码）保存到本机插件存储。保存后不会自动启用——用户要在顶栏「插件」面板点「启用」才会加载。插件只能调用软件的工具（同一套可操作开关/确认/审计），没有文件系统/shell 权限。参数：id（小写字母/数字/_/-）、name、version（x.y.z）、description（可选）、code（main.js 源码：必须 export function activate(ctx){...}，可再 export function deactivate(){}；ctx 提供 callTool(name,args) / registerCommand({id,title,run}) / log(msg)）、permissions（可选字符串数组）、overwrite（已有同名插件时必须 true 才覆盖）。',
+        '把插件（plugin.json 元信息 + main.js 的 ESM 源码）保存到本机插件存储。保存后不会自动启用——用户要在「AI 工作台」抽屉里的「插件」面板点「启用」才会加载（该面板在计划模式下只能浏览，启停删需切到「修改软件」档）。插件只能调用软件的工具（同一套可操作开关/确认/审计），没有文件系统/shell 权限。参数：id（小写字母/数字/_/-）、name、version（x.y.z）、description（可选）、code（main.js 源码：必须 export function activate(ctx){...}，可再 export function deactivate(){}；ctx 提供 callTool(name,args) / registerCommand({id,title,run}) / log(msg)）、permissions（可选字符串数组）、overwrite（已有同名插件时必须 true 才覆盖）。',
       params: {
         type: 'object',
         properties: {
@@ -1078,7 +1078,7 @@ export function buildWriteTools(deps: WriteToolDeps): ToolDefinition[] {
           name: manifest.manifest.name,
           version: manifest.manifest.version,
           needEnable: true,
-          message: '插件已保存但未启用：请到顶栏「插件」面板点「启用」。',
+          message: '插件已保存但未启用：请到「AI 工作台」抽屉里的「插件」面板点「启用」（需切到「修改软件」档）。',
         };
       },
     },

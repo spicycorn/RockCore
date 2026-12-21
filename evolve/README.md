@@ -1,5 +1,7 @@
 # evolve —— 可移植的自进化 / AI 助手核心（"有益寄生虫"）
 
+> 权限口径（与宿主界面一致）：宿主侧 AI 与插件能做什么，只由「AI 工作台」抽屉的三档模式决定——**计划模式**只读（唯一放开的写动作是立即备份）；**操作软件**可改数据（本会话先成功备份才放行）；**修改软件**可改工作副本源码、跑门禁与热更，插件的启用 / 停用 / 删除也在此档。档位只由用户手动切换、不自动弹面板；核心里的「软件内确认 + 审计」一层在三档下原样保留、不降级。
+
 > 这个文件夹是**通用核心**：不 import 宿主（RockCore）的任何代码、不碰宿主数据库。
 > 别的软件要用时，把 `evolve/` 整个拷走，实现一个 `EvolveAdapter`，把面板挂上即可。
 > 最小可读示例在 `examples/hello-adapter.ts`（一个假「待办软件」接入 evolve）；完整移植契约见下文。
@@ -159,7 +161,7 @@ RockCore 的门禁实现：`app/src/lib/evolveRuntime.ts` 的 `guard()` + `evolv
   `enable` 先 `disable` 再加载 = 热重载；坏插件（manifest / 加载 / activate 抛错）只标记该插件 failed，不影响本体。
 - 加载方式：源码 → Blob URL → dynamic import，因此宿主 CSP 需要 `script-src 'self' blob:`（RockCore 已放开）。
 - RockCore 的实现：插件存在本机 settings 表（`evolve.plugins.index` 索引 + 每插件 `evolve.plugin.<id>.plugin.json` / `.main.js`），
-  顶栏「插件」面板可启停删除；AI 用 `write_plugin` 工具写插件（不自动启用）。
+  AI 工作台抽屉里的「插件」面板可启停删除；AI 用 `write_plugin` 工具写插件（不自动启用）。
 
 用例在 `src/__tests__/`（`agent.test.ts`、`tools.test.ts`），跑 `app` 的 vitest（`npx vitest run`），
 `app/vite.config.ts` 的 `test.include` 已包含 `../evolve/src/**/*.test.ts`。

@@ -123,6 +123,51 @@ select {
 .rc-table tbody tr.rc-row-blocked > td:first-child {
   box-shadow: inset 2px 0 0 var(--color-state-block);
 }
+/* 分段表：左侧三列（选择框 / 段号 / 深度）横向冻结——现场横向找列时会把段号滚丢，
+   冻结后任何时候都知道自己在看哪一段。宽度写成固定值，sticky 的 left 才能确定。 */
+.rc-freeze3 th:nth-child(1),
+.rc-freeze3 td:nth-child(1) {
+  position: sticky;
+  left: 0;
+  width: 2rem;
+  min-width: 2rem;
+  z-index: 3;
+  background: var(--color-surface);
+}
+.rc-freeze3 th:nth-child(2),
+.rc-freeze3 td:nth-child(2) {
+  position: sticky;
+  left: 2rem;
+  width: 4.5rem;
+  min-width: 4.5rem;
+  z-index: 3;
+  background: var(--color-surface);
+}
+.rc-freeze3 th:nth-child(3),
+.rc-freeze3 td:nth-child(3) {
+  position: sticky;
+  left: 6.5rem;
+  width: 9rem;
+  min-width: 9rem;
+  z-index: 3;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-line-strong);
+}
+/* 行高由单元格里的下拉控件撑起来（纵向内边距已经是 2px，压无可压）：
+   收紧控件本身的行高，让一行从实测 41 像素降到 36 像素左右，一屏能多看两三段。 */
+.rc-table td select,
+.rc-table td input {
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 1.35;
+}
+.rc-table tbody tr.rc-row-warning > td {
+  background: color-mix(in srgb, var(--color-state-warn-soft) 45%, transparent);
+}
+.rc-table th {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
 .rc-table tbody tr.rc-row-selected > td {
   @apply bg-primary-100/70;
 }
@@ -207,9 +252,27 @@ select {
   @apply flex-1 min-h-0 overflow-auto p-4;
 }
 .rc-toolbar {
-  @apply sticky top-0 z-10 flex flex-wrap items-center gap-2 px-4 py-2 shrink-0;
+  @apply sticky top-0 z-10 flex flex-wrap items-center gap-2 px-4 py-1 shrink-0;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-line);
+}
+/* 外壳减层：实测「数据区上沿」距视口顶部 151 像素（表头之上堆了菜单栏、标签页条、视图工具条与提示行），
+   现场一屏只能看 8 段。这里只收纵向留白，不碰任何功能与配色语义：
+   标签页条与标签按钮的纵向内边距由组件内联样式收紧到更小的值（在 styles.css 里集中管，便于回归）。 */
+main [role='tablist'] {
+  padding-top: 0.125rem;
+  /* 窄屏（1024 宽及以下）自适应：标签文字绝不折行——之前 9 个标签被压成"导/入""分段与围岩分/类"
+     这种竖排碎字，整条栏位看起来是坏的。宁可让栏位横向滚动，也不拆字。 */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+main [role='tab'] {
+  padding-top: 0.1875rem;
+  padding-bottom: 0.1875rem;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 /* 内容分组：一张浅灰卡片 = 一组相关设置/信息 */
 .rc-card {
