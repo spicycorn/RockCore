@@ -26,6 +26,9 @@ use rusqlite::{params_from_iter, Connection, OpenFlags};
 
 // 对外 MCP 服务（stdio）。授权判定、审计都在这一个文件里，见 docs/MCP对接说明.md。
 mod mcp;
+
+// 「接入 AI」设置块的后端：客户端检测、带备份的配置写入与撤销、接入自检、权限档与审计。
+mod access;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -1238,6 +1241,13 @@ fn main() {
             db_transaction,
             backup_database,
             verify_backup,
+            access::detect_clients,
+            access::install_client_config,
+            access::uninstall_client_config,
+            access::mcp_selftest,
+            access::policy_get,
+            access::policy_set,
+            access::audit_tail,
             stage_restore,
             db_sizes,
             evolve_env,

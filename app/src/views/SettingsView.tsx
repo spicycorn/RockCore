@@ -3,6 +3,7 @@
  * 保存写入 settings 表（settings 键 specification），缺失字段按默认补齐，用户改过的不覆盖。
  */
 
+import { AiAccessCard } from '../components/AiAccessCard';
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/app';
 import type { RegradeImpact } from '../store/app';
@@ -601,6 +602,7 @@ export function SettingsView() {
       <div className="max-w-4xl space-y-6">
         <FontScaleCard />
         <DataCard />
+        <AiAccessCard />
 
         <section className="rc-card p-4">
           <h2 className="text-sm font-semibold text-slate-700 mb-3">判定阈值</h2>
