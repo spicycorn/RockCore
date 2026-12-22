@@ -202,9 +202,22 @@ extensions:
 备份两条也接上了——走的是**既有 IPC**（`list_files_in_dir` / `verify_backup` / `stage_restore`），
 **没有为它新增任何 Rust**（先核实再动手，少改一处运行时就多一分把握）。
 
-**还没接的 6 条**（名单由脚本比对注解与注册表得出，不是凭印象；比对脚本见 `.pairforge/控制类MCP-S1交接.md`）：
-- 批量体检汇总导出 1 条：`batch_import_issues_export`（问题行导出已有单文件版 `import_issues_export`；
-  批量版的数据在 `BatchImportDialog` 组件内部，要先抽成共用模块才谈得上注册）
+**只剩 1 条未接**：`batch_import_issues_export`（批量体检的问题行汇总导出）。
+原因是两处实现埋在界面内部，直接注册就会写第二份，这是本计划禁止的：
+① `lib/issueExport.saveIssueWorkbook(rows)` 内部弹系统保存框（取消返回 null），没有"按指定路径落盘"的入口；
+② 问题行集合 `issueRows` 的构建逻辑在 `BatchImportDialog` 组件里。
+做法：给 `lib/issueExport` 加一个"按路径写出"的函数（现函数改成"弹框选路径 → 调它"），
+并把问题行构建抽成共用函数，界面与 MCP 同时复用，然后再注册工具。
+单文件版已有：`import_issues_export`（把一个表的解析结果导成 JSON，不写库）。
+
+**5 个工具名按证据改判为"并入"**（注解里逐条写明证据与原验证口径，不是删掉不算）：
+- `section_reload` / `stats_reload` / `report_refresh` → 并入 `segments_refresh`：
+  Rust 侧每个数据工具都自己开连接再 `SELECT`，agent 每次读到的都是最新库内容；
+  这三个动作只让**人眼看到的画面**重取数据，对 agent 无意义，注册它们等于塞无用工具
+- `segment_patch` → 并入 `segment_save_edits`：单段改若干字段（含把完整性从人工覆盖改回自动判级）
+  就是 `writes` 长度为 1 的形式，字段与验证口径一致
+- `segment_batch_apply` → 并入 `segment_save_edits`：界面对话框「应用」= 把同一组字段展开成多条 writes。
+  差异如实记录：对话框的 `dryRun`（先看不写）在 MCP 侧的等价做法是先用只读工具读回这些段再比对决定
 - 三个"重载"：`report_refresh`、`section_reload`、`stats_reload` —— 目前由各自视图的 effect 自己取数，
   没有可复用的 store 动作；硬注册就会在 MCP 侧再写一套取数，正是本计划要杜绝的漂移。
   正确顺序是先补 store 动作、界面与 MCP 同时复用，再接工具
