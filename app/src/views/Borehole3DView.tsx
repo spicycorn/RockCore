@@ -20,11 +20,11 @@ import {
 } from '../db/repos';
 import { integrityLevelLabel, RockClass, rockClassNumeral, rockClassText } from '../engine/enums';
 import { inclinationToZenith, buildDepthBands } from '../engine/boreholeGeometry';
-import { buildDxf, sectionBandLayer, type DxfBorehole, type DxfSegment } from '../engine/dxfExport';
 import { rockClassColor } from '../lib/colors';
 import { useChart, dataUrlToBytes } from '../lib/chart';
 import { saveFileAs } from '../lib/dialogs';
-import { writeFileBytes } from '../lib/tauri';
+import { sectionBandLayer, type DxfBorehole } from '../engine/dxfExport';
+import { registerBorehole3dScene, writeBorehole3dDxf, writeBorehole3dPng } from '../lib/borehole3dExport';
 import { Button, EmptyState, ProgressBar } from '../components/ui';
 import { buildPlanOption } from './PlanView';
 import {
@@ -457,27 +457,57 @@ export function Borehole3DView() {
   );
   const { ref: planRef, getChart } = useChart<HTMLDivElement>(planOption);
 
-  const exportPng = async () => {
-    let bytes: Uint8Array | null = null;
+  /** 取当前画面的 PNG 字节：平面＝echarts 实例，三维＝当前帧（preserveDrawingBuffer: true）；取不到返回 null */
+  const capturePng = (): Uint8Array | null => {
     if (mode === 'plan') {
       const chart = getChart();
-      if (chart == null) return;
-      bytes = dataUrlToBytes(chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' }));
-    } else {
-      const renderer = rendererRef.current;
-      if (renderer == null) return;
-      // preserveDrawingBuffer: true —— 直接取当前帧
-      bytes = dataUrlToBytes(renderer.domElement.toDataURL('image/png'));
+      if (chart == null) return null;
+      return dataUrlToBytes(chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' }));
     }
+    const renderer = rendererRef.current;
+    if (renderer == null) return null;
+    return dataUrlToBytes(renderer.domElement.toDataURL('image/png'));
+  };
+
+  /** 默认文件名口径（界面与 MCP 共用同一套） */
+  const pngBaseName = () =>
+    `三维模型_${mode === 'plan' ? '平面' : boreholes.length > 1 ? '多孔' : (boreholes[0]?.number ?? '')}`;
+
+  const exportPng = async () => {
+    const bytes = capturePng();
     if (bytes == null) return;
-    const path = await saveFileAs(
-      `三维模型_${mode === 'plan' ? '平面' : boreholes.length > 1 ? '多孔' : (boreholes[0]?.number ?? '')}.png`,
-      ['png'],
-    );
+    const path = await saveFileAs(`${pngBaseName()}.png`, ['png']);
     if (path == null) return;
-    await writeFileBytes(path, bytes);
+    await writeBorehole3dPng(path, bytes);
     toast('success', `已导出 ${path}`);
   };
+
+  /**
+   * 孔模型 → DXF 孔。层名只能来自引擎那份 `sectionBandLayer`（仓库守卫 repoTextGuards 盯着这一点），
+   * 所以装配留在这里；界面按钮与 MCP 都通过场景槽用这同一个实现，不存在第二份映射。
+   */
+  const toDxfHoles = (): DxfBorehole[] =>
+    models.map((m) => ({
+      number: m.b.number,
+      orificeX: m.b.orifice_x,
+      orificeY: m.b.orifice_y,
+      orificeElevation: m.b.orifice_elevation,
+      azimuth: m.b.azimuth,
+      zenith: m.zenith,
+      totalDepth: m.total > 0 ? m.total : null,
+      segments: m.bands.map((band) => ({
+        depthStart: band.d0,
+        depthEnd: band.d1,
+        colorHex: band.color,
+        layer: band.gap ? 'GAP' : band.seg != null ? sectionBandLayer(band.seg.rock_class) : 'SEG_UNK',
+        label: band.gap
+          ? '未记录'
+          : band.seg?.rock_class == null
+            ? '未分类'
+            : `${rockClassNumeral(band.seg.rock_class as RockClass)}类`,
+        gap: band.gap,
+      })),
+    }));
 
   const exportDxf = async () => {
     if (exporting != null) return; // 防重复点：一次只跑一个导出
@@ -485,37 +515,12 @@ export function Borehole3DView() {
     const store = useApp.getState();
     const taskId = store.progressStart(`导出 DXF（${models.length} 个孔）`, models.length + 2, false);
     try {
-      const dxfHoles: DxfBorehole[] = models.map((m, i) => {
-        if (i % 20 === 0) store.progressStep(taskId, { phase: `整理孔数据 ${i + 1}/${models.length}`, done: i });
-        return {
-          number: m.b.number,
-          orificeX: m.b.orifice_x,
-          orificeY: m.b.orifice_y,
-          orificeElevation: m.b.orifice_elevation,
-          azimuth: m.b.azimuth,
-          zenith: m.zenith,
-          totalDepth: m.total > 0 ? m.total : null,
-          segments: m.bands.map<DxfSegment>((band) => ({
-            depthStart: band.d0,
-            depthEnd: band.d1,
-            colorHex: band.color,
-            layer: band.gap ? 'GAP' : band.seg != null ? sectionBandLayer(band.seg.rock_class) : 'SEG_UNK',
-            label: band.gap
-              ? '未记录'
-              : band.seg?.rock_class == null
-                ? '未分类'
-                : `${rockClassNumeral(band.seg.rock_class as RockClass)}类`,
-            gap: band.gap,
-          })),
-        };
-      });
-      store.progressStep(taskId, { phase: '生成 DXF 文本', done: models.length + 1 });
-      const dxf = buildDxf(dxfHoles, { caveAxisAzimuth: project?.cave_axis_azimuth ?? null });
+      store.progressStep(taskId, { phase: `整理孔数据（${models.length} 个孔）`, done: models.length });
       store.progressStep(taskId, { phase: '等待选择保存位置', done: models.length + 1 });
       const path = await saveFileAs(`钻孔模型_${project?.name ?? '项目'}.dxf`, ['dxf']);
       if (path != null) {
         store.progressStep(taskId, { phase: '写盘', done: models.length + 2 });
-        await writeFileBytes(path, new TextEncoder().encode(dxf));
+        await writeBorehole3dDxf(path, toDxfHoles(), project?.cave_axis_azimuth ?? null);
         toast('success', `已导出 ${path}（DXF R2007，含 3D 模型 + 2D 剖面）`);
       }
     } finally {
@@ -523,6 +528,20 @@ export function Borehole3DView() {
       setExporting(null);
     }
   };
+
+  // 把「当前三维场景」登记给共用导出层：外部（MCP）拿到的就是人眼前这个模型与这一帧。
+  // 卸载即注销；没在三维界面时外部会拿到明确错误，而不是一个空文件。
+  useEffect(
+    () =>
+      registerBorehole3dScene({
+        dxfHoles: toDxfHoles,
+        pngBytes: capturePng,
+        fileName: (kind) => (kind === 'png' ? `${pngBaseName()}.png` : `钻孔模型_${project?.name ?? '项目'}.dxf`),
+      }),
+    // capturePng / pngBaseName / toDxfHoles 每次渲染都重建，列进依赖会导致每帧重登记；
+    // 真正的数据来源只是这几项，闭包里读到的是当次渲染的最新值
+    [mode, models, boreholes, project?.name, getChart],
+  );
 
   return (
     <div className="h-full flex flex-col">

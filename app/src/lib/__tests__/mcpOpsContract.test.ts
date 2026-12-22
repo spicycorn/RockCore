@@ -116,6 +116,29 @@ vi.mock('../sectionExport', () => ({
   writeSectionSvg: vi.fn(async () => ({ bytes: 11 })),
   writeSectionPng: vi.fn(async () => ({ bytes: 12, dpi: 300 })),
 }));
+// 三维导出同理：假场景替身（孔模型 + 当前帧字节），断言走 lib/borehole3dExport 的共用写出函数
+vi.mock('../borehole3dExport', () => ({
+  borehole3dScene: vi.fn(() => ({
+    // 装配口径在视图里，这里只给一个形状正确的假装配结果，验证「MCP 用的就是这个场景槽交出来的东西」
+    dxfHoles: () =>
+      [
+        {
+          number: 'ZK3',
+          orificeX: 1,
+          orificeY: 2,
+          orificeElevation: 3,
+          azimuth: 90,
+          zenith: 90,
+          totalDepth: 10,
+          segments: [],
+        },
+      ] as never[],
+    pngBytes: () => new Uint8Array([1, 2, 3]),
+    fileName: (kind: string) => `三维.${kind}`,
+  })),
+  writeBorehole3dDxf: vi.fn(async () => ({ bytes: 20, holes: 1 })),
+  writeBorehole3dPng: vi.fn(async () => ({ bytes: 21 })),
+}));
 
 const invokeMock = vi.fn(async (..._a: unknown[]) => undefined);
 vi.mock('@tauri-apps/api/core', () => ({
@@ -138,6 +161,7 @@ import { buildReportModel } from '../../engine/reportModel';
 import { writeFileBytes } from '../tauri';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from '../columnChartExport';
 import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from '../sectionExport';
+import { borehole3dScene, writeBorehole3dDxf, writeBorehole3dPng } from '../borehole3dExport';
 
 /** 每条工具 → 期望被调用的那个界面同款函数（这才是「不复制业务逻辑」的证据） */
 const CASES: Array<{
@@ -152,7 +176,9 @@ const CASES: Array<{
     | 'writeColumnChartPng'
     | 'writeSectionDxf'
     | 'writeSectionSvg'
-    | 'writeSectionPng';
+    | 'writeSectionPng'
+    | 'writeBorehole3dDxf'
+    | 'writeBorehole3dPng';
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -204,6 +230,8 @@ const CASES: Array<{
   { name: 'section_export_dxf', args: { destPath: 'C:/o/剖面.dxf' }, expectLib: 'writeSectionDxf' },
   { name: 'section_export_svg', args: { destPath: 'C:/o/剖面.svg' }, expectLib: 'writeSectionSvg' },
   { name: 'section_export_png', args: { destPath: 'C:/o/剖面.png', dpi: 150 }, expectLib: 'writeSectionPng' },
+  { name: 'borehole3d_export_dxf', args: { destPath: 'C:/o/三维.dxf' }, expectLib: 'writeBorehole3dDxf' },
+  { name: 'borehole3d_export_png', args: { destPath: 'C:/o/三维.png' }, expectLib: 'writeBorehole3dPng' },
   { name: 'settings_font_scale', args: { ratio: 1.15 }, expect: 'setFontScale' },
 ];
 
@@ -250,6 +278,8 @@ describe('控制类注册表逐条可行性', () => {
       if (c.expectLib === 'writeSectionDxf') expect(writeSectionDxf).toHaveBeenCalled();
       if (c.expectLib === 'writeSectionSvg') expect(writeSectionSvg).toHaveBeenCalled();
       if (c.expectLib === 'writeSectionPng') expect(writeSectionPng).toHaveBeenCalled();
+      if (c.expectLib === 'writeBorehole3dDxf') expect(writeBorehole3dDxf).toHaveBeenCalled();
+      if (c.expectLib === 'writeBorehole3dPng') expect(writeBorehole3dPng).toHaveBeenCalled();
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
   }
@@ -365,4 +395,25 @@ it('剖面没在界面上显示时，三个导出都必须抛错且不写文件'
   expect(vi.mocked(writeSectionDxf).mock.calls.length).toBe(before.dxf);
   expect(vi.mocked(writeSectionSvg).mock.calls.length).toBe(before.svg);
   expect(vi.mocked(writeSectionPng).mock.calls.length).toBe(before.png);
+});
+
+it('ui_navigate 传不认识的视图名必须抛错（否则 setTab 安静不切，后面导出会拿错视图）', async () => {
+  const nav = CONTROL_OPS.find((o) => o.name === 'ui_navigate')!;
+  (state.setTab as ReturnType<typeof vi.fn>).mockClear();
+  await expect(nav.run({ view: 'no_such_view' })).rejects.toThrow(/未知视图/);
+  expect(state.setTab).not.toHaveBeenCalled();
+  await nav.run({ view: 'column' });
+  expect(state.setTab).toHaveBeenCalledWith('column');
+});
+
+it('三维没在界面上显示时，两条导出都必须抛错且不写文件', async () => {
+  const dxf = CONTROL_OPS.find((o) => o.name === 'borehole3d_export_dxf')!;
+  const png = CONTROL_OPS.find((o) => o.name === 'borehole3d_export_png')!;
+  const beforeDxf = vi.mocked(writeBorehole3dDxf).mock.calls.length;
+  const beforePng = vi.mocked(writeBorehole3dPng).mock.calls.length;
+  vi.mocked(borehole3dScene).mockReturnValueOnce(null).mockReturnValueOnce(null);
+  await expect(dxf.run({ destPath: 'C:/o/a.dxf' })).rejects.toThrow(/三维/);
+  await expect(png.run({ destPath: 'C:/o/a.png' })).rejects.toThrow(/三维/);
+  expect(vi.mocked(writeBorehole3dDxf).mock.calls.length).toBe(beforeDxf);
+  expect(vi.mocked(writeBorehole3dPng).mock.calls.length).toBe(beforePng);
 });

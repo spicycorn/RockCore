@@ -143,7 +143,7 @@ extensions:
 | 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
 | 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
 
-### 6.2 当前已注册（32 条）
+### 6.2 当前已注册（34 条）
 
 刷新与状态：`ui_state`、`ui_navigate`、`project_refresh`、`borehole_refresh`、`segments_refresh`、
 `run_stats_ensure`、`section_lines_refresh`；
@@ -154,11 +154,14 @@ extensions:
 剖面：`section_select`、`section_save`；
 导出与外观：`stats_export_excel`、`stats_export_csv`、`report_export_excel`、
 `column_chart_export_svg`、`column_chart_export_png`、
-`section_export_dxf`、`section_export_svg`、`section_export_png`、`settings_font_scale`。
+`section_export_dxf`、`section_export_svg`、`section_export_png`、
+`borehole3d_export_dxf`、`borehole3d_export_png`、`settings_font_scale`。
 
 柱状图两条比较特殊：它导出的是**屏幕上正在渲染的那几页**（所见即所导出，不在别处重画一份），
-所以要先 `ui_navigate` 到 `column` 并 `borehole_select`，等图真的画出来再调；
+所以要先 `ui_navigate` 到 `chart`（柱状图页签）并 `borehole_select`，等图真的画出来再调；
 拿不到页面时会明确报错，不会给你一个空文件。
+页签名有个容易搞反的地方，写在这里免得踩坑：**`column` 是三维模型/平面，`chart` 才是柱状图**。
+`ui_navigate` 现在会校验取值，传错名字直接报 `未知视图`，不会安静地什么都不切。
 剖面图三条同理：`section_export_svg` / `section_export_png` 取的是屏幕上那张剖面（要先在剖面界面里），
 `section_export_dxf` 是按模型重新装配给 CAD 的矢量实体，但也要求剖面已经在界面上打开，避免拿到与屏幕不符的半成品。
 
@@ -172,8 +175,8 @@ extensions:
 
 ### 6.4 还没接的部分（透明记录，不是遗漏不报）
 
-清单文档核对出的控制类动作共 50 条，本轮已实现 32 条。未实现的主要是：
-三维视图的 DXF·PNG 导出（成果表、报表、柱状图、剖面图都已接；仍按"抽到共用层"的方式迁移）、
+清单文档核对出的控制类动作共 50 条，本轮已实现 34 条。导出类已全部接完
+（成果表、成果报表、柱状图、剖面图、三维模型），剩下的是：
 备份列表与恢复（当前依赖系统文件对话框，需要先提供免对话框入口）、以及若干只经右键菜单可达的动作。
 
 另记两条**既有只读工具**的描述线索不足（本轮未改其文案，留待决定）：

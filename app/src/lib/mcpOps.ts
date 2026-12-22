@@ -12,8 +12,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useApp } from '../store/app';
-import { listProjectSegments } from '../db/repos';
-import { getSetting, listSegments, type BoreholeRow, type SegmentRow } from '../db/repos';
+import { getSetting, listProjectSegments, listSegments, type BoreholeRow, type SegmentRow } from '../db/repos';
 import { buildReportWorkbook } from '../engine/reportExport';
 import {
   buildReportModel,
@@ -25,6 +24,8 @@ import { writeFileBytes } from './tauri';
 import { writeSegmentExport } from './exports';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from './columnChartExport';
 import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from './sectionExport';
+import { borehole3dScene, writeBorehole3dDxf, writeBorehole3dPng } from './borehole3dExport';
+import { VIEW_ORDER } from './views';
 // 行口径就在视图模块里导出（界面上那张表用的同一个函数）；宁可这样也不在 MCP 侧另写一份，
 // 否则界面导出的表和 agent 导出的表会出现两种口径。
 import { EXPORT_HEADERS, exportRows } from '../views/StatsView';
@@ -157,7 +158,7 @@ function requireColumnChartPages() {
   const src = columnChartPageSource();
   if (src == null) {
     throw new Error(
-      '柱状图当前没有在界面上显示：先 ui_navigate 到 column 并选好钻孔，等图真正画出来再重试（导出的就是人眼前这几页，不在别处重画）',
+      '柱状图当前没有在界面上显示：先 ui_navigate 到 chart（柱状图页签）并选好钻孔，等图真正画出来再重试（导出的就是人眼前这几页，不在别处重画）',
     );
   }
   const pages = src.pages();
@@ -176,6 +177,17 @@ function requireSectionScene() {
   return s;
 }
 
+/** 取界面上正在显示的三维场景（DXF 凭当前模型装配，PNG 取当前帧） */
+function require3dScene() {
+  const s = borehole3dScene();
+  if (s == null) {
+    throw new Error(
+      '三维视图当前没有在界面上显示：先 ui_navigate 到 column（该页签是三维模型/平面），等模型加载出来再重试（导出的就是人眼前这个模型与这一帧）',
+    );
+  }
+  return s;
+}
+
 export const CONTROL_OPS: ControlOp[] = [
   {
     name: 'ui_state',
@@ -188,11 +200,19 @@ export const CONTROL_OPS: ControlOp[] = [
   {
     name: 'ui_navigate',
     description:
-      '切换主视图。说法：「切到分段界面」「打开三维」「跳到报表」。view 取值：import|segments|stats|report|section|column|runs|settings',
+      '切换主视图。说法：「切到分段界面」「打开三维」「跳到报表」。view 取值（与页签一一对应）：' +
+      'import＝导入、runs＝回次、segments＝分段、column＝三维模型/平面、chart＝柱状图、stats＝统计、' +
+      'report＝成果报表、section＝剖面图、settings＝设置。注意 column 是三维、chart 才是柱状图，别搞反',
     inputSchema: obj({ view: str('目标视图名') }, ['view']),
     requiredMode: 'read',
     run: async ({ view }) => {
-      useApp.getState().setTab(view);
+      const key = String(view);
+      // 取值必须校验：写错视图名时 setTab 不会报错，只会安静地什么都不切，
+      // 于是 agent 以为切过去了、后面导出的却是别的视图
+      if (!(VIEW_ORDER as readonly string[]).includes(key)) {
+        throw new Error(`未知视图「${key}」；可用取值：${VIEW_ORDER.join(' | ')}`);
+      }
+      useApp.getState().setTab(key as never);
       return { activeTab: useApp.getState().activeTab };
     },
   },
@@ -585,6 +605,33 @@ export const CONTROL_OPS: ControlOp[] = [
       if (!p.toLowerCase().endsWith('.png')) throw new Error('destPath 必须以 .png 结尾');
       const s = requireSectionScene();
       return writeSectionPng(p, s.svg(), s.size(), Math.max(1, Math.round(Number(dpi) || 300)));
+    },
+  },
+  {
+    name: 'borehole3d_export_dxf',
+    description:
+      '导出三维钻孔 DXF（R2007，含 3D 模型与 2D 剖面；按围岩类别分层，GAP 与未分类各自成层）。要先 ui_navigate 到 column（三维页签）并等模型加载。说法：「三维模型导成 dxf 给 CAD」',
+    inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .dxf 后缀') }, ['destPath']),
+    requiredMode: 'read',
+    run: async ({ destPath }) => {
+      const p = String(destPath);
+      if (!p.toLowerCase().endsWith('.dxf')) throw new Error('destPath 必须以 .dxf 结尾');
+      const s = require3dScene();
+      const st = useApp.getState();
+      const project = st.projects.find((x) => x.id === st.projectId) ?? null;
+      return writeBorehole3dDxf(p, s.dxfHoles(), project?.cave_axis_azimuth ?? null);
+    },
+  },
+  {
+    name: 'borehole3d_export_png',
+    description:
+      '导出三维画面 PNG（三维模式取当前帧，平面模式取 echarts 平面图——所见即所导出）。要先 ui_navigate 到 column（三维页签）。说法：「三维这个角度截一张 png」',
+    inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .png 后缀') }, ['destPath']),
+    requiredMode: 'read',
+    run: async ({ destPath }) => {
+      const p = String(destPath);
+      if (!p.toLowerCase().endsWith('.png')) throw new Error('destPath 必须以 .png 结尾');
+      return writeBorehole3dPng(p, require3dScene().pngBytes());
     },
   },
   {
