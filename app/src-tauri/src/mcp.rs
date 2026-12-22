@@ -98,7 +98,6 @@ fn parse_policy(text: &str, path: Option<PathBuf>) -> Option<Policy> {
 fn required_mode(tool: &str) -> u8 {
     match tool {
         "import_commit" | "segment_update" | "batch_apply" | "recompute" | "export_report" => rank("data"),
-        "workspace_patch" | "guard_run" | "evolution_apply" | "evolution_rollback" => rank("code"),
         // 备份任何档都放行：它是写类操作的安全前置，挡住它等于挡住安全路径
         _ => rank("read"),
     }
@@ -247,13 +246,6 @@ fn tool_specs() -> Vec<Value> {
           json!({ "type": "object", "properties": { "id": { "type": "integer" } }, "additionalProperties": false })),
         s("export_report", "导出成果表 Excel", "data",
           json!({ "type": "object", "properties": { "projectId": { "type": "integer" }, "destDir": { "type": "string" } }, "required": ["projectId", "destDir"], "additionalProperties": false })),
-        s("workspace_patch", "修改源码工作副本", "code",
-          json!({ "type": "object", "properties": { "path": { "type": "string" }, "patch": { "type": "object" } }, "required": ["path", "patch"], "additionalProperties": false })),
-        s("guard_run", "跑四步门禁（受保护哈希 → tsc → 黄金哈希 → 构建）", "code", empty.clone()),
-        s("evolution_apply", "应用前端热更", "code",
-          json!({ "type": "object", "properties": { "backupId": { "type": "string" } }, "required": ["backupId"], "additionalProperties": false })),
-        s("evolution_rollback", "回滚到某次备份", "code",
-          json!({ "type": "object", "properties": { "backupId": { "type": "string" } }, "required": ["backupId"], "additionalProperties": false })),
     ]
 }
 
@@ -423,8 +415,7 @@ fn call_tool(name: &str, args: &Value, policy: &Policy, session: &mut Session) -
             Ok(json!({ "updated": true, "segment": after.first() }))
         }
         "import_commit" | "batch_apply" | "recompute" | "export_report" | "validate_import"
-        | "classification_table_get" | "template_get" | "workspace_patch" | "guard_run" | "evolution_apply"
-        | "evolution_rollback" => Err(format!(
+        | "classification_table_get" | "template_get" => Err(format!(
             "E_NOT_IMPLEMENTED｜`{name}` 在本版本尚未接入服务端实现；已实现的是只读工具、backup_now 与 segment_update（见 docs/MCP对接说明.md 的实现状态列）"
         )),
         other => Err(format!("E_PARAM｜未知工具：{other}")),

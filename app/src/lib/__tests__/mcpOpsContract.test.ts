@@ -194,6 +194,23 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 
 import { CONTROL_OPS, controlToolList, mountMcpBridge } from '../mcpOps';
+
+// 改软件类工具必须走 evolveRuntime 那一份真源（读写、门禁、热更、回滚）；整体替身化后逐条断言被调到
+const rtMock = vi.hoisted(() => ({
+  env: vi.fn(async () => ({ app_dir: 'C:/RockCore/app', web_dir: 'C:/RockCore/web' })),
+  readMeta: vi.fn(async () => null),
+  listSource: vi.fn(async () => ['src/App.tsx', 'src/views/StatsView.tsx']),
+  readSource: vi.fn(async () => 'const label = "保存";\n'),
+  writeSource: vi.fn(async () => undefined),
+  sourceDiff: vi.fn(async () => ({ diff: { changed: ['src/App.tsx'] }, changedProtected: [] })),
+  guard: vi.fn(async () => ({ report: { ok: true, steps: [{ name: 'tsc', status: 'pass' }] }, env: {} })),
+  run: vi.fn(async () => ({ ok: true, code: 0, output: 'built in 1s' })),
+  deploy: vi.fn(async () => ({ backupId: 'b1', bytes: 10, pruned: [] })),
+  backups: vi.fn(async () => [{ id: 'b1', files: 3, bytes: 10 }]),
+  restore: vi.fn(async () => undefined),
+  reload: vi.fn(async () => 'reloaded'),
+}));
+vi.mock('../evolveRuntime', () => ({ getEvolveRuntime: vi.fn(() => rtMock) }));
 import { listProjectSegments } from '../../db/repos';
 import { addAttachments, deleteAttachment, listAttachments, setSetting } from '../../db/repos';
 import { writeSegmentExport } from '../exports';
@@ -229,6 +246,8 @@ const CASES: Array<{
     | 'listAttachments'
     | 'addAttachments'
     | 'deleteAttachment';
+  /** 改软件类工具：断言真调到了 evolveRuntime 的那份真源方法 */
+  expectRuntime?: string;
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -292,6 +311,22 @@ const CASES: Array<{
     expectLib: 'writeFileBytes',
   },
   { name: 'batch_attach_commit', args: { dir: 'C:/o/照片' }, expectLib: 'addAttachments' },
+  { name: 'code_env', args: {}, expectRuntime: 'env' },
+  { name: 'source_list', args: {}, expectRuntime: 'listSource' },
+  { name: 'source_read', args: { path: 'src/views/StatsView.tsx' }, expectRuntime: 'readSource' },
+  { name: 'source_write', args: { path: 'src/App.tsx', content: 'x' }, expectRuntime: 'writeSource' },
+  {
+    name: 'source_patch',
+    args: { path: 'src/App.tsx', oldText: 'const label = "保存";', newText: 'const label = "写入";' },
+    expectRuntime: 'writeSource',
+  },
+  { name: 'source_diff', args: {}, expectRuntime: 'sourceDiff' },
+  { name: 'guard_run', args: {}, expectRuntime: 'guard' },
+  { name: 'build_frontend', args: {}, expectRuntime: 'run' },
+  { name: 'web_apply', args: {}, expectRuntime: 'deploy' },
+  { name: 'web_backups', args: {}, expectRuntime: 'backups' },
+  { name: 'web_rollback', args: { backupId: 'b1' }, expectRuntime: 'restore' },
+  { name: 'source_rollback', args: { path: 'src/App.tsx', stamp: '20261222-231100' }, expectRuntime: 'writeSource' },
   { name: 'attachment_list', args: {}, expectLib: 'listAttachments' },
   { name: 'attachment_read', args: { attachmentId: 81, destPath: 'C:/o/岩心.jpg' }, expectLib: 'writeFileBytes' },
   { name: 'attachment_add', args: { filePath: 'C:/o/编录.pdf' }, expectLib: 'addAttachments' },
@@ -362,6 +397,9 @@ describe('控制类注册表逐条可行性', () => {
       if (c.expectLib === 'listAttachments') expect(listAttachments).toHaveBeenCalled();
       if (c.expectLib === 'addAttachments') expect(addAttachments).toHaveBeenCalled();
       if (c.expectLib === 'deleteAttachment') expect(deleteAttachment).toHaveBeenCalled();
+      if (c.expectRuntime) {
+        expect((rtMock as unknown as Record<string, ReturnType<typeof vi.fn>>)[c.expectRuntime]).toHaveBeenCalled();
+      }
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
   }
@@ -552,6 +590,68 @@ it('attachment_remove 文件名对不上必须中止；空文件不许入库', a
   vi.mocked(readFileBytes).mockResolvedValueOnce(new ArrayBuffer(0));
   await expect(add.run({ filePath: 'C:/o/空.pdf' })).rejects.toThrow(/空/);
   expect(vi.mocked(addAttachments).mock.calls.length).toBe(beforeAdd);
+});
+
+it('判定口径与门禁文件必须被拒：source_write / source_patch 一次都不许写它', async () => {
+  const write = CONTROL_OPS.find((o) => o.name === 'source_write')!;
+  const patch = CONTROL_OPS.find((o) => o.name === 'source_patch')!;
+  const before = rtMock.writeSource.mock.calls.length;
+  for (const rel of [
+    'src/engine/integrity.ts',
+    'src/engine/classify.ts',
+    'src/engine/f02Rules.ts',
+    'src/engine/classificationTable.ts',
+    'package.json',
+    'src-tauri/tauri.conf.json',
+  ]) {
+    await expect(write.run({ path: rel, content: 'x' })).rejects.toThrow(/E_PROTECTED/);
+    await expect(patch.run({ path: rel, oldText: 'a', newText: 'b' })).rejects.toThrow(/E_PROTECTED/);
+  }
+  expect(rtMock.writeSource.mock.calls.length).toBe(before);
+  // 越界路径也不许通过
+  await expect(write.run({ path: '../../etc/passwd', content: 'x' })).rejects.toThrow(/E_PARAM/);
+  expect(rtMock.writeSource.mock.calls.length).toBe(before);
+});
+
+it('source_patch 的 oldText 找不到或有歧义时必须报错且不写文件', async () => {
+  const patch = CONTROL_OPS.find((o) => o.name === 'source_patch')!;
+  const before = rtMock.writeSource.mock.calls.length;
+  await expect(patch.run({ path: 'src/App.tsx', oldText: '这段文字不存在', newText: 'y' })).rejects.toThrow(
+    /E_PATCH_MISS/,
+  );
+  rtMock.readSource.mockResolvedValueOnce('dup\ndup\n');
+  await expect(patch.run({ path: 'src/App.tsx', oldText: 'dup', newText: 'y' })).rejects.toThrow(/E_PATCH_AMBIGUOUS/);
+  expect(rtMock.writeSource.mock.calls.length).toBe(before);
+});
+
+it('web_apply 重载失败必须自动回滚到刚才那份备份', async () => {
+  const apply = CONTROL_OPS.find((o) => o.name === 'web_apply')!;
+  const beforeRestore = rtMock.restore.mock.calls.length;
+  rtMock.reload.mockRejectedValueOnce(new Error('WebView 重载失败'));
+  await expect(apply.run({})).rejects.toThrow(/已自动回滚到备份 b1/);
+  expect(rtMock.restore.mock.calls.length).toBe(beforeRestore + 1);
+  expect((rtMock.restore.mock.calls[beforeRestore] as unknown[])[0]).toBe('b1');
+});
+
+it('改软件类工具全部要求 code 档（不存在低档就能改源码的空门）', () => {
+  const codeTools = CONTROL_OPS.filter((o) =>
+    [
+      'source_list',
+      'source_read',
+      'source_write',
+      'source_patch',
+      'source_rollback',
+      'source_diff',
+      'guard_run',
+      'build_frontend',
+      'web_apply',
+      'web_backups',
+      'web_rollback',
+      'code_env',
+    ].includes(o.name),
+  );
+  expect(codeTools).toHaveLength(12);
+  for (const t of codeTools) expect(t.requiredMode).toBe('code');
 });
 
 it('batch_import_issues_export 没有问题行时不产出空清单文件；没有文件时直接拒', async () => {

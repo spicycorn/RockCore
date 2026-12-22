@@ -74,7 +74,12 @@ rockcore.exe mcp --stdio
 | 状态 | 工具 | 说明 |
 | --- | --- | --- |
 | ✅ 已实现并端到端验证 | `capability_list`、`mode_get`、`version_get`、`db_health`、`logs_read`、`project_list`、`borehole_list`、`segments_get`、`stats_get`、`backup_now`、`segment_update` | 副本库上跑通：只读取到真实数值；`segment_update` 在 data 档且已备份时确实改到了 `rqd` |
-| ⚠️ 已在 `tools/list` 里声明，但调用返回 `E_NOT_IMPLEMENTED` | `validate_import`、`classification_table_get`、`template_get`、`import_commit`、`batch_apply`、`recompute`、`export_report`、`workspace_patch`、`guard_run`、`evolution_apply`、`evolution_rollback` | 保留声明是为了让客户端能看到接口形状与所需档；**下一步补实现**，调用不会有任何副作用 |
+| ⚠️ 已在 `tools/list` 里声明，但调用返回 `E_NOT_IMPLEMENTED` | `validate_import`、`classification_table_get`、`template_get`、`import_commit`、`batch_apply`、`recompute`、`export_report` | 保留声明是为了让客户端能看到接口形状与所需档；**下一步补实现**，调用不会有任何副作用 |
+
+> 变更说明（本轮）：原先同样挂在"未实现"里的 `workspace_patch`、`guard_run`、`evolution_apply`、`evolution_rollback`
+> 已从 Rust 的占位声明中删除，改由**前端注册表以真实动作实现**（见第 6 章的"改软件"类工具）。
+> 之所以要删而不是同名新增：`control.rs` 的 `merge_tools` 是直接 append 不去重，
+> 两边同名会让 `tools/list` 出现两个同名工具，违反 MCP 规范。
 | ❌ 表里写了但当前没有 | `project_get` | 未进 `tools/list`；需要时按同一形状补 |
 
 - 表中的「档」列即服务端硬编码的最低要求，无法用配置放宽。
@@ -143,7 +148,7 @@ extensions:
 | 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
 | 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
 
-### 6.2 当前已注册（51 条，清单核定项全部收口）
+### 6.2 当前已注册（63 条，清单核定项全部收口）
 
 刷新与状态：`ui_state`、`ui_navigate`、`project_refresh`、`borehole_refresh`、`segments_refresh`、
 `run_stats_ensure`、`section_lines_refresh`；
@@ -160,6 +165,17 @@ extensions:
 `batch_attach_commit`（按孔号自动挂接；**对不上孔号的一律跳过并回报名单，绝不猜孔**）；
 批量体检导出：`batch_import_issues_export`（多个表的问题行汇总成 xlsx，与界面「导出问题清单」
 同一引擎函数与同一列样式；没有问题行时**不产出空文件**，改为明确报错）；
+
+**改软件（`code` 档，12 条）**——全部是对既有 `evolveRuntime` 的薄封装，不重写第二套逻辑：
+`code_env`（我在改哪份源码）、`source_list`、`source_read`、`source_write`、`source_patch`、`source_rollback`、
+`source_diff`、`guard_run`（四步门禁，MCP 侧**没有"解锁受保护改动"的开关**）、`build_frontend`、
+`web_apply`（先备份 `web/` 再换入并触发重载；**重载失败自动回滚**）、`web_backups`、`web_rollback`。
+两条硬闸（有回归用例，不是口头保证）：
+① 写源码前**先把原字节存快照**（返回 `stamp` 与 `snapshotDir`，可用 `source_rollback` 按原字节退回，不依赖 git）；
+② 判定口径与门禁文件由 `evolve/src/guard.ts` 那份唯一清单拦（`E_PROTECTED`）；
+实测发现那份清单**不含** `package.json` / `tauri.conf.json` / 依赖与 CI / schema 这些硬约束禁区，
+所以在 MCP 侧又收紧一层（只加不减，未改 `guard.ts`——它的清单被既有用例钉着与 prepare 脚本一一对应）。
+`source_patch` 只在 `oldText` **恰好出现一次**时才改：找不到报 `E_PATCH_MISS`、多处报 `E_PATCH_AMBIGUOUS`，绝不猜改哪一处。
 剖面：`section_select`、`section_save`；
 导出与外观：`stats_export_excel`、`stats_export_csv`、`report_export_excel`、
 `column_chart_export_svg`、`column_chart_export_png`、
