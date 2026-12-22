@@ -92,6 +92,7 @@ vi.mock('../../views/StatsView', () => ({
 vi.mock('../tauri', () => ({
   writeFileBytes: vi.fn(async () => undefined),
   isTauri: vi.fn(() => true),
+  bundledTemplate: vi.fn(async () => new ArrayBuffer(8)),
   listFilesInDir: vi.fn(async () => ({ files: [{ path: 'rockcore-1.db', size_bytes: 10 }], truncated: false })),
   verifyBackup: vi.fn(async () => ({ table_count: 12, integrity: 'ok' })),
   stageRestore: vi.fn(async () => ({ safetyPath: 'C:/x/rockcore.pre-restore-20261222.db' })),
@@ -205,7 +206,8 @@ const CASES: Array<{
     | 'writeBorehole3dPng'
     | 'setSetting'
     | 'listFilesInDir'
-    | 'stageRestore';
+    | 'stageRestore'
+    | 'writeFileBytes';
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -262,6 +264,12 @@ const CASES: Array<{
   { name: 'borehole_delete', args: { boreholeId: 3, expectNumber: 'ZK3' }, expect: 'removeBorehole' },
   { name: 'section_line_delete', args: { lineId: 11, expectName: 'K12 剖面' }, expect: 'removeProfileLine' },
   { name: 'section_boundary_delete', args: { boundaryId: 61, expectKind: 'line' }, expect: 'removeProfileBoundary' },
+  { name: 'template_download', args: { destPath: 'C:/o/模板.xlsx' }, expectLib: 'writeFileBytes' },
+  {
+    name: 'import_issues_export',
+    args: { filePath: 'C:/o/a.xlsx', destPath: 'C:/o/问题.json' },
+    expectLib: 'writeFileBytes',
+  },
   { name: 'backup_list', args: {}, expectLib: 'listFilesInDir' },
   { name: 'backup_restore', args: { srcPath: 'C:/x/rockcore-1.db' }, expectLib: 'stageRestore' },
   { name: 'prefs_update', args: { key: 'reportRowsPerPage', value: 30 }, expectLib: 'setSetting' },
@@ -318,6 +326,7 @@ describe('控制类注册表逐条可行性', () => {
       if (c.expectLib === 'setSetting') expect(setSetting).toHaveBeenCalled();
       if (c.expectLib === 'listFilesInDir') expect(listFilesInDir).toHaveBeenCalled();
       if (c.expectLib === 'stageRestore') expect(stageRestore).toHaveBeenCalled();
+      if (c.expectLib === 'writeFileBytes') expect(writeFileBytes).toHaveBeenCalled();
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
   }
@@ -490,4 +499,10 @@ it('删除类必须做名称二次核对：对不上就中止，且删除函数�
   // id 根本不存在时也不能闷头删，要提示先刷新
   const op = CONTROL_OPS.find((o) => o.name === 'project_delete')!;
   await expect(op.run({ projectId: 999, expectName: '测试工点' })).rejects.toThrow(/找不到项目/);
+});
+it('template_download 后缀写错必须抛错，且不落盘', async () => {
+  const op = CONTROL_OPS.find((o) => o.name === 'template_download')!;
+  const before = vi.mocked(writeFileBytes).mock.calls.length;
+  await expect(op.run({ destPath: 'C:/o/模板.csv' })).rejects.toThrow(/\.xlsx/);
+  expect(vi.mocked(writeFileBytes).mock.calls.length).toBe(before);
 });

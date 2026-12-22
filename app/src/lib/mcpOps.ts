@@ -33,6 +33,7 @@ import { parseSectionRadius, SECTION_RADIUS_KEY } from '../engine/sectionModel';
 import { parseHintHoles, STATS_HINT_HOLES_KEY } from '../engine/statsModel';
 import { writeFileBytes } from './tauri';
 import { isTauri, listFilesInDir, stageRestore, verifyBackup } from './tauri';
+import { bundledTemplate } from './tauri';
 import { backupStamp, healthBlocker, healthSummary } from './backup';
 import { writeSegmentExport } from './exports';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from './columnChartExport';
@@ -861,6 +862,46 @@ export const CONTROL_OPS: ControlOp[] = [
       await s.removeProfileBoundary(b.id);
       await s.refreshProfileBoundaries();
       return { deleted: 'section_boundary', id: b.id, kind: b.kind };
+    },
+  },
+  {
+    name: 'template_download',
+    description:
+      '把软件内置的导入模板（Excel）写到指定路径，供现场按模板填数或发给协作方。与界面「下载导入模板」取的是同一份内置资源。说法：「给我一个空白导入模板」',
+    inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .xlsx 后缀') }, ['destPath']),
+    requiredMode: 'read',
+    run: async ({ destPath }) => {
+      const p = String(destPath);
+      if (!p.toLowerCase().endsWith('.xlsx')) throw new Error('destPath 必须以 .xlsx 结尾');
+      if (!isTauri()) throw new Error('取内置模板要桌面版：浏览器开发模式读不到打包资源');
+      const buf = await bundledTemplate();
+      await writeFileBytes(p, new Uint8Array(buf));
+      return { path: p, bytes: buf.byteLength };
+    },
+  },
+  {
+    name: 'import_issues_export',
+    description:
+      '把一个 Excel 的**解析结果**（孔号匹配、问题行、阻断项）导出成 JSON 文件，便于把"哪里不对"交给人或另一个工具去看；不写库。说法：「这个表哪里有问题，导个清单给我」',
+    inputSchema: obj(
+      {
+        filePath: str('要解析的 xlsx 绝对路径'),
+        destPath: str('输出 JSON 的绝对路径，必须带 .json 后缀'),
+        startDepth: num('起始深度 m，默认 0'),
+      },
+      ['filePath', 'destPath'],
+    ),
+    requiredMode: 'read',
+    run: async ({ filePath, destPath, startDepth }) => {
+      const out = String(destPath);
+      if (!out.toLowerCase().endsWith('.json')) throw new Error('destPath 必须以 .json 结尾');
+      const s = useApp.getState();
+      const depth = Number(startDepth) || 0;
+      const preview = await s.previewFile(String(filePath), depth);
+      const text = JSON.stringify({ filePath: String(filePath), startDepth: depth, preview }, null, 2);
+      const bytes = new TextEncoder().encode(text);
+      await writeFileBytes(out, bytes);
+      return { path: out, bytes: bytes.byteLength };
     },
   },
   {
