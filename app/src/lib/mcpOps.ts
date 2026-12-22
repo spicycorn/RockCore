@@ -32,6 +32,8 @@ import {
 import { parseSectionRadius, SECTION_RADIUS_KEY } from '../engine/sectionModel';
 import { parseHintHoles, STATS_HINT_HOLES_KEY } from '../engine/statsModel';
 import { writeFileBytes } from './tauri';
+import { isTauri, listFilesInDir, stageRestore, verifyBackup } from './tauri';
+import { backupStamp, healthBlocker, healthSummary } from './backup';
 import { writeSegmentExport } from './exports';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from './columnChartExport';
 import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from './sectionExport';
@@ -234,6 +236,14 @@ async function updatePref(key: string, value: unknown) {
         `E_READONLY_SETTING｜不允许写入的设置键：${key}。判定阈值、判级表 F.0.4、F0.2 定名规则只读，任何权限档都改不动`,
       );
   }
+}
+
+/** MCP 侧备份目录口径：与 Rust `backup_now` 的默认落点一致（库文件同级的 mcp-backups/） */
+function mcpBackupDir(): string {
+  const p = useApp.getState().dbStatus?.dbPath ?? '';
+  if (p === '') throw new Error('数据库路径未知，无法定位备份目录');
+  const dir = p.replace(/[\\/][^\\/]+$/, '');
+  return `${dir}/mcp-backups`;
 }
 
 export const CONTROL_OPS: ControlOp[] = [
@@ -703,6 +713,50 @@ export const CONTROL_OPS: ControlOp[] = [
     requiredMode: 'data',
     requiresBackup: true,
     run: async ({ key, value }) => updatePref(String(key), value),
+  },
+  {
+    name: 'backup_list',
+    description:
+      '列出自动备份文件（默认看 MCP 备份目录：<库文件同级>/mcp-backups，与 backup_now 的默认落点一致）。返回文件名与大小，供恢复前挑对文件。说法：「看看现在有哪些备份」',
+    inputSchema: obj({
+      dir: str('备份目录绝对路径；省略＝mcp-backups'),
+      maxFiles: num('最多列多少个文件，默认 200'),
+    }),
+    requiredMode: 'read',
+    run: async ({ dir, maxFiles }) => {
+      if (!isTauri()) throw new Error('列出备份要桌面版：浏览器开发模式访问不了本机文件');
+      const d = dir == null ? mcpBackupDir() : String(dir);
+      const n = Math.max(1, Math.min(2000, Math.round(Number(maxFiles) || 200)));
+      const listing = await listFilesInDir(d, 0, n);
+      const files = (listing as unknown as { files?: unknown[] }).files;
+      return { dir: d, count: Array.isArray(files) ? files.length : null, listing };
+    },
+  },
+  {
+    name: 'backup_restore',
+    description:
+      '把一个备份文件排队为**下次启动时生效**的恢复（与界面「从备份恢复」同一条路径：先只读校验、不合格直接拒绝，再自动给当前库留底）。**不会立即覆盖当前数据**，返回里会说明需重启。说法：「用最早那个备份恢复，下次启动生效」',
+    inputSchema: obj({ srcPath: str('备份文件绝对路径（必须是 .db 且能通过完整性校验）') }, ['srcPath']),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ srcPath }) => {
+      if (!isTauri()) throw new Error('恢复要桌面版：浏览器开发模式访问不了本机文件');
+      const src = String(srcPath);
+      if (!src.toLowerCase().endsWith('.db')) throw new Error('srcPath 必须是 .db 备份文件');
+      // 与界面同款的硬校验：先只读校验 + 健康门槛，不合格绝不排队（不留后患）
+      const info = await verifyBackup(src);
+      const blocker = healthBlocker(info);
+      if (blocker != null) throw new Error(`不能用于恢复：${blocker}`);
+      const plan = await stageRestore(src, backupStamp(Date.now()));
+      return {
+        staged: true,
+        restartRequired: true,
+        srcPath: src,
+        safetyPath: plan.safetyPath,
+        health: healthSummary(info),
+        提示: '恢复还没生效：必须重启 RockCore 才会在启动最开始换身；换身前还会再自检一次，不合格自动回滚',
+      };
+    },
   },
   {
     name: 'settings_font_scale',

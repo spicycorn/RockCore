@@ -83,7 +83,21 @@ vi.mock('../../views/StatsView', () => ({
 }));
 // 报表导出走 engine/reportExport 与 lib/tauri 写盘：mock 掉写盘，
 // 但**保留**「必须调用这两个共用函数」的断言，这样才能证明 MCP 用的是界面同一条路径。
-vi.mock('../tauri', () => ({ writeFileBytes: vi.fn(async () => undefined) }));
+// 写盘与备份相关的既有 IPC 全部替身化；断言仍要求 MCP 走同一批函数与同一套健康门槛
+vi.mock('../tauri', () => ({
+  writeFileBytes: vi.fn(async () => undefined),
+  isTauri: vi.fn(() => true),
+  listFilesInDir: vi.fn(async () => ({ files: [{ path: 'rockcore-1.db', size_bytes: 10 }], truncated: false })),
+  verifyBackup: vi.fn(async () => ({ table_count: 12, integrity: 'ok' })),
+  stageRestore: vi.fn(async () => ({ safetyPath: 'C:/x/rockcore.pre-restore-20261222.db' })),
+}));
+// 备份两条工具走的是既有 IPC（list_files_in_dir / verify_backup / stage_restore），
+// 这里把它们替身化，但断言仍要求 MCP 用的是同一批函数与同一套健康门槛
+vi.mock('../backup', () => ({
+  backupStamp: vi.fn(() => '20261222-213700'),
+  healthBlocker: vi.fn(() => null),
+  healthSummary: vi.fn(() => '12 张表 · 完整性 ok'),
+}));
 // 报表口径装配在 engine/reportModel，工作簿写在 engine/reportExport——两个都要 mock 掉副作用，
 // 但断言仍然检查「确实调用了它们」，以此证明 MCP 走的是界面同一条路径而不是另起一套。
 vi.mock('../../engine/reportModel', () => ({
@@ -162,7 +176,8 @@ import { setSetting } from '../../db/repos';
 import { writeSegmentExport } from '../exports';
 import { buildReportWorkbook } from '../../engine/reportExport';
 import { buildReportModel } from '../../engine/reportModel';
-import { writeFileBytes } from '../tauri';
+import { listFilesInDir, stageRestore, verifyBackup, writeFileBytes } from '../tauri';
+import { healthBlocker } from '../backup';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from '../columnChartExport';
 import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from '../sectionExport';
 import { borehole3dScene, writeBorehole3dDxf, writeBorehole3dPng } from '../borehole3dExport';
@@ -183,7 +198,9 @@ const CASES: Array<{
     | 'writeSectionPng'
     | 'writeBorehole3dDxf'
     | 'writeBorehole3dPng'
-    | 'setSetting';
+    | 'setSetting'
+    | 'listFilesInDir'
+    | 'stageRestore';
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -235,6 +252,8 @@ const CASES: Array<{
   { name: 'section_export_dxf', args: { destPath: 'C:/o/剖面.dxf' }, expectLib: 'writeSectionDxf' },
   { name: 'section_export_svg', args: { destPath: 'C:/o/剖面.svg' }, expectLib: 'writeSectionSvg' },
   { name: 'section_export_png', args: { destPath: 'C:/o/剖面.png', dpi: 150 }, expectLib: 'writeSectionPng' },
+  { name: 'backup_list', args: {}, expectLib: 'listFilesInDir' },
+  { name: 'backup_restore', args: { srcPath: 'C:/x/rockcore-1.db' }, expectLib: 'stageRestore' },
   { name: 'prefs_update', args: { key: 'reportRowsPerPage', value: 30 }, expectLib: 'setSetting' },
   { name: 'borehole3d_export_dxf', args: { destPath: 'C:/o/三维.dxf' }, expectLib: 'writeBorehole3dDxf' },
   { name: 'borehole3d_export_png', args: { destPath: 'C:/o/三维.png' }, expectLib: 'writeBorehole3dPng' },
@@ -287,6 +306,8 @@ describe('控制类注册表逐条可行性', () => {
       if (c.expectLib === 'writeBorehole3dDxf') expect(writeBorehole3dDxf).toHaveBeenCalled();
       if (c.expectLib === 'writeBorehole3dPng') expect(writeBorehole3dPng).toHaveBeenCalled();
       if (c.expectLib === 'setSetting') expect(setSetting).toHaveBeenCalled();
+      if (c.expectLib === 'listFilesInDir') expect(listFilesInDir).toHaveBeenCalled();
+      if (c.expectLib === 'stageRestore') expect(stageRestore).toHaveBeenCalled();
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
   }
@@ -431,4 +452,14 @@ it('判定口径类的键必须被拒绝（prefs_update 只认界面偏好白名
     await expect(op.run({ key: bad, value: '1' })).rejects.toThrow(/E_READONLY_SETTING/);
   }
   expect(vi.mocked(setSetting).mock.calls.length).toBe(before);
+});
+it('备份文件不合格时 backup_restore 必须拒绝，且不排队恢复', async () => {
+  const op = CONTROL_OPS.find((o) => o.name === 'backup_restore')!;
+  const before = vi.mocked(stageRestore).mock.calls.length;
+  const beforeVerify = vi.mocked(verifyBackup).mock.calls.length;
+  vi.mocked(healthBlocker).mockReturnValueOnce('完整性检查不通过');
+  await expect(op.run({ srcPath: 'C:/x/bad.db' })).rejects.toThrow(/不能用于恢复/);
+  expect(vi.mocked(stageRestore).mock.calls.length).toBe(before);
+  expect(vi.mocked(verifyBackup).mock.calls.length).toBe(beforeVerify + 1);
+  await expect(op.run({ srcPath: 'C:/x/bad.txt' })).rejects.toThrow(/\.db/);
 });
