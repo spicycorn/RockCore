@@ -143,7 +143,7 @@ extensions:
 | 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
 | 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
 
-### 6.2 当前已注册（35 条）
+### 6.2 当前已注册（37 条）
 
 刷新与状态：`ui_state`、`ui_navigate`、`project_refresh`、`borehole_refresh`、`segments_refresh`、
 `run_stats_ensure`、`section_lines_refresh`；
@@ -156,6 +156,9 @@ extensions:
 `column_chart_export_svg`、`column_chart_export_png`、
 `section_export_dxf`、`section_export_svg`、`section_export_png`、
 `borehole3d_export_dxf`、`borehole3d_export_png`、`settings_font_scale`；
+备份：`backup_list`（默认列 `<库同级>/mcp-backups`，与 `backup_now` 的默认落点一致）、
+`backup_restore`（**排队为下次启动生效**，不是立即覆盖：先只读校验 + 健康门槛，不合格直接拒；
+自动给当前库留底，返回里写明 `safetyPath` 与"需重启"）；
 界面偏好：`prefs_update`（只认三个键：`reportRowsPerPage` / `sectionRadius` / `statsHintHoles`，
 按界面同款解析函数校验后才写库，按写类对待：需 `data` 档且已有成功备份）。
 
@@ -180,13 +183,24 @@ extensions:
 
 ### 6.4 还没接的部分（透明记录，不是遗漏不报）
 
-清单文档核对出的控制类动作共 50 条，本轮已实现 34 条。导出类已全部接完
-（成果表、成果报表、柱状图、剖面图、三维模型），剩下的是：
-备份列表与恢复（当前依赖系统文件对话框，需要先提供免对话框入口）、以及若干只经右键菜单可达的动作。
+清单文档核对出的控制类动作共 50 条，注册表已实现 **37 条**：
+导出类已全部接完（成果表、成果报表、柱状图、剖面图、三维模型）；
+备份两条也接上了——走的是**既有 IPC**（`list_files_in_dir` / `verify_backup` / `stage_restore`），
+**没有为它新增任何 Rust**（先核实再动手，少改一处运行时就多一分把握）。
+
+还没接的（约 13 条）主要是：若干只经右键菜单可达的编辑动作，以及导入向导内部的"体检→应用"一类动作
+（`integrity_apply_all` / `integrity_discard`，实现埋在 `ImportView` 里，要按"取场景槽"的方式接，
+不能另写一份）。这些会继续做，不会悄悄少做。
 
 **永远不会注册**的动作（不是漏做，是有意不做，清单里已改判为「剔除：需人工确认对话框」）：
-报表打印、柱状图打印，以及几个带确认框的删除与恢复——这些必须有人在界面上点确认或系统对话框，
-让 agent 代劳等于替你做"要出纸/要删数据"的决定。纸质交付请先用导出工具出文件，再在系统里打印。
+报表打印与柱状图打印——必须有人在界面上点系统打印对话框，让 agent 代劳等于替你做"要出纸"的决定。
+纸质交付请先用导出工具出文件，再在系统里打印。
+
+关于恢复与删除的口径变化（原先这里写"恢复永不注册"，现已按你的批准调整，说清以免误读）：
+`backup_restore` 不再依赖文件对话框，但**安全性没有降低**：它仍要先通过只读校验与健康门槛，
+不合格直接拒绝；合格也只是**排队到下次启动换身**，并自动给当前库留底（返回 `safetyPath`），
+换身前还会再自检一次、不合格自动回滚。删除类同理：免确认入口只省掉"弹窗"，
+权限档（`data`）、备份前置、审计、只针对明确选中的对象这几道一道不减。
 
 命名对照（清单文档里的名字与注册表实名的对应，避免你以为少了能力）：
 `report_export`＝`report_export_excel`；`chart_export_svg`/`chart_export_png`＝`column_chart_export_svg`/
