@@ -93,6 +93,17 @@ vi.mock('../../engine/reportModel', () => ({
 vi.mock('../../engine/reportExport', () => ({
   buildReportWorkbook: vi.fn(async () => new Uint8Array([1, 2, 3])),
 }));
+// 柱状图导出依赖屏幕上真实渲染的页面节点：这里用假的取页器替身，
+// 但断言仍要求 MCP 走 lib/columnChartExport 这两个共用写出函数（与界面同一份）。
+vi.mock('../columnChartExport', () => ({
+  columnChartPageSource: vi.fn(() => ({
+    pages: () => [{}, {}] as never[],
+    paper: () => ({ wMm: 297, hMm: 210 }),
+    fileName: (ext: string) => `柱状图.${ext}`,
+  })),
+  writeColumnChartSvg: vi.fn(async () => ({ pages: 2, bytes: 7 })),
+  writeColumnChartPng: vi.fn(async () => ({ files: ['柱状图_1.png'], dpi: 300 })),
+}));
 
 const invokeMock = vi.fn(async (..._a: unknown[]) => undefined);
 vi.mock('@tauri-apps/api/core', () => ({
@@ -113,13 +124,19 @@ import { writeSegmentExport } from '../exports';
 import { buildReportWorkbook } from '../../engine/reportExport';
 import { buildReportModel } from '../../engine/reportModel';
 import { writeFileBytes } from '../tauri';
+import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from '../columnChartExport';
 
 /** 每条工具 → 期望被调用的那个界面同款函数（这才是「不复制业务逻辑」的证据） */
 const CASES: Array<{
   name: string;
   args: Record<string, unknown>;
   expect?: string;
-  expectLib?: 'listProjectSegments' | 'writeSegmentExport' | 'buildReportWorkbook';
+  expectLib?:
+    | 'listProjectSegments'
+    | 'writeSegmentExport'
+    | 'buildReportWorkbook'
+    | 'writeColumnChartSvg'
+    | 'writeColumnChartPng';
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -162,6 +179,12 @@ const CASES: Array<{
   },
   { name: 'stats_export_csv', args: { destPath: 'C:/out/成果表.csv', scope: 'hole' }, expectLib: 'writeSegmentExport' },
   { name: 'report_export_excel', args: { destPath: 'C:/out/报表.xlsx' }, expectLib: 'buildReportWorkbook' },
+  { name: 'column_chart_export_svg', args: { destPath: 'C:/o/柱状图.svg' }, expectLib: 'writeColumnChartSvg' },
+  {
+    name: 'column_chart_export_png',
+    args: { destPath: 'C:/o/柱状图.png', dpi: 200 },
+    expectLib: 'writeColumnChartPng',
+  },
   { name: 'settings_font_scale', args: { ratio: 1.15 }, expect: 'setFontScale' },
 ];
 
@@ -203,6 +226,8 @@ describe('控制类注册表逐条可行性', () => {
         expect(buildReportWorkbook).toHaveBeenCalled();
         expect(writeFileBytes).toHaveBeenCalled();
       }
+      if (c.expectLib === 'writeColumnChartSvg') expect(writeColumnChartSvg).toHaveBeenCalled();
+      if (c.expectLib === 'writeColumnChartPng') expect(writeColumnChartPng).toHaveBeenCalled();
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
   }
@@ -288,4 +313,17 @@ it('每条注册表工具都有一条以它名字命名的可行性用例', () =
       `用例 ${c.name} 在注册表里不存在`,
     ).toBe(true);
   }
+});
+it('柱状图没在界面上渲染时，导出必须报明确错误（不能写个空文件冒充成功）', async () => {
+  // 每次调用只消耗一个 Once，两个工具各调一次 → 必须给两次都铺上 null
+  vi.mocked(columnChartPageSource).mockReturnValueOnce(null).mockReturnValueOnce(null);
+  const svg = CONTROL_OPS.find((o) => o.name === 'column_chart_export_svg')!;
+  const png = CONTROL_OPS.find((o) => o.name === 'column_chart_export_png')!;
+  // 断言用「调用次数前后不变」，不是先 clear 再断言没调用（那种写法永远为真，等于没断言）
+  const beforeSvg = vi.mocked(writeColumnChartSvg).mock.calls.length;
+  const beforePng = vi.mocked(writeColumnChartPng).mock.calls.length;
+  await expect(svg.run({ destPath: 'C:/o/a.svg' })).rejects.toThrow(/柱状图/);
+  await expect(png.run({ destPath: 'C:/o/a.png' })).rejects.toThrow(/柱状图/);
+  expect(vi.mocked(writeColumnChartSvg).mock.calls.length).toBe(beforeSvg);
+  expect(vi.mocked(writeColumnChartPng).mock.calls.length).toBe(beforePng);
 });

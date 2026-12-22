@@ -20,9 +20,7 @@ import {
   buildColumnChartModel,
   chartSettingsToOptions,
   columnChartFileName,
-  columnChartPageFileName,
   mmPerM,
-  paperPixelSize,
   parseChartSettings,
   CHART_SETTING_DEFAULTS,
   CHART_SETTING_KEYS,
@@ -35,7 +33,7 @@ import {
 import { RockClass, rockClassNumeral } from '../engine/enums';
 import { integrityColor, rockClassColor, textOn } from '../lib/colors';
 import { saveFileAs } from '../lib/dialogs';
-import { writeFileBytes } from '../lib/tauri';
+import { registerColumnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from '../lib/columnChartExport';
 import { AppDialog, Banner, Button, EmptyState, Field, Select, askConfirmAsync } from '../components/ui';
 
 /** 毫米 → CSS 像素（96dpi 基准）。缩放只在像素上动，mm 坐标一律不变。 */
@@ -490,68 +488,7 @@ function PageSvg({
 // 那几页节点**取内容，保证"所见即所导出"，绝不用第二套绘制代码去拼一份"应该长这样"的图。
 // ---------------------------------------------------------------------------
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-/** 复制一页并改成"独立成图"：去掉屏幕专用的类与像素尺寸，只留 mm 坐标与内联样式 */
-function clonePage(el: SVGSVGElement, widthAttr: string, heightAttr: string): SVGSVGElement {
-  const c = el.cloneNode(true) as SVGSVGElement;
-  for (const attr of ['class', 'style', 'role', 'aria-label']) c.removeAttribute(attr);
-  if (widthAttr !== '') c.setAttribute('width', widthAttr);
-  if (heightAttr !== '') c.setAttribute('height', heightAttr);
-  return c;
-}
-
-/** 多页竖排成一张矢量图：每页仍是完整纸张，页与页之间不留空隙 */
-function assembleSvg(pages: readonly SVGSVGElement[], wMm: number, hMm: number): string {
-  const root = document.createElementNS(SVG_NS, 'svg');
-  root.setAttribute('xmlns', SVG_NS);
-  root.setAttribute('width', `${wMm}mm`);
-  root.setAttribute('height', `${hMm * pages.length}mm`);
-  root.setAttribute('viewBox', `0 0 ${wMm} ${hMm * pages.length}`);
-  pages.forEach((el, i) => {
-    const one = clonePage(el, '', '');
-    const g = document.createElementNS(SVG_NS, 'g');
-    g.setAttribute('transform', `translate(0 ${i * hMm})`);
-    while (one.firstChild != null) g.appendChild(one.firstChild);
-    root.appendChild(g);
-  });
-  return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(root)}`;
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = (): void => resolve(img);
-    img.onerror = (): void => reject(new Error('图面转位图失败'));
-    img.src = src;
-  });
-}
-
-/** 单页转位图：先把 SVG 当图片解码，再按目标像素尺寸铺满画布（画布底色先刷白） */
-async function rasterizePage(el: SVGSVGElement, wMm: number, hMm: number, dpi: number): Promise<Uint8Array> {
-  const px = paperPixelSize(wMm, hMm, dpi);
-  const one = clonePage(el, String(px.w), String(px.h));
-  const xml = new XMLSerializer().serializeToString(one);
-  const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
-  try {
-    const img = await loadImage(url);
-    const canvas = document.createElement('canvas');
-    canvas.width = px.w;
-    canvas.height = px.h;
-    const ctx = canvas.getContext('2d');
-    if (ctx == null) throw new Error('浏览器没有提供 2D 画布');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, px.w, px.h);
-    ctx.drawImage(img, 0, 0, px.w, px.h);
-    const blob = await new Promise<Blob | null>((resolve): void => {
-      canvas.toBlob(resolve, 'image/png');
-    });
-    if (blob == null) throw new Error('PNG 编码失败');
-    return new Uint8Array(await blob.arrayBuffer());
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
+// SVG 拼装与位图栅格化已搬到 lib/columnChartExport.ts（界面与 MCP 共用一份，见该文件注释）
 
 // ---------------------------------------------------------------------------
 // 视图
@@ -656,6 +593,17 @@ export function ColumnChartView() {
     [model.pages],
   );
 
+  // 把「取屏幕上真实页面」的能力登记给共用导出层：外部（MCP）导出的就是人眼前这几页，
+  // 不在别处重画一份。视图卸载即注销，没人看着图时外部会拿到明确错误而不是空文件。
+  useEffect(() => {
+    if (borehole == null) return;
+    return registerColumnChartPageSource({
+      pages: collectPages,
+      paper: () => model.paper,
+      fileName: (ext) => columnChartFileName(borehole.number, model.options.scale, ext),
+    });
+  }, [borehole, collectPages, model]);
+
   const exportSvg = useCallback(async (): Promise<void> => {
     if (borehole == null || busy != null) return;
     const total = model.pages.length;
@@ -668,9 +616,8 @@ export function ColumnChartView() {
       progressStep(taskId, { phase: '把每一页拼成一张矢量图', done: 1 });
       const pages = collectPages();
       if (pages.length !== total) throw new Error('有几页还没画出来：先让它显示在窗口里再重试');
-      const text = assembleSvg(pages, model.paper.wMm, model.paper.hMm);
       progressStep(taskId, { phase: '写盘', done: total + 1 });
-      await writeFileBytes(path, new TextEncoder().encode(text));
+      await writeColumnChartSvg(path, pages, model.paper);
       toast('success', `已导出 ${total} 页矢量图：${path}`);
     } catch (ex) {
       toast('error', `导出 SVG 没完成：${ex instanceof Error ? ex.message : String(ex)}`);
@@ -692,11 +639,9 @@ export function ColumnChartView() {
       if (chosen == null) return;
       const pages = collectPages();
       if (pages.length !== total) throw new Error('有几页还没画出来：先让它显示在窗口里再重试');
-      for (const [i, el] of pages.entries()) {
-        progressStep(taskId, { phase: `第 ${i + 1}/${total} 页转位图`, done: i + 1 });
-        const bytes = await rasterizePage(el, model.paper.wMm, model.paper.hMm, dpi);
-        await writeFileBytes(columnChartPageFileName(chosen, i, total), bytes);
-      }
+      await writeColumnChartPng(chosen, pages, model.paper, dpi, (done) => {
+        progressStep(taskId, { phase: `第 ${done}/${total} 页转位图`, done });
+      });
       toast(
         'success',
         total > 1 ? `已导出 ${total} 张 PNG（文件名自动带页码，密度 ${dpi}dpi）` : `已导出 PNG（密度 ${dpi}dpi）`,

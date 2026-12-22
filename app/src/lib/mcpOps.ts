@@ -23,6 +23,7 @@ import {
 } from '../engine/reportModel';
 import { writeFileBytes } from './tauri';
 import { writeSegmentExport } from './exports';
+import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from './columnChartExport';
 // 行口径就在视图模块里导出（界面上那张表用的同一个函数）；宁可这样也不在 MCP 侧另写一份，
 // 否则界面导出的表和 agent 导出的表会出现两种口径。
 import { EXPORT_HEADERS, exportRows } from '../views/StatsView';
@@ -144,6 +145,23 @@ async function writeReportFile(destPath: string, scope: unknown, signMode: unkno
   const bytes = await buildReportWorkbook(model);
   await writeFileBytes(destPath, bytes);
   return { path: destPath, segments: segments.length, boreholes: boreholes.length, bytes: bytes.byteLength };
+}
+
+/**
+ * 取屏幕上正在显示的柱状图页面。
+ * 这里刻意不提供"没渲染就替你切页面并等一会"的自动行为：柱状图必须真的画出来才算数，
+ * 拿不到页面就报明确原因，让调用方去 ui_navigate + 选择钻孔后重试，避免导出半成品。
+ */
+function requireColumnChartPages() {
+  const src = columnChartPageSource();
+  if (src == null) {
+    throw new Error(
+      '柱状图当前没有在界面上显示：先 ui_navigate 到 column 并选好钻孔，等图真正画出来再重试（导出的就是人眼前这几页，不在别处重画）',
+    );
+  }
+  const pages = src.pages();
+  if (pages.length === 0) throw new Error('有几页还没画出来：先让它显示在窗口里再重试');
+  return { pages, paper: src.paper(), fileName: src.fileName };
 }
 
 export const CONTROL_OPS: ControlOp[] = [
@@ -476,6 +494,39 @@ export const CONTROL_OPS: ControlOp[] = [
     ),
     requiredMode: 'read',
     run: async ({ destPath, scope, signMode }) => writeReportFile(String(destPath), scope, signMode),
+  },
+  {
+    name: 'column_chart_export_svg',
+    description:
+      '导出柱状图 SVG（矢量、多页竖排成一张，取的是屏幕上正在显示的那几页，所见即所导出）。需要先切到柱状图界面并选好钻孔。说法：「把这个孔的柱状图存成矢量图」',
+    inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .svg 后缀') }, ['destPath']),
+    requiredMode: 'read',
+    run: async ({ destPath }) => {
+      const p = String(destPath);
+      if (!p.toLowerCase().endsWith('.svg')) throw new Error('destPath 必须以 .svg 结尾');
+      const { pages, paper } = requireColumnChartPages();
+      return writeColumnChartSvg(p, pages, paper);
+    },
+  },
+  {
+    name: 'column_chart_export_png',
+    description:
+      '导出柱状图 PNG（逐页栅格化，多页时文件名自动带页码）。需要先切到柱状图界面并选好钻孔。说法：「柱状图出几张 png 图，300dpi」',
+    inputSchema: obj(
+      {
+        destPath: str('目标文件绝对路径，必须带 .png 后缀；多页时会自动加页码'),
+        dpi: num('像素密度，默认 300，最低 30'),
+      },
+      ['destPath'],
+    ),
+    requiredMode: 'read',
+    run: async ({ destPath, dpi }) => {
+      const p = String(destPath);
+      if (!p.toLowerCase().endsWith('.png')) throw new Error('destPath 必须以 .png 结尾');
+      const { pages, paper } = requireColumnChartPages();
+      const d = Math.max(30, Math.round(Number(dpi) || 300));
+      return writeColumnChartPng(p, pages, paper, d);
+    },
   },
   {
     name: 'settings_font_scale',

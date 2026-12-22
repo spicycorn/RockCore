@@ -143,7 +143,7 @@ extensions:
 | 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
 | 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
 
-### 6.2 当前已注册（26 条）
+### 6.2 当前已注册（29 条）
 
 刷新与状态：`ui_state`、`ui_navigate`、`project_refresh`、`borehole_refresh`、`segments_refresh`、
 `run_stats_ensure`、`section_lines_refresh`；
@@ -152,7 +152,12 @@ extensions:
 分段：`segment_split`、`segment_merge`、`segment_save_edits`、`recompute`、`recompute_impact`；
 导入：`import_preview`、`import_commit`、`import_batch_commit`；
 剖面：`section_select`、`section_save`；
-导出与外观：`stats_export_excel`、`stats_export_csv`、`settings_font_scale`。
+导出与外观：`stats_export_excel`、`stats_export_csv`、`report_export_excel`、
+`column_chart_export_svg`、`column_chart_export_png`、`settings_font_scale`。
+
+柱状图两条比较特殊：它导出的是**屏幕上正在渲染的那几页**（所见即所导出，不在别处重画一份），
+所以要先 `ui_navigate` 到 `column` 并 `borehole_select`，等图真的画出来再调；
+拿不到页面时会明确报错，不会给你一个空文件。
 
 调用后请用 `ui_state` 或对应的刷新工具**回读确认生效**，不要只凭"没报错"认为改到位了。
 
@@ -164,8 +169,8 @@ extensions:
 
 ### 6.4 还没接的部分（透明记录，不是遗漏不报）
 
-清单文档核对出的控制类动作共 50 条，本轮已实现 26 条。未实现的主要是：
-报表/柱状图/剖面/三维的 DXF·PNG·SVG 导出（正按"抽到共用层"的方式逐个迁移，已完成成果表一条）、
+清单文档核对出的控制类动作共 50 条，本轮已实现 29 条。未实现的主要是：
+剖面与三维视图的 DXF·PNG·SVG 导出（报表与柱状图已接；仍按"抽到共用层"的方式逐个迁移）、
 备份列表与恢复（当前依赖系统文件对话框，需要先提供免对话框入口）、以及若干只经右键菜单可达的动作。
 
 另记两条**既有只读工具**的描述线索不足（本轮未改其文案，留待决定）：
