@@ -32,6 +32,7 @@ function freshState() {
     runStats: [],
     runStatsCount: 0,
     profileLines: [{ id: 11, name: 'K12 剖面' }],
+    profileBoundaries: [{ id: 61, kind: 'line', points: [], note: '' }],
     dbStatus: { dbPath: 'x.db', holes: 1, segments: 1, lastBackupAt: null },
     db: {},
     config: { thresholds: { caveAxisAngleThreshold: 30 } },
@@ -60,6 +61,10 @@ function freshState() {
     saveProfileBoundary: fn(),
     refreshProfileBoundaries: fn(),
     setFontScale: fn(),
+    removeProject: fn(),
+    removeBorehole: fn(),
+    removeProfileLine: fn(),
+    removeProfileBoundary: fn(),
   });
 }
 freshState();
@@ -223,6 +228,7 @@ const CASES: Array<{
   { name: 'import_commit', args: { filePath: 'C:/x/a.xlsx' }, expect: 'commitImport' },
   { name: 'import_batch_commit', args: { items: [{ a: 1 }] }, expect: 'commitBatch' },
   { name: 'section_lines_refresh', args: {}, expect: 'refreshProfileLines' },
+  { name: 'section_boundaries_refresh', args: {}, expect: 'refreshProfileBoundaries' },
   { name: 'section_select', args: { lineId: 11 }, expect: 'selectProfileLine' },
   {
     name: 'section_save',
@@ -252,6 +258,10 @@ const CASES: Array<{
   { name: 'section_export_dxf', args: { destPath: 'C:/o/剖面.dxf' }, expectLib: 'writeSectionDxf' },
   { name: 'section_export_svg', args: { destPath: 'C:/o/剖面.svg' }, expectLib: 'writeSectionSvg' },
   { name: 'section_export_png', args: { destPath: 'C:/o/剖面.png', dpi: 150 }, expectLib: 'writeSectionPng' },
+  { name: 'project_delete', args: { projectId: 7, expectName: '测试工点' }, expect: 'removeProject' },
+  { name: 'borehole_delete', args: { boreholeId: 3, expectNumber: 'ZK3' }, expect: 'removeBorehole' },
+  { name: 'section_line_delete', args: { lineId: 11, expectName: 'K12 剖面' }, expect: 'removeProfileLine' },
+  { name: 'section_boundary_delete', args: { boundaryId: 61, expectKind: 'line' }, expect: 'removeProfileBoundary' },
   { name: 'backup_list', args: {}, expectLib: 'listFilesInDir' },
   { name: 'backup_restore', args: { srcPath: 'C:/x/rockcore-1.db' }, expectLib: 'stageRestore' },
   { name: 'prefs_update', args: { key: 'reportRowsPerPage', value: 30 }, expectLib: 'setSetting' },
@@ -462,4 +472,22 @@ it('备份文件不合格时 backup_restore 必须拒绝，且不排队恢复', 
   expect(vi.mocked(stageRestore).mock.calls.length).toBe(before);
   expect(vi.mocked(verifyBackup).mock.calls.length).toBe(beforeVerify + 1);
   await expect(op.run({ srcPath: 'C:/x/bad.txt' })).rejects.toThrow(/\.db/);
+});
+it('删除类必须做名称二次核对：对不上就中止，且删除函数一次都没被调用', async () => {
+  const cases: Array<[string, Record<string, unknown>, string]> = [
+    ['project_delete', { projectId: 7, expectName: '别的项目' }, 'removeProject'],
+    ['borehole_delete', { boreholeId: 3, expectNumber: 'ZK99' }, 'removeBorehole'],
+    ['section_line_delete', { lineId: 11, expectName: '画错的剖面' }, 'removeProfileLine'],
+    ['section_boundary_delete', { boundaryId: 61, expectKind: 'polygon' }, 'removeProfileBoundary'],
+  ];
+  for (const [name, args, key] of cases) {
+    const op = CONTROL_OPS.find((o) => o.name === name)!;
+    const f = state[key] as ReturnType<typeof vi.fn>;
+    const before = f.mock.calls.length;
+    await expect(op.run(args)).rejects.toThrow(/核对不一致/);
+    expect(f.mock.calls.length).toBe(before);
+  }
+  // id 根本不存在时也不能闷头删，要提示先刷新
+  const op = CONTROL_OPS.find((o) => o.name === 'project_delete')!;
+  await expect(op.run({ projectId: 999, expectName: '测试工点' })).rejects.toThrow(/找不到项目/);
 });

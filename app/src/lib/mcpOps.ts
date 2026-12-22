@@ -497,6 +497,17 @@ export const CONTROL_OPS: ControlOp[] = [
     },
   },
   {
+    name: 'section_boundaries_refresh',
+    description:
+      '重新读取当前剖面线上的人工地层界线。说法：「把这条剖面的界线重新读一遍」。section_boundary_delete 之后也要用它回读确认',
+    inputSchema: obj({}),
+    requiredMode: 'read',
+    run: async () => {
+      await useApp.getState().refreshProfileBoundaries();
+      return { profileBoundaries: (useApp.getState().profileBoundaries ?? []).length };
+    },
+  },
+  {
     name: 'section_select',
     description: '把当前剖面切换为指定剖面线。说法：「看第二条剖面」',
     inputSchema: obj({ lineId: int('剖面线 id') }, ['lineId']),
@@ -756,6 +767,100 @@ export const CONTROL_OPS: ControlOp[] = [
         health: healthSummary(info),
         提示: '恢复还没生效：必须重启 RockCore 才会在启动最开始换身；换身前还会再自检一次，不合格自动回滚',
       };
+    },
+  },
+  {
+    name: 'project_delete',
+    description:
+      '删除整个项目（其钻孔、回次、分段、附件引用随之失效）。高危动作：必须回传与库里一致的项目名 expectName 做二次核对，防止 id 记错删错；需 data 档且本轮已有成功备份。说法：「把那个测试工点删掉」',
+    inputSchema: obj({ projectId: int('项目 id'), expectName: str('与库里完全一致的项目名（防误删）') }, [
+      'projectId',
+      'expectName',
+    ]),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ projectId, expectName }) => {
+      const s = useApp.getState();
+      const p = s.projects.find((x) => x.id === Number(projectId));
+      if (p == null) throw new Error(`找不到项目 id=${projectId}（可能已被删除），请先 project_refresh 再试`);
+      if (String(expectName) !== p.name) {
+        throw new Error(`名称核对不一致，已中止：你要删「${expectName}」，但 id=${projectId} 在库里是「${p.name}」`);
+      }
+      await s.removeProject(p.id);
+      await s.refreshProjects();
+      return { deleted: 'project', id: p.id, name: p.name };
+    },
+  },
+  {
+    name: 'borehole_delete',
+    description:
+      '删除一个钻孔及其回次与分段。高危：必须回传与库里一致的孔号 expectNumber 做二次核对；需 data 档 + 已成功备份。说法：「ZK7 是重复录的，删掉」',
+    inputSchema: obj({ boreholeId: int('钻孔 id'), expectNumber: str('与库里完全一致的孔号（防误删）') }, [
+      'boreholeId',
+      'expectNumber',
+    ]),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ boreholeId, expectNumber }) => {
+      const s = useApp.getState();
+      const b = s.boreholes.find((x) => x.id === Number(boreholeId));
+      if (b == null) throw new Error(`找不到钻孔 id=${boreholeId}（可能已被删除），请先 borehole_refresh 再试`);
+      if (String(expectNumber) !== b.number) {
+        throw new Error(
+          `孔号核对不一致，已中止：你要删「${expectNumber}」，但 id=${boreholeId} 在库里是「${b.number}」`,
+        );
+      }
+      await s.removeBorehole(b.id);
+      await s.refreshBoreholes();
+      return { deleted: 'borehole', id: b.id, number: b.number };
+    },
+  },
+  {
+    name: 'section_line_delete',
+    description:
+      '删除一条剖面线（其上人工圈定的地层界线一起删；不动任何钻孔、分段与回次数据）。需 data 档 + 已成功备份；必须回传与库里一致的剖面线名 expectName。说法：「第二条剖面是画错的，删了」',
+    inputSchema: obj({ lineId: int('剖面线 id'), expectName: str('与库里完全一致的剖面线名（防误删）') }, [
+      'lineId',
+      'expectName',
+    ]),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ lineId, expectName }) => {
+      const s = useApp.getState();
+      const l = s.profileLines.find((x) => x.id === Number(lineId));
+      if (l == null) throw new Error(`找不到剖面线 id=${lineId}（可能已被删除），请先 section_lines_refresh 再试`);
+      if (String(expectName) !== l.name) {
+        throw new Error(`名称核对不一致，已中止：你要删「${expectName}」，但 id=${lineId} 在库里是「${l.name}」`);
+      }
+      // 免掉界面上的确认框（agent 面前没有对话框），但门槛一项没减：权限档、备份前置、审计、名称核对都在
+      await s.removeProfileLine(l.id, true);
+      await s.refreshProfileLines();
+      return { deleted: 'section_line', id: l.id, name: l.name };
+    },
+  },
+  {
+    name: 'section_boundary_delete',
+    description:
+      '删除一条人工圈定的地层界线（只删这一条界线，不动剖面线与任何钻孔数据）。需 data 档 + 已成功备份；必须回传与库里一致的界线类型 expectKind 做核对。说法：「那条人工界线画歪了，删掉」',
+    inputSchema: obj(
+      { boundaryId: int('界线 id'), expectKind: { type: 'string', description: '与库里一致的界线类型（防误删）' } },
+      ['boundaryId', 'expectKind'],
+    ),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ boundaryId, expectKind }) => {
+      const s = useApp.getState();
+      const b = (s.profileBoundaries ?? []).find((x) => x.id === Number(boundaryId));
+      if (b == null)
+        throw new Error(`找不到地层界线 id=${boundaryId}（可能已被删除），请先 section_boundaries_refresh 再试`);
+      if (String(expectKind) !== b.kind) {
+        throw new Error(
+          `类型核对不一致，已中止：你要删 kind=${expectKind}，但 id=${boundaryId} 在库里是 kind=${b.kind}`,
+        );
+      }
+      await s.removeProfileBoundary(b.id);
+      await s.refreshProfileBoundaries();
+      return { deleted: 'section_boundary', id: b.id, kind: b.kind };
     },
   },
   {

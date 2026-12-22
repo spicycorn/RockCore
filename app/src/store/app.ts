@@ -227,7 +227,8 @@ interface AppState {
     note?: string,
   ): Promise<number | null>;
   /** 删剖面线（软件内确认：这条线上人工圈的界线一起删） */
-  removeProfileLine(id: number): Promise<void>;
+  /** skipConfirm 仅供程序化调用（MCP）使用：人在界面上点删除时永远不传，确认框照旧弹 */
+  removeProfileLine(id: number, skipConfirm?: boolean): Promise<void>;
   /** 新建或修改一条人工地层界线；同样返回 null 表示没存 */
   saveProfileBoundary(
     id: number | null,
@@ -602,16 +603,20 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  async removeProfileLine(id) {
+  async removeProfileLine(id, skipConfirm = false) {
     const db = get().db;
     if (!db) return;
-    const ok = await askConfirmAsync({
-      title: '删除这条剖面线？',
-      detail:
-        '这条线上人工圈定的地层界线会一起删掉。剖面线本身只是画出来的辅助线，删除它不动任何钻孔、分段与回次数据。',
-      confirmText: '删除剖面线',
-      danger: true,
-    });
+    // 确认框只对"人正在界面上点"这条路径生效；MCP 侧由权限档 + 备份前置 + 审计 + 名称核对兜底，
+    // 不会因为免弹窗就降低门槛（见 lib/mcpOps.ts 的 section_line_delete）
+    const ok =
+      skipConfirm ||
+      (await askConfirmAsync({
+        title: '删除这条剖面线？',
+        detail:
+          '这条线上人工圈定的地层界线会一起删掉。剖面线本身只是画出来的辅助线，删除它不动任何钻孔、分段与回次数据。',
+        confirmText: '删除剖面线',
+        danger: true,
+      }));
     if (!ok) return;
     await deleteProfileLine(db, id);
     await get().refreshProfileLines();
