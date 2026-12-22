@@ -35,6 +35,8 @@ import {
 } from '../engine/reportModel';
 import { parseSectionRadius, SECTION_RADIUS_KEY } from '../engine/sectionModel';
 import { parseHintHoles, STATS_HINT_HOLES_KEY } from '../engine/statsModel';
+import { matchHoleByFileName } from '../engine/attachmentMatch';
+import { ATTACH_WRITE_BATCH, readAttachment } from './attachments';
 import { writeFileBytes } from './tauri';
 import { isTauri, listFilesInDir, readFileBytes, stageRestore, verifyBackup } from './tauri';
 import { bundledTemplate } from './tauri';
@@ -302,6 +304,30 @@ function attachmentTarget(boreholeId?: unknown): {
     throw new Error('必须指定 boreholeId，或先在界面上用 borehole_select 选一个孔');
   }
   return { db: s.db, holeId };
+}
+
+/** 批量挂接的单文件大小上限（MB）：与界面上「批量挂接附件」的默认值同一个数 */
+const BATCH_ATTACH_MAX_MB = 30;
+
+/**
+ * 批量挂接的扫描与匹配：复用界面的**同一批真源**——
+ * 目录扫描用 `list_files_in_dir`，孔号匹配用 `engine/attachmentMatch.matchHoleByFileName`，
+ * 读取与分批写库用 `lib/attachments`。MCP 这边不另写一份匹配规则，避免"界面上匹配、MCP 里另一套"。
+ */
+async function scanAttachRows(dir: string, depth: number, maxFiles: number) {
+  if (!isTauri()) throw new Error('扫描目录要桌面版：浏览器开发模式访问不了本机文件系统');
+  const s = useApp.getState();
+  if (s.db == null) throw new Error('数据库尚未就绪');
+  if (s.boreholes.length === 0) throw new Error('当前项目还没有钻孔，先建孔再挂附件');
+  const numbers = s.boreholes.map((b) => b.number);
+  const listing = await listFilesInDir(dir, depth, maxFiles);
+  const files =
+    (listing as unknown as { files?: Array<{ path: string; name?: string; size_bytes?: number }> }).files ?? [];
+  const rows = files.map((f) => {
+    const fileName = f.name ?? f.path.split(/[\\/]/).pop() ?? f.path;
+    return { path: f.path, fileName, sizeBytes: f.size_bytes ?? null, matched: matchHoleByFileName(fileName, numbers) };
+  });
+  return { db: s.db, rows, numbers };
 }
 
 export const CONTROL_OPS: ControlOp[] = [
@@ -1043,6 +1069,109 @@ export const CONTROL_OPS: ControlOp[] = [
       }
       await deleteAttachment(s.db, id);
       return { deleted: 'attachment', id, fileName: full.file_name };
+    },
+  },
+  {
+    name: 'batch_attach_preview',
+    description:
+      '扫一个目录，按文件名里的孔号**预览**批量挂接结果（匹配到哪个孔、哪些没匹配、各多大），**一个字节都不写**。' +
+      '先预览再提交，避免把上千个文件挂错孔。说法：「这个目录里的照片能对上哪些孔」',
+    inputSchema: obj(
+      {
+        dir: str('目录绝对路径'),
+        depth: num('递归深度，默认 3'),
+        maxFiles: num('最多扫描文件数，默认 5000'),
+      },
+      ['dir'],
+    ),
+    requiredMode: 'read',
+    run: async ({ dir, depth, maxFiles }) => {
+      const { rows } = await scanAttachRows(
+        String(dir),
+        Math.round(Number(depth) || 3),
+        Math.round(Number(maxFiles) || 5000),
+      );
+      const matched = rows.filter((r) => r.matched != null);
+      return {
+        dir: String(dir),
+        total: rows.length,
+        matched: matched.length,
+        unmatched: rows.length - matched.length,
+        byHole: matched.reduce<Record<string, number>>((acc, r) => {
+          acc[String(r.matched)] = (acc[String(r.matched)] ?? 0) + 1;
+          return acc;
+        }, {}),
+        // 未匹配的名单只给前 50 条，避免把整个目录塞进对话
+        unmatchedSample: rows
+          .filter((r) => r.matched == null)
+          .slice(0, 50)
+          .map((r) => r.fileName),
+      };
+    },
+  },
+  {
+    name: 'batch_attach_commit',
+    description:
+      '按文件名里的孔号把一批文件**实际挂接**到对应钻孔（与界面「批量挂接」同一匹配器、同一读取校验、同一分批写库）。' +
+      '只挂能匹配上孔的文件，匹配不上的**一律跳过并回报名单**，绝不猜孔。需 data 档 + 已成功备份。说法：「把这个目录的岩心照片按孔号自动挂上去」',
+    inputSchema: obj(
+      {
+        dir: str('目录绝对路径'),
+        depth: num('递归深度，默认 3'),
+        maxFiles: num('最多扫描文件数，默认 5000'),
+        maxMb: num(`单文件大小上限 MB，默认 ${BATCH_ATTACH_MAX_MB}（与界面默认一致）`),
+      },
+      ['dir'],
+    ),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ dir, depth, maxFiles, maxMb }) => {
+      const { db, rows } = await scanAttachRows(
+        String(dir),
+        Math.round(Number(depth) || 3),
+        Math.round(Number(maxFiles) || 5000),
+      );
+      const s = useApp.getState();
+      const maxBytes = (Number(maxMb) || BATCH_ATTACH_MAX_MB) * 1024 * 1024;
+      const matched = rows.filter((r) => r.matched != null);
+      const skipped = rows.filter((r) => r.matched == null).map((r) => r.fileName);
+      const failed: Array<{ fileName: string; reason: string }> = [];
+      let attached = 0;
+      for (const holeNumber of [...new Set(matched.map((r) => String(r.matched)))]) {
+        const hole = s.boreholes.find((b) => b.number === holeNumber);
+        if (hole == null) {
+          for (const r of matched.filter((x) => String(x.matched) === holeNumber)) {
+            failed.push({ fileName: r.fileName, reason: `项目里找不到钻孔 ${holeNumber}` });
+          }
+          continue;
+        }
+        const items: Array<{ fileName: string; mime: string; sizeBytes: number; dataB64: string }> = [];
+        for (const r of matched.filter((x) => String(x.matched) === holeNumber)) {
+          const out = await readAttachment(r.path, maxBytes);
+          if (!out.ok) {
+            failed.push({ fileName: r.fileName, reason: out.reason });
+            continue;
+          }
+          items.push(out.item);
+          if (items.length >= ATTACH_WRITE_BATCH) {
+            await addAttachments(db, hole.id, items.splice(0, items.length));
+            attached += ATTACH_WRITE_BATCH;
+          }
+        }
+        if (items.length > 0) {
+          await addAttachments(db, hole.id, items);
+          attached += items.length;
+        }
+      }
+      // 附件列表由附件面板自己按当前孔重新取；这里不越权去刷别人的本地状态
+      return {
+        dir: String(dir),
+        attached,
+        failedCount: failed.length,
+        failedSample: failed.slice(0, 50),
+        skippedUnmatched: skipped.length,
+        skippedSample: skipped.slice(0, 50),
+      };
     },
   },
   {

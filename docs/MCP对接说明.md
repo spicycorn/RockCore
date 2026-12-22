@@ -143,7 +143,7 @@ extensions:
 | 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
 | 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
 
-### 6.2 当前已注册（48 条）
+### 6.2 当前已注册（50 条）
 
 刷新与状态：`ui_state`、`ui_navigate`、`project_refresh`、`borehole_refresh`、`segments_refresh`、
 `run_stats_ensure`、`section_lines_refresh`；
@@ -156,6 +156,8 @@ extensions:
 附件：`attachment_list`（只回元信息，不把二进制塞进对话）、`attachment_read`（把附件写到指定路径）、
 `attachment_add`（挂本机文件到钻孔，整批一个事务；空文件直接拒）、`attachment_remove`
 （**必须回传与库里一致的文件名**才删）；
+批量挂接：`batch_attach_preview`（扫目录按孔号预览匹配，一个字节都不写）、
+`batch_attach_commit`（按孔号自动挂接；**对不上孔号的一律跳过并回报名单，绝不猜孔**）；
 剖面：`section_select`、`section_save`；
 导出与外观：`stats_export_excel`、`stats_export_csv`、`report_export_excel`、
 `column_chart_export_svg`、`column_chart_export_png`、
@@ -192,15 +194,17 @@ extensions:
 
 ### 6.4 还没接的部分（透明记录，不是遗漏不报）
 
-清单文档核对出的控制类动作共 50 条，注册表已实现 **48 条**：
+注册表现有 **50 条**控制类工具，**每一条都有 vitest 真跑 `run()` 的通过证据**
+（判据 C2 逐条对账，coverage 必须恒为 1，缺一条证据就红）。
+另有 **6 个工具名**已在注解清单里登记但尚未注册（下面逐条实名与说明原因）。
+对账基准始终是 **N=165 条界面动作全部有解释**（做成工具、并入别的工具、或写明剔除理由，三选一）：
 导出类已全部接完（成果表、成果报表、柱状图、剖面图、三维模型）；
 备份两条也接上了——走的是**既有 IPC**（`list_files_in_dir` / `verify_backup` / `stage_restore`），
 **没有为它新增任何 Rust**（先核实再动手，少改一处运行时就多一分把握）。
 
-**还没接的 10 条**（名单由脚本比对注解与注册表得出，不是凭印象；比对脚本见 `.pairforge/控制类MCP-S1交接.md`）：
-- 附件与批量挂接 2 条：`batch_attach_commit`、`batch_attach_preview` —— 批量目录扫描挂接，
-  需要免对话框的目录选择（单文件 `attachment_add` 已可用）
-- 批量体检汇总导出 1 条：`batch_import_issues_export`
+**还没接的 6 条**（名单由脚本比对注解与注册表得出，不是凭印象；比对脚本见 `.pairforge/控制类MCP-S1交接.md`）：
+- 批量体检汇总导出 1 条：`batch_import_issues_export`（问题行导出已有单文件版 `import_issues_export`；
+  批量版的数据在 `BatchImportDialog` 组件内部，要先抽成共用模块才谈得上注册）
 - 三个"重载"：`report_refresh`、`section_reload`、`stats_reload` —— 目前由各自视图的 effect 自己取数，
   没有可复用的 store 动作；硬注册就会在 MCP 侧再写一套取数，正是本计划要杜绝的漂移。
   正确顺序是先补 store 动作、界面与 MCP 同时复用，再接工具

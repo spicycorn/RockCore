@@ -104,7 +104,13 @@ vi.mock('../tauri', () => ({
   readFileBytes: vi.fn(async () => new Uint8Array([97, 98, 99]).buffer),
   isTauri: vi.fn(() => true),
   bundledTemplate: vi.fn(async () => new ArrayBuffer(8)),
-  listFilesInDir: vi.fn(async () => ({ files: [{ path: 'rockcore-1.db', size_bytes: 10 }], truncated: false })),
+  listFilesInDir: vi.fn(async () => ({
+    files: [
+      { path: 'C:/o/rockcore-1.db', name: 'rockcore-1.db', size_bytes: 10 },
+      { path: 'C:/o/ZK3-1.jpg', name: 'ZK3-1.jpg', size_bytes: 3 },
+    ],
+    truncated: false,
+  })),
   verifyBackup: vi.fn(async () => ({ table_count: 12, integrity: 'ok' })),
   stageRestore: vi.fn(async () => ({ safetyPath: 'C:/x/rockcore.pre-restore-20261222.db' })),
 }));
@@ -278,6 +284,8 @@ const CASES: Array<{
   { name: 'borehole_delete', args: { boreholeId: 3, expectNumber: 'ZK3' }, expect: 'removeBorehole' },
   { name: 'section_line_delete', args: { lineId: 11, expectName: 'K12 剖面' }, expect: 'removeProfileLine' },
   { name: 'section_boundary_delete', args: { boundaryId: 61, expectKind: 'line' }, expect: 'removeProfileBoundary' },
+  { name: 'batch_attach_preview', args: { dir: 'C:/o/照片' }, expectLib: 'listFilesInDir' },
+  { name: 'batch_attach_commit', args: { dir: 'C:/o/照片' }, expectLib: 'addAttachments' },
   { name: 'attachment_list', args: {}, expectLib: 'listAttachments' },
   { name: 'attachment_read', args: { attachmentId: 81, destPath: 'C:/o/岩心.jpg' }, expectLib: 'writeFileBytes' },
   { name: 'attachment_add', args: { filePath: 'C:/o/编录.pdf' }, expectLib: 'addAttachments' },
@@ -538,4 +546,29 @@ it('attachment_remove 文件名对不上必须中止；空文件不许入库', a
   vi.mocked(readFileBytes).mockResolvedValueOnce(new ArrayBuffer(0));
   await expect(add.run({ filePath: 'C:/o/空.pdf' })).rejects.toThrow(/空/);
   expect(vi.mocked(addAttachments).mock.calls.length).toBe(beforeAdd);
+});
+// 批量挂接必须走界面同款真源：匹配器与读取校验都替身化，断言 MCP 调的就是它们
+vi.mock('../../engine/attachmentMatch', () => ({
+  matchHoleByFileName: vi.fn(
+    (fileName: string, numbers: string[]) => numbers.find((n) => fileName.includes(n)) ?? null,
+  ),
+}));
+vi.mock('../attachments', () => ({
+  ATTACH_WRITE_BATCH: 5,
+  readAttachment: vi.fn(async () => ({
+    ok: true as const,
+    item: { fileName: 'ZK3-1.jpg', mime: 'image/jpeg', sizeBytes: 3, dataB64: 'YWJj' },
+  })),
+}));
+it('batch_attach_commit 对不上孔号的文件一律跳过，绝不猜孔挂接', async () => {
+  const op = CONTROL_OPS.find((o) => o.name === 'batch_attach_commit')!;
+  const before = vi.mocked(addAttachments).mock.calls.length;
+  vi.mocked(listFilesInDir).mockResolvedValueOnce({
+    files: [{ path: 'C:/o/无孔号的照片.jpg', name: '无孔号的照片.jpg', size_bytes: 3 }],
+    truncated: false,
+  } as never);
+  const res = (await op.run({ dir: 'C:/o/照片' })) as { attached: number; skippedUnmatched: number };
+  expect(res.attached).toBe(0);
+  expect(res.skippedUnmatched).toBe(1);
+  expect(vi.mocked(addAttachments).mock.calls.length).toBe(before);
 });
