@@ -626,11 +626,56 @@ it('source_patch 的 oldText 找不到或有歧义时必须报错且不写文件
 
 it('web_apply 重载失败必须自动回滚到刚才那份备份', async () => {
   const apply = CONTROL_OPS.find((o) => o.name === 'web_apply')!;
+  // 前置（D-8 批准补的两行）：换前端现在必须先过门禁与构建，否则走不到 deploy。
+  // 下面断言的契约——"重载失败必须自动回滚到刚才那份备份"——没有任何改变。
+  rtMock.guard.mockResolvedValueOnce({ report: { ok: true, steps: [] }, env: {} } as never);
+  await CONTROL_OPS.find((o) => o.name === 'guard_run')!.run({});
+  rtMock.run.mockResolvedValueOnce({ ok: true, code: 0, output: 'built' } as never);
+  await CONTROL_OPS.find((o) => o.name === 'build_frontend')!.run({});
   const beforeRestore = rtMock.restore.mock.calls.length;
   rtMock.reload.mockRejectedValueOnce(new Error('WebView 重载失败'));
   await expect(apply.run({})).rejects.toThrow(/已自动回滚到备份 b1/);
   expect(rtMock.restore.mock.calls.length).toBe(beforeRestore + 1);
   expect((rtMock.restore.mock.calls[beforeRestore] as unknown[])[0]).toBe('b1');
+});
+
+it('门禁为红时不许换前端：web_apply 必须报 E_GUARD_NOT_GREEN，且一次 deploy 都不许发生', async () => {
+  const apply = CONTROL_OPS.find((o) => o.name === 'web_apply')!;
+  const guard = CONTROL_OPS.find((o) => o.name === 'guard_run')!;
+  const build = CONTROL_OPS.find((o) => o.name === 'build_frontend')!;
+  const beforeDeploy = rtMock.deploy.mock.calls.length;
+  // 门禁红 → 即便后面构建成功，也不允许换前端（坏 dist 上线只能靠重装解决）
+  rtMock.guard.mockResolvedValueOnce({ report: { ok: false, steps: [] }, env: {} } as never);
+  await guard.run({});
+  rtMock.run.mockResolvedValueOnce({ ok: true, code: 0, output: 'built' } as never);
+  await build.run({});
+  await expect(apply.run({})).rejects.toThrow(/E_GUARD_NOT_GREEN/);
+  expect(rtMock.deploy.mock.calls.length).toBe(beforeDeploy);
+});
+
+it('构建失败时 web_apply 必须不可用；源码一改，之前的门禁结论立刻作废', async () => {
+  const apply = CONTROL_OPS.find((o) => o.name === 'web_apply')!;
+  const guard = CONTROL_OPS.find((o) => o.name === 'guard_run')!;
+  const build = CONTROL_OPS.find((o) => o.name === 'build_frontend')!;
+  const write = CONTROL_OPS.find((o) => o.name === 'source_write')!;
+  const beforeDeploy = rtMock.deploy.mock.calls.length;
+  // 1) 构建红 → 拒
+  rtMock.guard.mockResolvedValueOnce({ report: { ok: true, steps: [] }, env: {} } as never);
+  await guard.run({});
+  rtMock.run.mockResolvedValueOnce({ ok: false, code: 2, output: 'vite build failed' } as never);
+  await build.run({});
+  await expect(apply.run({})).rejects.toThrow(/E_GUARD_NOT_GREEN/);
+  // 2) 重新走绿一次，确认可用（证明上一条是"因为红才拒"，不是永远拒）
+  rtMock.guard.mockResolvedValueOnce({ report: { ok: true, steps: [] }, env: {} } as never);
+  await guard.run({});
+  rtMock.run.mockResolvedValueOnce({ ok: true, code: 0, output: 'built' } as never);
+  await build.run({});
+  await apply.run({});
+  expect(rtMock.deploy.mock.calls.length).toBe(beforeDeploy + 1);
+  // 3) 改一次源码 → 之前的绿作废，必须重新过门禁才能再换
+  await write.run({ path: 'src/views/StatsView.tsx', content: 'export const x = 1;\n' });
+  await expect(apply.run({})).rejects.toThrow(/E_GUARD_NOT_GREEN/);
+  expect(rtMock.deploy.mock.calls.length).toBe(beforeDeploy + 1);
 });
 
 it('改软件类工具全部要求 code 档（不存在低档就能改源码的空门）', () => {

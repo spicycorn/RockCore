@@ -137,10 +137,13 @@ export function resolveSlimDeps() {
   // 随包只带"改前端 + 出 dist"用得着的东西：测试与 AI 相关依赖一律不许混进来。
   // 这是硬失败而不是警告——一旦哪天有人把 jsdom / 模型 SDK 加进 dependencies，
   // 安装包会静默变大、随包里还会多出与"改软件"无关的运行时。
-  const BANNED = /^(jsdom|openai|@openai|@anthropic-ai|@langchain|langchain|ollama|ollama-js|torch|@huggingface|transformers)/;
+  const BANNED =
+    /^(jsdom|openai|@openai|@anthropic-ai|@langchain|langchain|ollama|ollama-js|torch|@huggingface|transformers)/;
   const banned = [...roots].filter((n) => BANNED.test(n));
   if (banned.length > 0) {
-    throw new Error(`E_STAGING_BANNED｜随包运行时不允许包含测试/AI 相关依赖：${banned.join(', ')}（要带请先在计划里另行申请）`);
+    throw new Error(
+      `E_STAGING_BANNED｜随包运行时不允许包含测试/AI 相关依赖：${banned.join(', ')}（要带请先在计划里另行申请）`,
+    );
   }
   const seen = new Set();
   const queue = [...roots];

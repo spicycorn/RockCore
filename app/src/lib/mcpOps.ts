@@ -347,6 +347,21 @@ function codeSnapshotDir(stamp: string): string {
   return snapshotDirOf(p.replace(/[\\/][^\\/]+$/, ''), stamp);
 }
 
+/**
+ * 热更闸门：`web_apply` 只允许在本会话内 `guard_run` 全绿 **且** `build_frontend` 成功之后执行。
+ * 为什么要有状态：门禁与构建是两个独立工具，agent 完全可能跳过它们直接换前端；
+ * 一旦把坏 dist 换上去，现场就只剩重装这一条路。这里记的是"本会话最后一次真实读数"，
+ * 任何一次 source_write / source_patch 都会把它清成未验证，防止"改完不重跑门禁直接上线"。
+ */
+let lastGuardGreen = false;
+let lastBuildOk = false;
+
+/** 源码一改动，之前那次门禁/构建结论就作废 */
+function invalidateHotupdateGates(): void {
+  lastGuardGreen = false;
+  lastBuildOk = false;
+}
+
 export const CONTROL_OPS: ControlOp[] = [
   {
     name: 'ui_state',
@@ -1292,6 +1307,7 @@ export const CONTROL_OPS: ControlOp[] = [
       const old = await rt.readSource(rel).catch(() => null);
       if (old != null) await snapshotSource(dir, rel, old);
       await rt.writeSource(rel, String(content));
+      invalidateHotupdateGates();
       return {
         path: rel,
         written: true,
@@ -1320,6 +1336,7 @@ export const CONTROL_OPS: ControlOp[] = [
       const dir = codeSnapshotDir(stamp);
       await snapshotSource(dir, rel, before);
       await rt.writeSource(rel, text);
+      invalidateHotupdateGates();
       return {
         path: rel,
         patched: true,
@@ -1340,6 +1357,7 @@ export const CONTROL_OPS: ControlOp[] = [
       const rel = assertWritableSource(String(path));
       const original = await readSnapshot(codeSnapshotDir(String(stamp)), rel);
       await getEvolveRuntime().writeSource(rel, original);
+      invalidateHotupdateGates();
       return { path: rel, restored: true, stamp: String(stamp), lines: original.split('\n').length };
     },
   },
@@ -1362,6 +1380,8 @@ export const CONTROL_OPS: ControlOp[] = [
     requiredMode: 'code',
     run: async () => {
       const { report, env } = await getEvolveRuntime().guard({ allowProtectedChanges: false });
+      // 只记"最后一次真实读数"：绿了才算通过，红了立刻作废（下一步 web_apply 会拒）
+      lastGuardGreen = report.ok === true;
       return { ok: report.ok, steps: report.steps, env };
     },
   },
@@ -1373,6 +1393,7 @@ export const CONTROL_OPS: ControlOp[] = [
     requiredMode: 'code',
     run: async () => {
       const r = await getEvolveRuntime().run('build');
+      lastBuildOk = r.ok === true;
       return { ok: r.ok, code: r.code, output: r.output.slice(-4000) };
     },
   },
@@ -1385,6 +1406,15 @@ export const CONTROL_OPS: ControlOp[] = [
     requiredMode: 'code',
     run: async ({ keep }) => {
       const rt = getEvolveRuntime();
+      // 热更前的硬闸：没跑过门禁、门禁是红、或最近一次构建失败，一律不许把新前端换上去。
+      // 换上去的 dist 直接决定现场能不能用，坏 dist 只能靠重装解决，所以这里宁可拒。
+      if (!lastGuardGreen || !lastBuildOk) {
+        throw new Error(
+          `E_GUARD_NOT_GREEN｜换前端之前必须先 guard_run 全绿、再 build_frontend 成功` +
+            `（当前 guard=${lastGuardGreen ? '绿' : '未通过或没跑过'}，build=${lastBuildOk ? '成功' : '未通过或没跑过'}）；` +
+            `任何一次源码改动都会把这两项重新置为未验证`,
+        );
+      }
       const r = await rt.deploy({ keep: keep == null ? undefined : Number(keep) });
       try {
         const reloaded = await rt.reload();
