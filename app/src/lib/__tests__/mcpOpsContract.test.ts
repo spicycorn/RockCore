@@ -1,0 +1,267 @@
+/**
+ * 控制类注册表的**逐条可行性**测试（C2 的证据来源）。
+ *
+ * 验的是什么：每条工具真跑 `run()`，断言它调到了**界面上同一个 store action / lib 函数**、
+ * 参数正确、异常会往上抛（由桥回成结构化错误）。
+ * 不验的是什么：真机 GUI 端到端（要人把软件打开、外部 agent 真连进来），那一步在用户侧。
+ *
+ * 结尾把逐条结果写成 `.build/tmp/mcp-control/report.json`，供 `control-report-check.mjs` 判红/判绿。
+ */
+// 本文件**不写任何文件**：C2 的证据由判据脚本直接解析 vitest 结果生成。
+// （原先在这里自己写 report.json 并记 pass:true，等于测试给自己发合格证——那是假证据。）
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const fn = () => vi.fn(async (..._a: unknown[]) => undefined);
+
+const state: Record<string, any> = {};
+function freshState() {
+  Object.assign(state, {
+    ready: true,
+    initError: null,
+    activeTab: 'segments',
+    projectId: 7,
+    boreholeId: 3,
+    profileLineId: 11,
+    busy: null,
+    dataLoading: false,
+    fontScale: 1,
+    projects: [{ id: 7, name: '测试工点' }],
+    boreholes: [{ id: 3, number: 'ZK3' }],
+    segments: [{ id: 21, borehole_id: 3, seq: 1 }],
+    batches: [],
+    runStats: [],
+    runStatsCount: 0,
+    profileLines: [{ id: 11, name: 'K12 剖面' }],
+    dbStatus: { dbPath: 'x.db', holes: 1, segments: 1, lastBackupAt: null },
+    db: {},
+    config: { thresholds: { caveAxisAngleThreshold: 30 } },
+    setTab: vi.fn(),
+    refreshProjects: fn(),
+    selectProject: fn(),
+    saveProject: vi.fn(async () => 9),
+    refreshBoreholes: fn(),
+    selectBorehole: fn(),
+    saveBorehole: vi.fn(async () => 5),
+    createBoreholeFromTemplate: vi.fn(async () => 6),
+    applyTemplateParams: vi.fn(async () => 2),
+    refreshBoreholeData: fn(),
+    ensureRunStats: fn(),
+    splitSegmentAt: vi.fn(async () => true),
+    mergeSegmentsAt: vi.fn(async () => true),
+    saveSegmentEdits: fn(),
+    regradeSegments: vi.fn(async () => ({ auto: 3 })),
+    regradeImpact: vi.fn(async () => ({ hole: { auto: 3 } })),
+    previewFile: vi.fn(async () => ({ rows: 4, issues: 0 })),
+    commitImport: fn(),
+    commitBatch: fn(),
+    refreshProfileLines: fn(),
+    selectProfileLine: fn(),
+    saveProfileLine: fn(),
+    saveProfileBoundary: fn(),
+    refreshProfileBoundaries: fn(),
+    setFontScale: fn(),
+  });
+}
+freshState();
+
+vi.mock('../../store/app', () => ({ useApp: { getState: () => state } }));
+// 注意 mock 的路径是**相对本测试文件**解析的：本文件在 lib/__tests__ 下，
+// 所以 db 要写 ../../db（写成 ../db 会指到不存在的 lib/db，mock 不生效、真函数被跑起来）。
+vi.mock('../../db/repos', () => ({
+  listProjectSegments: vi.fn(async () => [{ id: 31, borehole_id: 3, seq: 1 }]),
+}));
+vi.mock('../exports', () => ({
+  writeSegmentExport: vi.fn(async () => 1234),
+  segmentExportBaseName: vi.fn(() => '分段成果_ZK3'),
+}));
+vi.mock('../../views/StatsView', () => ({
+  EXPORT_HEADERS: ['段号', '顶深(m)'],
+  exportRows: vi.fn(() => [['1', '0.00']]),
+}));
+
+const invokeMock = vi.fn(async (..._a: unknown[]) => undefined);
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (a: string, b: unknown) => invokeMock(a, b),
+}));
+let handler: ((e: { payload: unknown }) => Promise<void>) | null = null;
+const listenMock = vi.fn(async (_ev: string, h: (e: { payload: unknown }) => Promise<void>) => {
+  handler = h;
+  return () => {};
+});
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (ev: string, h: (e: { payload: unknown }) => Promise<void>) => listenMock(ev, h),
+}));
+
+import { CONTROL_OPS, controlToolList, mountMcpBridge } from '../mcpOps';
+import { listProjectSegments } from '../../db/repos';
+import { writeSegmentExport } from '../exports';
+
+/** 每条工具 → 期望被调用的那个界面同款函数（这才是「不复制业务逻辑」的证据） */
+const CASES: Array<{
+  name: string;
+  args: Record<string, unknown>;
+  expect?: string;
+  expectLib?: 'listProjectSegments' | 'writeSegmentExport';
+}> = [
+  { name: 'ui_state', args: {} },
+  { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
+  { name: 'project_refresh', args: {}, expect: 'refreshProjects' },
+  { name: 'project_select', args: { projectId: 7 }, expect: 'selectProject' },
+  { name: 'project_save', args: { input: { name: '新工点' } }, expect: 'saveProject' },
+  { name: 'borehole_refresh', args: {}, expect: 'refreshBoreholes' },
+  { name: 'borehole_select', args: { boreholeId: 3 }, expect: 'selectBorehole' },
+  { name: 'borehole_save', args: { input: { number: 'ZK9' } }, expect: 'saveBorehole' },
+  { name: 'borehole_create_from_template', args: { number: 'ZK9', params: {} }, expect: 'createBoreholeFromTemplate' },
+  { name: 'borehole_apply_template_params', args: { boreholeId: 3, params: {} }, expect: 'applyTemplateParams' },
+  { name: 'segments_refresh', args: {}, expect: 'refreshBoreholeData' },
+  { name: 'run_stats_ensure', args: {}, expect: 'ensureRunStats' },
+  { name: 'segment_split', args: { segmentId: 21, depth: 12.5 }, expect: 'splitSegmentAt' },
+  { name: 'segment_merge', args: { segmentIds: [21, 22] }, expect: 'mergeSegmentsAt' },
+  { name: 'segment_save_edits', args: { writes: [{ id: 21 }] }, expect: 'saveSegmentEdits' },
+  { name: 'recompute', args: { scope: 'hole' }, expect: 'regradeSegments' },
+  { name: 'recompute_impact', args: {}, expect: 'regradeImpact' },
+  { name: 'import_preview', args: { filePath: 'C:/x/a.xlsx' }, expect: 'previewFile' },
+  { name: 'import_commit', args: { filePath: 'C:/x/a.xlsx' }, expect: 'commitImport' },
+  { name: 'import_batch_commit', args: { items: [{ a: 1 }] }, expect: 'commitBatch' },
+  { name: 'section_lines_refresh', args: {}, expect: 'refreshProfileLines' },
+  { name: 'section_select', args: { lineId: 11 }, expect: 'selectProfileLine' },
+  {
+    name: 'section_save',
+    args: {
+      kind: 'line',
+      name: 'K13',
+      points: [
+        { x: 1, y: 2 },
+        { x: 3, y: 4 },
+      ],
+    },
+    expect: 'saveProfileLine',
+  },
+  {
+    name: 'stats_export_excel',
+    args: { destPath: 'C:/out/成果表.xlsx', scope: 'project' },
+    expectLib: 'writeSegmentExport',
+  },
+  { name: 'stats_export_csv', args: { destPath: 'C:/out/成果表.csv', scope: 'hole' }, expectLib: 'writeSegmentExport' },
+  { name: 'settings_font_scale', args: { ratio: 1.15 }, expect: 'setFontScale' },
+];
+
+afterEach(() => {
+  freshState();
+  invokeMock.mockClear();
+});
+
+describe('控制类注册表逐条可行性', () => {
+  it('声明的工具数与注册表一致，且每条都有七项字段', () => {
+    expect(CONTROL_OPS.length).toBe(CASES.length);
+    for (const op of CONTROL_OPS) {
+      expect(op.name).toBeTruthy();
+      expect(op.description.length).toBeGreaterThan(20);
+      expect(['read', 'data', 'code']).toContain(op.requiredMode);
+      const schema = op.inputSchema as { type?: string; properties?: object };
+      expect(schema.type).toBe('object');
+      expect(schema.properties).toBeTruthy();
+    }
+    expect(controlToolList().length).toBe(CONTROL_OPS.length);
+  });
+
+  for (const c of CASES) {
+    it(`${c.name}：真跑 run() 并走到界面同款函数`, async () => {
+      const op = CONTROL_OPS.find((o) => o.name === c.name);
+      expect(op, `注册表里找不到 ${c.name}`).toBeTruthy();
+      const res = await op!.run(c.args);
+      expect(res).toBeTruthy();
+      if (c.expect) {
+        const f = state[c.expect] as ReturnType<typeof vi.fn>;
+        expect(typeof f, `${c.name} 应该调用 store 的 ${c.expect}，但该字段不存在`).toBe('function');
+        expect(f).toHaveBeenCalled();
+      }
+      if (c.expectLib === 'writeSegmentExport') {
+        expect(writeSegmentExport).toHaveBeenCalled();
+      }
+      if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
+    });
+  }
+
+  it('项目范围导出会走 listProjectSegments，孔范围走当前段', async () => {
+    vi.mocked(writeSegmentExport).mockClear();
+    vi.mocked(listProjectSegments).mockClear();
+    const csv = CONTROL_OPS.find((o) => o.name === 'stats_export_csv')!;
+    await csv.run({ destPath: 'C:/o/a.csv', scope: 'hole' });
+    expect(listProjectSegments).not.toHaveBeenCalled();
+    await csv.run({ destPath: 'C:/o/b.csv', scope: 'project' });
+    expect(listProjectSegments).toHaveBeenCalledTimes(1);
+  });
+
+  it('路径后缀写错必须抛错（不能默默写出错文件）', async () => {
+    const op = CONTROL_OPS.find((o) => o.name === 'stats_export_excel')!;
+    await expect(op.run({ destPath: 'C:/o/a.csv', scope: 'hole' })).rejects.toThrow(/\.xlsx/);
+  });
+});
+
+describe('回环桥事件回路', () => {
+  // mountMcpBridge 在非 Tauri 环境下应当**直接不装监听**（浏览器开发模式不该有桥），
+  // 所以这里要模拟出桌面版环境，否则测的是它跳过挂载的分支。
+  beforeEach(() => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+  });
+  afterEach(() => {
+    handler = null;
+    vi.unstubAllGlobals();
+  });
+
+  it('挂载后能处理 __list__ / 已知工具 / 未知工具，并都回 mcp_resolve', async () => {
+    await mountMcpBridge();
+    expect(handler).toBeTruthy();
+    const h = handler!;
+
+    await h({ payload: { id: 1, tool: '__list__', args: {} } });
+    expect(invokeMock).toHaveBeenCalledWith(
+      'mcp_resolve',
+      expect.objectContaining({ id: 1, ok: true, result: expect.any(Array) }),
+    );
+
+    invokeMock.mockClear();
+    await h({ payload: { id: 2, tool: 'ui_navigate', args: { view: 'report' } } });
+    expect(state.setTab).toHaveBeenCalledWith('report');
+    expect(invokeMock).toHaveBeenCalledWith('mcp_resolve', expect.objectContaining({ id: 2, ok: true }));
+
+    invokeMock.mockClear();
+    await h({ payload: { id: 3, tool: 'no_such_tool', args: {} } });
+    const calls = invokeMock.mock.calls as unknown as Array<[string, unknown]>;
+    const call = calls.find((x) => x[0] === 'mcp_resolve');
+    expect(call?.[1]).toEqual(expect.objectContaining({ id: 3, ok: false }));
+    expect(JSON.stringify(call?.[1])).toContain('E_UNKNOWN_CONTROL');
+  });
+
+  it('store 抛错时回 E_CONTROL_FAILED，不吞异常', async () => {
+    state.refreshProjects = vi.fn(async () => {
+      throw new Error('库被占用');
+    });
+    await mountMcpBridge();
+    await handler!({ payload: { id: 4, tool: 'project_refresh', args: {} } });
+    const calls = invokeMock.mock.calls as unknown as Array<[string, unknown]>;
+    const call = calls.find((x) => x[0] === 'mcp_resolve');
+    expect(JSON.stringify(call?.[1])).toContain('E_CONTROL_FAILED');
+    expect(JSON.stringify(call?.[1])).toContain('库被占用');
+  });
+});
+
+/**
+ * 用例标题里必须带上工具名（C2 判据靠标题把"哪条工具被真跑过"对上注册表名单）。
+ * 这条自检保证以后新增工具忘了写用例时，判据能直接发现对不上。
+ */
+it('每条注册表工具都有一条以它名字命名的可行性用例', () => {
+  for (const op of CONTROL_OPS) {
+    expect(
+      CASES.some((c) => c.name === op.name),
+      `工具 ${op.name} 没有可行性用例`,
+    ).toBe(true);
+  }
+  for (const c of CASES) {
+    expect(
+      CONTROL_OPS.some((o) => o.name === c.name),
+      `用例 ${c.name} 在注册表里不存在`,
+    ).toBe(true);
+  }
+});

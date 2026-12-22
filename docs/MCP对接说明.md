@@ -123,3 +123,51 @@ extensions:
 4. **判定口径不可被 AI 顺手改动**：受保护文件清单 + 四步门禁（受保护哈希 → tsc → 黄金哈希 → 构建）+ 回滚点。
 5. **审计**：每次 `tools/call` 追加一行 JSONL（时间、工具、参数摘要、结果、是否 isError、耗时、档别）到软件日志目录；出问题按时间戳回溯。
 6. 软件界面与 MCP 共用同一个 SQLite；MCP 只读工具用只读连接，但**写类工具会真实写库**——档别请按需最小授予。
+
+---
+
+## 6. 控制类工具（让 agent 直接操作正在运行的软件）
+
+上面的只读/写类工具是 MCP 进程自己连 SQLite；**控制类工具不同**：它们把动作交给**正在运行的软件界面**执行，
+走的是界面上同一个函数，因此你在软件里看到的重算、导入、拆分、导出，与 agent 触发的是完全同一条代码路径
+（不会出现"界面导出的表和 agent 导出的表两种口径"）。
+
+### 6.1 前提与机制
+
+| 项 | 说明 |
+| --- | --- |
+| 必须开着软件 | 软件没运行时调用控制类工具返回 `E_APP_NOT_RUNNING`，并附人话说明；**不会挂死、不会假成功** |
+| 通道 | 软件启动后在本机开一个 **只绑 127.0.0.1 的随机端口**回环服务；令牌与端口写在数据目录 `mcp-bridge.json` |
+| 校验 | 每个连接的第一帧必须带对令牌，否则直接断开；不监听外部地址 |
+| 超时 | 单次调用 120 秒未回，返回 `E_FRONTEND_TIMEOUT`（界面卡住时 agent 能拿到明确错误） |
+| 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
+| 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
+
+### 6.2 当前已注册（26 条）
+
+刷新与状态：`ui_state`、`ui_navigate`、`project_refresh`、`borehole_refresh`、`segments_refresh`、
+`run_stats_ensure`、`section_lines_refresh`；
+项目与钻孔：`project_select`、`project_save`、`borehole_select`、`borehole_save`、
+`borehole_create_from_template`、`borehole_apply_template_params`；
+分段：`segment_split`、`segment_merge`、`segment_save_edits`、`recompute`、`recompute_impact`；
+导入：`import_preview`、`import_commit`、`import_batch_commit`；
+剖面：`section_select`、`section_save`；
+导出与外观：`stats_export_excel`、`stats_export_csv`、`settings_font_scale`。
+
+调用后请用 `ui_state` 或对应的刷新工具**回读确认生效**，不要只凭"没报错"认为改到位了。
+
+### 6.3 永远不会有的工具（红线）
+
+- 判定阈值、判级表 F.0.4、F0.2 定名规则**只有读出口**（`thresholds_get` / `classification_table_get` / `f02_rules_get`），任何档都改不动；
+- **权限档切换、MCP 接入/撤销/自检**不进工具表——agent 不得自我提权，也不得把自己接进来；
+- 需要人点系统对话框的动作（打印、带确认框的删除/恢复）不注册：那类动作必须由人在界面上做。
+
+### 6.4 还没接的部分（透明记录，不是遗漏不报）
+
+清单文档核对出的控制类动作共 50 条，本轮已实现 26 条。未实现的主要是：
+报表/柱状图/剖面/三维的 DXF·PNG·SVG 导出（正按"抽到共用层"的方式逐个迁移，已完成成果表一条）、
+备份列表与恢复（当前依赖系统文件对话框，需要先提供免对话框入口）、以及若干只经右键菜单可达的动作。
+
+另记两条**既有只读工具**的描述线索不足（本轮未改其文案，留待决定）：
+「备份一下数据库」更该一眼命中 `backup_now`（其描述未出现"数据库"）、
+「库里现在有多少段数据」更该命中 `db_health`（其描述未提分段/回次计数）。
