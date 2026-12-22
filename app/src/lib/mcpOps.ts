@@ -13,6 +13,15 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useApp } from '../store/app';
 import { listProjectSegments } from '../db/repos';
+import { getSetting, listSegments, type BoreholeRow, type SegmentRow } from '../db/repos';
+import { buildReportWorkbook } from '../engine/reportExport';
+import {
+  buildReportModel,
+  parseReportHeaderPrefs,
+  REPORT_HEADER_PREFS_KEY,
+  type ReportSignMode,
+} from '../engine/reportModel';
+import { writeFileBytes } from './tauri';
 import { writeSegmentExport } from './exports';
 // 行口径就在视图模块里导出（界面上那张表用的同一个函数）；宁可这样也不在 MCP 侧另写一份，
 // 否则界面导出的表和 agent 导出的表会出现两种口径。
@@ -89,6 +98,52 @@ async function writeSegmentFile(kind: 'xlsx' | 'csv', destPath: string, scope: u
   const rows = exportRows(segs, boreholeOf, project, s.config.thresholds.caveAxisAngleThreshold, withHole);
   const bytes = await writeSegmentExport(kind, destPath, headers, rows);
   return { path: destPath, rows: rows.length, bytes };
+}
+
+/**
+ * 导出成果报表：与报表页**完全同一条路径**。
+ * 抬头偏好、每页段数、签字栏模式都按报表页的既有规则从设置里读；
+ * 口径计算全在 `engine/reportExport`（`buildReportModel` → `buildReportWorkbook`），这里只装配取数。
+ */
+async function writeReportFile(destPath: string, scope: unknown, signMode: unknown) {
+  const s = useApp.getState();
+  if (s.db == null) throw new Error('数据库尚未就绪');
+  if (!destPath.toLowerCase().endsWith('.xlsx')) throw new Error('destPath 必须以 .xlsx 结尾');
+  const project = s.projects.find((p) => p.id === s.projectId) ?? null;
+  if (project == null) throw new Error('请先选择项目（成果报表按项目或单孔出）');
+  const byHole = scope === 'borehole' || scope === 'hole';
+  let boreholes: BoreholeRow[];
+  let segments: SegmentRow[];
+  if (byHole) {
+    const borehole = s.boreholes.find((b) => b.id === s.boreholeId) ?? null;
+    if (borehole == null) throw new Error('请先选择钻孔（单孔报表要知道是哪个孔）');
+    boreholes = [borehole];
+    segments = await listSegments(s.db, borehole.id);
+  } else {
+    boreholes = s.boreholes;
+    segments = await listProjectSegments(s.db, project.id);
+  }
+  if (segments.length === 0) throw new Error('没有可出报表的分段（先导入数据）');
+  const globals = parseReportHeaderPrefs(await getSetting(s.db, REPORT_HEADER_PREFS_KEY));
+  const model = buildReportModel({
+    scope: byHole ? 'borehole' : 'project',
+    project: {
+      project_number: project.project_number,
+      name: project.name,
+      phase: project.phase,
+      survey_unit: project.survey_unit,
+      compiler: project.compiler,
+      reviewer: project.reviewer,
+    },
+    globals,
+    boreholes,
+    segments,
+    generatedAt: new Date().toLocaleDateString('zh-CN'),
+    signMode: (signMode === 'blank' ? 'blank' : 'printed') as ReportSignMode,
+  });
+  const bytes = await buildReportWorkbook(model);
+  await writeFileBytes(destPath, bytes);
+  return { path: destPath, segments: segments.length, boreholes: boreholes.length, bytes: bytes.byteLength };
 }
 
 export const CONTROL_OPS: ControlOp[] = [
@@ -402,6 +457,25 @@ export const CONTROL_OPS: ControlOp[] = [
     ),
     requiredMode: 'read',
     run: async ({ destPath, scope }) => writeSegmentFile('csv', String(destPath), scope),
+  },
+  {
+    name: 'report_export_excel',
+    description:
+      '导出成果报表 Excel（三工作表：成果表 / 占比统计 / 口径说明，含表头偏好与签字栏，与报表页「导出 Excel…」同一口径 engine/reportExport）。说法：「出成果报表」「把这个项目的报表导成 Excel 交付」',
+    inputSchema: obj(
+      {
+        destPath: str('目标文件绝对路径，必须带 .xlsx 后缀'),
+        scope: { type: 'string', enum: ['borehole', 'project'], description: '省略＝project（整项目）' },
+        signMode: {
+          type: 'string',
+          enum: ['printed', 'blank'],
+          description: 'printed＝带签字栏姓名；blank＝留空手签。省略＝printed',
+        },
+      },
+      ['destPath'],
+    ),
+    requiredMode: 'read',
+    run: async ({ destPath, scope, signMode }) => writeReportFile(String(destPath), scope, signMode),
   },
   {
     name: 'settings_font_scale',

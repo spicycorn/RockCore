@@ -69,6 +69,8 @@ vi.mock('../../store/app', () => ({ useApp: { getState: () => state } }));
 // 所以 db 要写 ../../db（写成 ../db 会指到不存在的 lib/db，mock 不生效、真函数被跑起来）。
 vi.mock('../../db/repos', () => ({
   listProjectSegments: vi.fn(async () => [{ id: 31, borehole_id: 3, seq: 1 }]),
+  listSegments: vi.fn(async () => [{ id: 41, borehole_id: 3, seq: 1 }]),
+  getSetting: vi.fn(async () => ''),
 }));
 vi.mock('../exports', () => ({
   writeSegmentExport: vi.fn(async () => 1234),
@@ -77,6 +79,19 @@ vi.mock('../exports', () => ({
 vi.mock('../../views/StatsView', () => ({
   EXPORT_HEADERS: ['段号', '顶深(m)'],
   exportRows: vi.fn(() => [['1', '0.00']]),
+}));
+// 报表导出走 engine/reportExport 与 lib/tauri 写盘：mock 掉写盘，
+// 但**保留**「必须调用这两个共用函数」的断言，这样才能证明 MCP 用的是界面同一条路径。
+vi.mock('../tauri', () => ({ writeFileBytes: vi.fn(async () => undefined) }));
+// 报表口径装配在 engine/reportModel，工作簿写在 engine/reportExport——两个都要 mock 掉副作用，
+// 但断言仍然检查「确实调用了它们」，以此证明 MCP 走的是界面同一条路径而不是另起一套。
+vi.mock('../../engine/reportModel', () => ({
+  buildReportModel: vi.fn((m: { signMode?: string }) => ({ ...m, rows: [{}, {}] })),
+  parseReportHeaderPrefs: vi.fn(() => ({})),
+  REPORT_HEADER_PREFS_KEY: 'report.headerPrefs',
+}));
+vi.mock('../../engine/reportExport', () => ({
+  buildReportWorkbook: vi.fn(async () => new Uint8Array([1, 2, 3])),
 }));
 
 const invokeMock = vi.fn(async (..._a: unknown[]) => undefined);
@@ -95,13 +110,16 @@ vi.mock('@tauri-apps/api/event', () => ({
 import { CONTROL_OPS, controlToolList, mountMcpBridge } from '../mcpOps';
 import { listProjectSegments } from '../../db/repos';
 import { writeSegmentExport } from '../exports';
+import { buildReportWorkbook } from '../../engine/reportExport';
+import { buildReportModel } from '../../engine/reportModel';
+import { writeFileBytes } from '../tauri';
 
 /** 每条工具 → 期望被调用的那个界面同款函数（这才是「不复制业务逻辑」的证据） */
 const CASES: Array<{
   name: string;
   args: Record<string, unknown>;
   expect?: string;
-  expectLib?: 'listProjectSegments' | 'writeSegmentExport';
+  expectLib?: 'listProjectSegments' | 'writeSegmentExport' | 'buildReportWorkbook';
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -143,6 +161,7 @@ const CASES: Array<{
     expectLib: 'writeSegmentExport',
   },
   { name: 'stats_export_csv', args: { destPath: 'C:/out/成果表.csv', scope: 'hole' }, expectLib: 'writeSegmentExport' },
+  { name: 'report_export_excel', args: { destPath: 'C:/out/报表.xlsx' }, expectLib: 'buildReportWorkbook' },
   { name: 'settings_font_scale', args: { ratio: 1.15 }, expect: 'setFontScale' },
 ];
 
@@ -178,6 +197,11 @@ describe('控制类注册表逐条可行性', () => {
       }
       if (c.expectLib === 'writeSegmentExport') {
         expect(writeSegmentExport).toHaveBeenCalled();
+      }
+      if (c.expectLib === 'buildReportWorkbook') {
+        expect(buildReportModel).toHaveBeenCalled();
+        expect(buildReportWorkbook).toHaveBeenCalled();
+        expect(writeFileBytes).toHaveBeenCalled();
       }
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
