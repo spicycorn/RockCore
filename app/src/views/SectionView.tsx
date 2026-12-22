@@ -13,9 +13,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/app';
 import { getSetting, listProjectSegments, setSetting, type ProfilePoint, type SegmentRow } from '../db/repos';
-import { buildSectionDxf, sectionBandLayer, type DxfSectionHole } from '../engine/dxfExport';
 import { saveFileAs } from '../lib/dialogs';
-import { writeFileBytes } from '../lib/tauri';
+import {
+  registerSectionScene,
+  serializeSectionSvg,
+  writeSectionDxf,
+  writeSectionPng,
+  writeSectionSvg,
+} from '../lib/sectionExport';
 import {
   buildSectionModel,
   DEFAULT_SECTION_RADIUS_M,
@@ -348,32 +353,9 @@ export function SectionView() {
       const path = await saveFileAs(exportName('dxf'), ['dxf']);
       if (path == null) return;
       progressStep(taskId, { phase: '分层生成实体（类别层 / GAP 层 / BOUNDARY 人工界线层）', done: 1 });
-      const holes: DxfSectionHole[] = model.holes.map((h) => ({
-        number: h.number,
-        stationM: h.stationM,
-        orificeElevation: h.elevationM,
-        totalDepthM: h.totalDepthM,
-        truncated: h.truncated,
-        offsetM: h.offsetM,
-        bands: h.bands.map((b) => ({
-          depthTopM: b.depthTopM,
-          depthBottomM: b.depthBottomM,
-          layer: b.kind === 'unrecorded' ? 'GAP' : sectionBandLayer(b.classKey),
-          label: `${b.classLabel}${b.kind === 'segment' ? ` / ${b.integrityLabel}${b.overridden ? '（人工）' : ''}` : ''}`,
-          gap: b.kind === 'unrecorded',
-        })),
-      }));
-      const dxf = buildSectionDxf(holes, {
-        datumElevationM: datumInput.trim() === '' ? undefined : model.datum.elevationM,
-        title: `${project?.name ?? ''} ${model.line.name} 剖面图（里程×高程）`.trim(),
-        boundaries: model.boundaries
-          .filter((b) => b.points.length >= 2)
-          .map((b) => ({ kind: b.kind, points: b.points.map((p) => ({ x: p.x, y: p.y })), note: b.note })),
-        notes: model.notes,
-      });
       progressStep(taskId, { phase: '写盘', done: 2 });
-      await writeFileBytes(path, new TextEncoder().encode(dxf));
-      toast('success', `已导出剖面 DXF：${holes.length} 孔、${model.boundaries.length} 条人工界线单独成层。${path}`);
+      const r = await writeSectionDxf(path, model, { withDatum: datumInput.trim() !== '', projectName: project?.name });
+      toast('success', `已导出剖面 DXF：${r.holes} 孔、${r.boundaries} 条人工界线单独成层。${path}`);
     } catch (ex) {
       toast('error', `导出剖面 DXF 失败：${ex instanceof Error ? ex.message : String(ex)}`);
     } finally {
@@ -384,12 +366,8 @@ export function SectionView() {
 
   /** 取屏幕上真实渲染的那个 SVG 节点：所见即所导出，绝不为导出另画一套 */
   const serializeSvg = useCallback((): string | null => {
-    const root = svgRef.current;
-    if (root == null) return null;
-    const clone = root.cloneNode(true) as SVGSVGElement;
-    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    clone.setAttribute('style', 'font-family:"Microsoft YaHei",sans-serif');
-    return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(clone)}`;
+    // 序列化口径搬到 lib/sectionExport.ts：界面与 MCP 用的是同一份
+    return serializeSectionSvg(svgRef.current);
   }, []);
 
   const doExportSvg = useCallback(async (): Promise<void> => {
@@ -403,7 +381,7 @@ export function SectionView() {
       }
       const path = await saveFileAs(exportName('svg'), ['svg']);
       if (path == null) return;
-      await writeFileBytes(path, new TextEncoder().encode(xml));
+      await writeSectionSvg(path, svgRef.current);
       toast('success', `已导出剖面 SVG（矢量，可在 CAD 或浏览器里继续量）：${path}`);
     } catch (ex) {
       toast('error', `导出 SVG 失败：${ex instanceof Error ? ex.message : String(ex)}`);
@@ -426,32 +404,9 @@ export function SectionView() {
       const path = await saveFileAs(exportName('png'), ['png']);
       if (path == null) return;
       progressStep(taskId, { phase: `按 ${pngDpi} dpi 转位图`, done: 1 });
-      const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
-      try {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.onload = (): void => resolve(el);
-          el.onerror = (): void => reject(new Error('SVG 转位图失败'));
-          el.src = url;
-        });
-        const k = pngDpi / 96;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(svgW * k));
-        canvas.height = Math.max(1, Math.round(svgH * k));
-        const ctx = canvas.getContext('2d');
-        if (ctx == null) throw new Error('画布上下文不可用');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise<Blob | null>((resolve): void => {
-          canvas.toBlob(resolve, 'image/png');
-        });
-        if (blob == null) throw new Error('PNG 编码失败');
-        await writeFileBytes(path, new Uint8Array(await blob.arrayBuffer()));
-        toast('success', `已导出剖面 PNG（${canvas.width}×${canvas.height}px）：${path}`);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+      const done = await writeSectionPng(path, svgRef.current, { w: svgW, h: svgH }, pngDpi);
+      const k = done.dpi / 96;
+      toast('success', `已导出剖面 PNG（${Math.round(svgW * k)}×${Math.round(svgH * k)}px）：${path}`);
     } catch (ex) {
       toast('error', `导出 PNG 失败：${ex instanceof Error ? ex.message : String(ex)}`);
     } finally {
@@ -459,6 +414,16 @@ export function SectionView() {
       progressEnd(taskId);
     }
   }, [busy, serializeSvg, exportName, pngDpi, svgW, svgH, progressStart, progressStep, progressEnd, toast]);
+
+  // 把「当前屏幕上的剖面」登记给共用导出层：外部（MCP）导出的 SVG/PNG 就是人眼前这张图。
+  // 卸载即注销；没在剖面界面时外部会拿到明确错误，而不是一个空文件。
+  useEffect(() => {
+    return registerSectionScene({
+      svg: () => svgRef.current,
+      model: () => model,
+      size: () => ({ w: svgW, h: svgH }),
+    });
+  }, [model, svgW, svgH]);
 
   if (project == null) {
     return (

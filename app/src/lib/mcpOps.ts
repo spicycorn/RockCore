@@ -24,6 +24,7 @@ import {
 import { writeFileBytes } from './tauri';
 import { writeSegmentExport } from './exports';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from './columnChartExport';
+import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from './sectionExport';
 // 行口径就在视图模块里导出（界面上那张表用的同一个函数）；宁可这样也不在 MCP 侧另写一份，
 // 否则界面导出的表和 agent 导出的表会出现两种口径。
 import { EXPORT_HEADERS, exportRows } from '../views/StatsView';
@@ -162,6 +163,17 @@ function requireColumnChartPages() {
   const pages = src.pages();
   if (pages.length === 0) throw new Error('有几页还没画出来：先让它显示在窗口里再重试');
   return { pages, paper: src.paper(), fileName: src.fileName };
+}
+
+/** 取界面上正在显示的剖面（DXF 凭模型重新装配，SVG/PNG 取屏幕节点） */
+function requireSectionScene() {
+  const s = sectionScene();
+  if (s == null) {
+    throw new Error(
+      '剖面图当前没有在界面上显示：先 ui_navigate 到 section、选好项目与剖面线，等图画出来再重试（SVG/PNG 导的就是人眼前这张图，不在别处重画）',
+    );
+  }
+  return s;
 }
 
 export const CONTROL_OPS: ControlOp[] = [
@@ -526,6 +538,53 @@ export const CONTROL_OPS: ControlOp[] = [
       const { pages, paper } = requireColumnChartPages();
       const d = Math.max(30, Math.round(Number(dpi) || 300));
       return writeColumnChartPng(p, pages, paper, d);
+    },
+  },
+  {
+    name: 'section_export_dxf',
+    description:
+      '导出剖面 DXF（给 CAD 的矢量实体：按围岩类别分层，GAP 与人工地质界线各自单独成层）。需要先在界面上打开剖面图。说法：「把这个剖面导成 dxf 给 CAD」',
+    inputSchema: obj(
+      {
+        destPath: str('目标文件绝对路径，必须带 .dxf 后缀'),
+        withDatum: { type: 'boolean', description: '是否写入基准高程（对应界面上基准高程输入框有值），省略＝写' },
+      },
+      ['destPath'],
+    ),
+    requiredMode: 'read',
+    run: async ({ destPath, withDatum }) => {
+      const p = String(destPath);
+      if (!p.toLowerCase().endsWith('.dxf')) throw new Error('destPath 必须以 .dxf 结尾');
+      const s = requireSectionScene();
+      const st = useApp.getState();
+      const project = st.projects.find((x) => x.id === st.projectId) ?? null;
+      return writeSectionDxf(p, s.model(), { withDatum: withDatum !== false, projectName: project?.name });
+    },
+  },
+  {
+    name: 'section_export_svg',
+    description:
+      '导出剖面 SVG（矢量，可在 CAD 或浏览器里继续量；取屏幕上正在显示的那张剖面）。说法：「剖面存成矢量图」',
+    inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .svg 后缀') }, ['destPath']),
+    requiredMode: 'read',
+    run: async ({ destPath }) => {
+      const p = String(destPath);
+      if (!p.toLowerCase().endsWith('.svg')) throw new Error('destPath 必须以 .svg 结尾');
+      return writeSectionSvg(p, requireSectionScene().svg());
+    },
+  },
+  {
+    name: 'section_export_png',
+    description: '导出剖面 PNG（按 dpi 栅格化，取屏幕上正在显示的那张剖面）。说法：「剖面出张 png，300dpi」',
+    inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .png 后缀'), dpi: num('像素密度，默认 300，最低 1') }, [
+      'destPath',
+    ]),
+    requiredMode: 'read',
+    run: async ({ destPath, dpi }) => {
+      const p = String(destPath);
+      if (!p.toLowerCase().endsWith('.png')) throw new Error('destPath 必须以 .png 结尾');
+      const s = requireSectionScene();
+      return writeSectionPng(p, s.svg(), s.size(), Math.max(1, Math.round(Number(dpi) || 300)));
     },
   },
   {

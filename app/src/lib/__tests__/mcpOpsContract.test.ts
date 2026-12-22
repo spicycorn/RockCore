@@ -104,6 +104,18 @@ vi.mock('../columnChartExport', () => ({
   writeColumnChartSvg: vi.fn(async () => ({ pages: 2, bytes: 7 })),
   writeColumnChartPng: vi.fn(async () => ({ files: ['柱状图_1.png'], dpi: 300 })),
 }));
+// 剖面导出同理：假场景替身 + 断言走 lib/sectionExport 的共用写出函数
+vi.mock('../sectionExport', () => ({
+  sectionScene: vi.fn(() => ({
+    svg: () => ({}) as never,
+    model: () =>
+      ({ holes: [{}], boundaries: [], line: { name: 'K12 剖面' }, datum: { elevationM: 100 }, notes: [] }) as never,
+    size: () => ({ w: 1200, h: 600 }),
+  })),
+  writeSectionDxf: vi.fn(async () => ({ bytes: 10, holes: 1, boundaries: 0 })),
+  writeSectionSvg: vi.fn(async () => ({ bytes: 11 })),
+  writeSectionPng: vi.fn(async () => ({ bytes: 12, dpi: 300 })),
+}));
 
 const invokeMock = vi.fn(async (..._a: unknown[]) => undefined);
 vi.mock('@tauri-apps/api/core', () => ({
@@ -125,6 +137,7 @@ import { buildReportWorkbook } from '../../engine/reportExport';
 import { buildReportModel } from '../../engine/reportModel';
 import { writeFileBytes } from '../tauri';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from '../columnChartExport';
+import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from '../sectionExport';
 
 /** 每条工具 → 期望被调用的那个界面同款函数（这才是「不复制业务逻辑」的证据） */
 const CASES: Array<{
@@ -136,7 +149,10 @@ const CASES: Array<{
     | 'writeSegmentExport'
     | 'buildReportWorkbook'
     | 'writeColumnChartSvg'
-    | 'writeColumnChartPng';
+    | 'writeColumnChartPng'
+    | 'writeSectionDxf'
+    | 'writeSectionSvg'
+    | 'writeSectionPng';
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -185,6 +201,9 @@ const CASES: Array<{
     args: { destPath: 'C:/o/柱状图.png', dpi: 200 },
     expectLib: 'writeColumnChartPng',
   },
+  { name: 'section_export_dxf', args: { destPath: 'C:/o/剖面.dxf' }, expectLib: 'writeSectionDxf' },
+  { name: 'section_export_svg', args: { destPath: 'C:/o/剖面.svg' }, expectLib: 'writeSectionSvg' },
+  { name: 'section_export_png', args: { destPath: 'C:/o/剖面.png', dpi: 150 }, expectLib: 'writeSectionPng' },
   { name: 'settings_font_scale', args: { ratio: 1.15 }, expect: 'setFontScale' },
 ];
 
@@ -228,6 +247,9 @@ describe('控制类注册表逐条可行性', () => {
       }
       if (c.expectLib === 'writeColumnChartSvg') expect(writeColumnChartSvg).toHaveBeenCalled();
       if (c.expectLib === 'writeColumnChartPng') expect(writeColumnChartPng).toHaveBeenCalled();
+      if (c.expectLib === 'writeSectionDxf') expect(writeSectionDxf).toHaveBeenCalled();
+      if (c.expectLib === 'writeSectionSvg') expect(writeSectionSvg).toHaveBeenCalled();
+      if (c.expectLib === 'writeSectionPng') expect(writeSectionPng).toHaveBeenCalled();
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
   }
@@ -326,4 +348,21 @@ it('柱状图没在界面上渲染时，导出必须报明确错误（不能写�
   await expect(png.run({ destPath: 'C:/o/a.png' })).rejects.toThrow(/柱状图/);
   expect(vi.mocked(writeColumnChartSvg).mock.calls.length).toBe(beforeSvg);
   expect(vi.mocked(writeColumnChartPng).mock.calls.length).toBe(beforePng);
+});
+it('剖面没在界面上显示时，三个导出都必须抛错且不写文件', async () => {
+  const dxf = CONTROL_OPS.find((o) => o.name === 'section_export_dxf')!;
+  const svg = CONTROL_OPS.find((o) => o.name === 'section_export_svg')!;
+  const png = CONTROL_OPS.find((o) => o.name === 'section_export_png')!;
+  const before = {
+    dxf: vi.mocked(writeSectionDxf).mock.calls.length,
+    svg: vi.mocked(writeSectionSvg).mock.calls.length,
+    png: vi.mocked(writeSectionPng).mock.calls.length,
+  };
+  vi.mocked(sectionScene).mockReturnValueOnce(null).mockReturnValueOnce(null).mockReturnValueOnce(null);
+  await expect(dxf.run({ destPath: 'C:/o/a.dxf' })).rejects.toThrow(/剖面/);
+  await expect(svg.run({ destPath: 'C:/o/a.svg' })).rejects.toThrow(/剖面/);
+  await expect(png.run({ destPath: 'C:/o/a.png' })).rejects.toThrow(/剖面/);
+  expect(vi.mocked(writeSectionDxf).mock.calls.length).toBe(before.dxf);
+  expect(vi.mocked(writeSectionSvg).mock.calls.length).toBe(before.svg);
+  expect(vi.mocked(writeSectionPng).mock.calls.length).toBe(before.png);
 });
