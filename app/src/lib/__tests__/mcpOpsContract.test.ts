@@ -77,6 +77,16 @@ vi.mock('../../db/repos', () => ({
   listSegments: vi.fn(async () => [{ id: 41, borehole_id: 3, seq: 1 }]),
   getSetting: vi.fn(async () => ''),
   setSetting: vi.fn(async () => undefined),
+  listAttachments: vi.fn(async () => [{ id: 81, file_name: '岩心.jpg', mime: 'image/jpeg', size_bytes: 3 }]),
+  getAttachment: vi.fn(async () => ({
+    id: 81,
+    file_name: '岩心.jpg',
+    mime: 'image/jpeg',
+    size_bytes: 3,
+    data_b64: 'YWJj',
+  })),
+  addAttachments: vi.fn(async () => undefined),
+  deleteAttachment: vi.fn(async () => undefined),
 }));
 vi.mock('../exports', () => ({
   writeSegmentExport: vi.fn(async () => 1234),
@@ -91,6 +101,7 @@ vi.mock('../../views/StatsView', () => ({
 // 写盘与备份相关的既有 IPC 全部替身化；断言仍要求 MCP 走同一批函数与同一套健康门槛
 vi.mock('../tauri', () => ({
   writeFileBytes: vi.fn(async () => undefined),
+  readFileBytes: vi.fn(async () => new Uint8Array([97, 98, 99]).buffer),
   isTauri: vi.fn(() => true),
   bundledTemplate: vi.fn(async () => new ArrayBuffer(8)),
   listFilesInDir: vi.fn(async () => ({ files: [{ path: 'rockcore-1.db', size_bytes: 10 }], truncated: false })),
@@ -178,11 +189,11 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 import { CONTROL_OPS, controlToolList, mountMcpBridge } from '../mcpOps';
 import { listProjectSegments } from '../../db/repos';
-import { setSetting } from '../../db/repos';
+import { addAttachments, deleteAttachment, listAttachments, setSetting } from '../../db/repos';
 import { writeSegmentExport } from '../exports';
 import { buildReportWorkbook } from '../../engine/reportExport';
 import { buildReportModel } from '../../engine/reportModel';
-import { listFilesInDir, stageRestore, verifyBackup, writeFileBytes } from '../tauri';
+import { listFilesInDir, readFileBytes, stageRestore, verifyBackup, writeFileBytes } from '../tauri';
 import { healthBlocker } from '../backup';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from '../columnChartExport';
 import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from '../sectionExport';
@@ -207,7 +218,10 @@ const CASES: Array<{
     | 'setSetting'
     | 'listFilesInDir'
     | 'stageRestore'
-    | 'writeFileBytes';
+    | 'writeFileBytes'
+    | 'listAttachments'
+    | 'addAttachments'
+    | 'deleteAttachment';
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -264,6 +278,10 @@ const CASES: Array<{
   { name: 'borehole_delete', args: { boreholeId: 3, expectNumber: 'ZK3' }, expect: 'removeBorehole' },
   { name: 'section_line_delete', args: { lineId: 11, expectName: 'K12 剖面' }, expect: 'removeProfileLine' },
   { name: 'section_boundary_delete', args: { boundaryId: 61, expectKind: 'line' }, expect: 'removeProfileBoundary' },
+  { name: 'attachment_list', args: {}, expectLib: 'listAttachments' },
+  { name: 'attachment_read', args: { attachmentId: 81, destPath: 'C:/o/岩心.jpg' }, expectLib: 'writeFileBytes' },
+  { name: 'attachment_add', args: { filePath: 'C:/o/编录.pdf' }, expectLib: 'addAttachments' },
+  { name: 'attachment_remove', args: { attachmentId: 81, expectFileName: '岩心.jpg' }, expectLib: 'deleteAttachment' },
   { name: 'template_download', args: { destPath: 'C:/o/模板.xlsx' }, expectLib: 'writeFileBytes' },
   {
     name: 'import_issues_export',
@@ -327,6 +345,9 @@ describe('控制类注册表逐条可行性', () => {
       if (c.expectLib === 'listFilesInDir') expect(listFilesInDir).toHaveBeenCalled();
       if (c.expectLib === 'stageRestore') expect(stageRestore).toHaveBeenCalled();
       if (c.expectLib === 'writeFileBytes') expect(writeFileBytes).toHaveBeenCalled();
+      if (c.expectLib === 'listAttachments') expect(listAttachments).toHaveBeenCalled();
+      if (c.expectLib === 'addAttachments') expect(addAttachments).toHaveBeenCalled();
+      if (c.expectLib === 'deleteAttachment') expect(deleteAttachment).toHaveBeenCalled();
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
   }
@@ -505,4 +526,16 @@ it('template_download 后缀写错必须抛错，且不落盘', async () => {
   const before = vi.mocked(writeFileBytes).mock.calls.length;
   await expect(op.run({ destPath: 'C:/o/模板.csv' })).rejects.toThrow(/\.xlsx/);
   expect(vi.mocked(writeFileBytes).mock.calls.length).toBe(before);
+});
+it('attachment_remove 文件名对不上必须中止；空文件不许入库', async () => {
+  const rm = CONTROL_OPS.find((o) => o.name === 'attachment_remove')!;
+  const before = vi.mocked(deleteAttachment).mock.calls.length;
+  await expect(rm.run({ attachmentId: 81, expectFileName: '别的照片.jpg' })).rejects.toThrow(/核对不一致/);
+  expect(vi.mocked(deleteAttachment).mock.calls.length).toBe(before);
+
+  const add = CONTROL_OPS.find((o) => o.name === 'attachment_add')!;
+  const beforeAdd = vi.mocked(addAttachments).mock.calls.length;
+  vi.mocked(readFileBytes).mockResolvedValueOnce(new ArrayBuffer(0));
+  await expect(add.run({ filePath: 'C:/o/空.pdf' })).rejects.toThrow(/空/);
+  expect(vi.mocked(addAttachments).mock.calls.length).toBe(beforeAdd);
 });

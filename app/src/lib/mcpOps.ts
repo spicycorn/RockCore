@@ -17,6 +17,10 @@ import {
   listProjectSegments,
   listSegments,
   setSetting,
+  addAttachments,
+  deleteAttachment,
+  getAttachment,
+  listAttachments,
   type BoreholeRow,
   type SegmentRow,
 } from '../db/repos';
@@ -32,7 +36,7 @@ import {
 import { parseSectionRadius, SECTION_RADIUS_KEY } from '../engine/sectionModel';
 import { parseHintHoles, STATS_HINT_HOLES_KEY } from '../engine/statsModel';
 import { writeFileBytes } from './tauri';
-import { isTauri, listFilesInDir, stageRestore, verifyBackup } from './tauri';
+import { isTauri, listFilesInDir, readFileBytes, stageRestore, verifyBackup } from './tauri';
 import { bundledTemplate } from './tauri';
 import { backupStamp, healthBlocker, healthSummary } from './backup';
 import { writeSegmentExport } from './exports';
@@ -245,6 +249,59 @@ function mcpBackupDir(): string {
   if (p === '') throw new Error('数据库路径未知，无法定位备份目录');
   const dir = p.replace(/[\\/][^\\/]+$/, '');
   return `${dir}/mcp-backups`;
+}
+
+/** 字节 → base64（分块处理，避免大文件一次性转换把栈与内存撑爆） */
+function bytesToBase64(bytes: Uint8Array): string {
+  let out = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    out += String.fromCharCode(...Array.from(bytes.subarray(i, i + chunk)));
+  }
+  return btoa(out);
+}
+
+/** base64 → 字节 */
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** 按扩展名给 MIME；认不出来就标成 octet-stream，不编造类型 */
+function guessMime(path: string): string {
+  const ext = (path.split('.').pop() || '').toLowerCase();
+  const map: Record<string, string> = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    pdf: 'application/pdf',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xls: 'application/vnd.ms-excel',
+    csv: 'text/csv',
+    txt: 'text/plain',
+    md: 'text/markdown',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    dwg: 'application/acad',
+  };
+  return map[ext] ?? 'application/octet-stream';
+}
+
+/** 附件相关工具的共同前置：库必须就绪，且必须有目标钻孔 */
+function attachmentTarget(boreholeId?: unknown): {
+  db: NonNullable<ReturnType<typeof useApp.getState>['db']>;
+  holeId: number;
+} {
+  const s = useApp.getState();
+  if (s.db == null) throw new Error('数据库尚未就绪');
+  const holeId = boreholeId == null ? s.boreholeId : Number(boreholeId);
+  if (holeId == null || Number.isNaN(holeId)) {
+    throw new Error('必须指定 boreholeId，或先在界面上用 borehole_select 选一个孔');
+  }
+  return { db: s.db, holeId };
 }
 
 export const CONTROL_OPS: ControlOp[] = [
@@ -902,6 +959,90 @@ export const CONTROL_OPS: ControlOp[] = [
       const bytes = new TextEncoder().encode(text);
       await writeFileBytes(out, bytes);
       return { path: out, bytes: bytes.byteLength };
+    },
+  },
+  {
+    name: 'attachment_list',
+    description:
+      '列出某个钻孔的附件（只给元信息：id、文件名、类型、大小、上传时间——不把二进制塞进对话）。说法：「ZK3 有哪些照片和 PDF」',
+    inputSchema: obj({ boreholeId: int('钻孔 id；省略＝当前钻孔') }),
+    requiredMode: 'read',
+    run: async ({ boreholeId }) => {
+      const { db, holeId } = attachmentTarget(boreholeId);
+      const rows = await listAttachments(db, holeId);
+      return { boreholeId: holeId, count: rows.length, attachments: rows };
+    },
+  },
+  {
+    name: 'attachment_read',
+    description:
+      '把一个附件写到指定路径（落盘给人看或用其它工具打开）。不把二进制回给调用方，避免上下文被图片/文档撑爆。说法：「把那张岩心照片导出来看看」',
+    inputSchema: obj({ attachmentId: int('附件 id（用 attachment_list 查）'), destPath: str('目标文件绝对路径') }, [
+      'attachmentId',
+      'destPath',
+    ]),
+    requiredMode: 'read',
+    run: async ({ attachmentId, destPath }) => {
+      const s = useApp.getState();
+      if (s.db == null) throw new Error('数据库尚未就绪');
+      const full = await getAttachment(s.db, Number(attachmentId));
+      if (full == null) throw new Error(`找不到附件 id=${attachmentId}（先用 attachment_list 确认）`);
+      const bytes = base64ToBytes(full.data_b64);
+      await writeFileBytes(String(destPath), bytes);
+      return { path: String(destPath), bytes: bytes.byteLength, fileName: full.file_name };
+    },
+  },
+  {
+    name: 'attachment_add',
+    description:
+      '把一个本机文件作为附件挂到指定钻孔（整批一个事务：要么全成要么全不入库）。需 data 档 + 已成功备份。说法：「把这份编录 PDF 挂到 ZK3 上」',
+    inputSchema: obj(
+      {
+        filePath: str('本机文件绝对路径'),
+        boreholeId: int('钻孔 id；省略＝当前钻孔'),
+        fileName: str('入库显示名；省略＝用文件名'),
+      },
+      ['filePath'],
+    ),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ filePath, boreholeId, fileName }) => {
+      if (!isTauri()) throw new Error('读本机文件要桌面版：浏览器开发模式访问不了文件系统');
+      const { db, holeId } = attachmentTarget(boreholeId);
+      const src = String(filePath);
+      const buf = await readFileBytes(src);
+      const bytes = new Uint8Array(buf);
+      if (bytes.byteLength === 0) throw new Error('文件是空的，不入库（避免留一个打不开的附件）');
+      const name = fileName == null ? src.split(/[\\/]/).pop() || src : String(fileName);
+      await addAttachments(db, holeId, [
+        { fileName: name, mime: guessMime(name), sizeBytes: bytes.byteLength, dataB64: bytesToBase64(bytes) },
+      ]);
+      return { boreholeId: holeId, fileName: name, bytes: bytes.byteLength };
+    },
+  },
+  {
+    name: 'attachment_remove',
+    description:
+      '删除一个附件（只删库里这一条附件记录，不动钻孔、回次与分段）。高危：必须回传与库里一致的文件名 expectFileName 做二次核对。需 data 档 + 已成功备份。说法：「那张糊掉的照片删掉」',
+    inputSchema: obj({ attachmentId: int('附件 id'), expectFileName: str('与库里完全一致的文件名（防误删）') }, [
+      'attachmentId',
+      'expectFileName',
+    ]),
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ attachmentId, expectFileName }) => {
+      const s = useApp.getState();
+      if (s.db == null) throw new Error('数据库尚未就绪');
+      const id = Number(attachmentId);
+      const full = await getAttachment(s.db, id);
+      if (full == null) throw new Error(`找不到附件 id=${id}（可能已删除），请先 attachment_list 再试`);
+      if (String(expectFileName) !== full.file_name) {
+        throw new Error(
+          `文件名核对不一致，已中止：你要删「${expectFileName}」，但 id=${id} 在库里是「${full.file_name}」`,
+        );
+      }
+      await deleteAttachment(s.db, id);
+      return { deleted: 'attachment', id, fileName: full.file_name };
     },
   },
   {

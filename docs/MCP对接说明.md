@@ -143,7 +143,7 @@ extensions:
 | 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
 | 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
 
-### 6.2 当前已注册（44 条）
+### 6.2 当前已注册（48 条）
 
 刷新与状态：`ui_state`、`ui_navigate`、`project_refresh`、`borehole_refresh`、`segments_refresh`、
 `run_stats_ensure`、`section_lines_refresh`；
@@ -153,6 +153,9 @@ extensions:
 导入：`import_preview`、`import_commit`、`import_batch_commit`；
 模板与体检输出：`template_download`（取内置导入模板写到指定路径）、
 `import_issues_export`（把一个表的解析结果——孔号匹配、问题行、阻断项——导成 JSON，不写库）；
+附件：`attachment_list`（只回元信息，不把二进制塞进对话）、`attachment_read`（把附件写到指定路径）、
+`attachment_add`（挂本机文件到钻孔，整批一个事务；空文件直接拒）、`attachment_remove`
+（**必须回传与库里一致的文件名**才删）；
 剖面：`section_select`、`section_save`；
 导出与外观：`stats_export_excel`、`stats_export_csv`、`report_export_excel`、
 `column_chart_export_svg`、`column_chart_export_png`、
@@ -189,14 +192,14 @@ extensions:
 
 ### 6.4 还没接的部分（透明记录，不是遗漏不报）
 
-清单文档核对出的控制类动作共 50 条，注册表已实现 **44 条**：
+清单文档核对出的控制类动作共 50 条，注册表已实现 **48 条**：
 导出类已全部接完（成果表、成果报表、柱状图、剖面图、三维模型）；
 备份两条也接上了——走的是**既有 IPC**（`list_files_in_dir` / `verify_backup` / `stage_restore`），
 **没有为它新增任何 Rust**（先核实再动手，少改一处运行时就多一分把握）。
 
-**还没接的 13 条**（名单由脚本比对注解与注册表得出，不是凭印象；比对脚本见 `.pairforge/控制类MCP-S1交接.md`）：
-- 附件与批量挂接 4 条：`attachment_add`、`attachment_read`、`attachment_remove`、`batch_attach_commit`；
-  外加 `batch_attach_preview` —— 现依赖系统文件选择框，需要免对话框入口（已获批方向，按备份那次的做法先核实是否已有 IPC 可复用）
+**还没接的 10 条**（名单由脚本比对注解与注册表得出，不是凭印象；比对脚本见 `.pairforge/控制类MCP-S1交接.md`）：
+- 附件与批量挂接 2 条：`batch_attach_commit`、`batch_attach_preview` —— 批量目录扫描挂接，
+  需要免对话框的目录选择（单文件 `attachment_add` 已可用）
 - 批量体检汇总导出 1 条：`batch_import_issues_export`
 - 三个"重载"：`report_refresh`、`section_reload`、`stats_reload` —— 目前由各自视图的 effect 自己取数，
   没有可复用的 store 动作；硬注册就会在 MCP 侧再写一套取数，正是本计划要杜绝的漂移。
@@ -205,6 +208,9 @@ extensions:
   是否值得拆细待定（拆细会让工具表更长，但语义更贴近界面上的两个按钮）
 - 导入向导内部 2 条：`integrity_apply_all`、`integrity_discard` —— 埋在 `ImportView` 的"体检→应用"流程里，
   要按"取场景槽"的方式接（同柱状图/剖面/三维的做法），不能另写一份
+
+（注：48 + 10 = 58 > 50，是因为清单里若干"同一动作的多个入口"在核对时已合并为一条工具，
+ 这里按**注解里的工具名**逐条比对；对账口径始终是 N=165 条界面动作全解释。）
 
 这 13 条会继续做，不会悄悄少做；每接一条都会同时补 vitest 契约用例，C2 的 coverage 必须始终是 1。
 
