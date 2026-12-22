@@ -95,7 +95,10 @@ const KEEP_DEV_DEPS = [
 
 function parseArgs(argv) {
   const out = {
-    out: join(APP_ROOT, 'src-tauri', 'evolve-runtime'),
+    // 随包目录改名：软件内 AI 工作台已删除，留下的只是"现场构建前端"的工具链，不再叫 evolve-runtime。
+    // 注意：**文件名与本脚本内 PROTECTED_APP_FILES 不许改**——repoTextGuards 用例钉住它与
+    // evolve/src/guard.ts 的 PROTECTED_FILES 一一对应，改名字会把既有用例弄红。
+    out: join(APP_ROOT, 'src-tauri', 'build-runtime'),
     cache: join(APP_ROOT, '.evolve-runtime-cache'),
     nodeDir: null,
     nodeVersion: process.version,
@@ -126,6 +129,14 @@ export function resolveSlimDeps() {
   const roots = new Set(Object.keys(appPkg.dependencies ?? {}));
   for (const name of KEEP_DEV_DEPS) {
     if ((appPkg.devDependencies ?? {})[name] != null) roots.add(name);
+  }
+  // 随包只带"改前端 + 出 dist"用得着的东西：测试与 AI 相关依赖一律不许混进来。
+  // 这是硬失败而不是警告——一旦哪天有人把 jsdom / 模型 SDK 加进 dependencies，
+  // 安装包会静默变大、随包里还会多出与"改软件"无关的运行时。
+  const BANNED = /^(jsdom|openai|@openai|@anthropic-ai|@langchain|langchain|ollama|ollama-js|torch|@huggingface|transformers)/;
+  const banned = [...roots].filter((n) => BANNED.test(n));
+  if (banned.length > 0) {
+    throw new Error(`E_STAGING_BANNED｜随包运行时不允许包含测试/AI 相关依赖：${banned.join(', ')}（要带请先在计划里另行申请）`);
   }
   const seen = new Set();
   const queue = [...roots];
