@@ -143,7 +143,7 @@ extensions:
 | 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
 | 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
 
-### 6.2 当前已注册（50 条）
+### 6.2 当前已注册（51 条，清单核定项全部收口）
 
 刷新与状态：`ui_state`、`ui_navigate`、`project_refresh`、`borehole_refresh`、`segments_refresh`、
 `run_stats_ensure`、`section_lines_refresh`；
@@ -158,6 +158,8 @@ extensions:
 （**必须回传与库里一致的文件名**才删）；
 批量挂接：`batch_attach_preview`（扫目录按孔号预览匹配，一个字节都不写）、
 `batch_attach_commit`（按孔号自动挂接；**对不上孔号的一律跳过并回报名单，绝不猜孔**）；
+批量体检导出：`batch_import_issues_export`（多个表的问题行汇总成 xlsx，与界面「导出问题清单」
+同一引擎函数与同一列样式；没有问题行时**不产出空文件**，改为明确报错）；
 剖面：`section_select`、`section_save`；
 导出与外观：`stats_export_excel`、`stats_export_csv`、`report_export_excel`、
 `column_chart_export_svg`、`column_chart_export_png`、
@@ -202,13 +204,11 @@ extensions:
 备份两条也接上了——走的是**既有 IPC**（`list_files_in_dir` / `verify_backup` / `stage_restore`），
 **没有为它新增任何 Rust**（先核实再动手，少改一处运行时就多一分把握）。
 
-**只剩 1 条未接**：`batch_import_issues_export`（批量体检的问题行汇总导出）。
-原因是两处实现埋在界面内部，直接注册就会写第二份，这是本计划禁止的：
-① `lib/issueExport.saveIssueWorkbook(rows)` 内部弹系统保存框（取消返回 null），没有"按指定路径落盘"的入口；
-② 问题行集合 `issueRows` 的构建逻辑在 `BatchImportDialog` 组件里。
-做法：给 `lib/issueExport` 加一个"按路径写出"的函数（现函数改成"弹框选路径 → 调它"），
-并把问题行构建抽成共用函数，界面与 MCP 同时复用，然后再注册工具。
-单文件版已有：`import_issues_export`（把一个表的解析结果导成 JSON，不写库）。
+**清单核定项已全部收口**：`batch_import_issues_export` 也接上了，而且**没有新增任何实现**——
+核对后发现两处"埋在组件里"的担心是多余的：问题行由引擎 `buildIssueList(preview)` 产出、
+清单字节由引擎 `buildIssueWorkbook(rows)` 产出（界面用的就是这两个），
+MCP 只是把"逐文件预览 → 引擎产清单 → 写到指定路径"串起来，因此不存在第二份口径。
+单文件版仍在：`import_issues_export`（把一个表的解析结果导成 JSON，不写库）。
 
 **5 个工具名按证据改判为"并入"**（注解里逐条写明证据与原验证口径，不是删掉不算）：
 - `section_reload` / `stats_reload` / `report_refresh` → 并入 `segments_refresh`：

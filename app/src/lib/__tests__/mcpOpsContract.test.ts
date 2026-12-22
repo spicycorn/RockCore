@@ -204,6 +204,7 @@ import { healthBlocker } from '../backup';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from '../columnChartExport';
 import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from '../sectionExport';
 import { borehole3dScene, writeBorehole3dDxf, writeBorehole3dPng } from '../borehole3dExport';
+import { buildIssueList } from '../../engine/excelImport';
 
 /** 每条工具 → 期望被调用的那个界面同款函数（这才是「不复制业务逻辑」的证据） */
 const CASES: Array<{
@@ -285,6 +286,11 @@ const CASES: Array<{
   { name: 'section_line_delete', args: { lineId: 11, expectName: 'K12 剖面' }, expect: 'removeProfileLine' },
   { name: 'section_boundary_delete', args: { boundaryId: 61, expectKind: 'line' }, expect: 'removeProfileBoundary' },
   { name: 'batch_attach_preview', args: { dir: 'C:/o/照片' }, expectLib: 'listFilesInDir' },
+  {
+    name: 'batch_import_issues_export',
+    args: { files: ['C:/o/a.xlsx', 'C:/o/b.xlsx'], destPath: 'C:/o/体检清单.xlsx' },
+    expectLib: 'writeFileBytes',
+  },
   { name: 'batch_attach_commit', args: { dir: 'C:/o/照片' }, expectLib: 'addAttachments' },
   { name: 'attachment_list', args: {}, expectLib: 'listAttachments' },
   { name: 'attachment_read', args: { attachmentId: 81, destPath: 'C:/o/岩心.jpg' }, expectLib: 'writeFileBytes' },
@@ -547,11 +553,26 @@ it('attachment_remove 文件名对不上必须中止；空文件不许入库', a
   await expect(add.run({ filePath: 'C:/o/空.pdf' })).rejects.toThrow(/空/);
   expect(vi.mocked(addAttachments).mock.calls.length).toBe(beforeAdd);
 });
+
+it('batch_import_issues_export 没有问题行时不产出空清单文件；没有文件时直接拒', async () => {
+  const op = CONTROL_OPS.find((o) => o.name === 'batch_import_issues_export')!;
+  const before = vi.mocked(writeFileBytes).mock.calls.length;
+  vi.mocked(buildIssueList).mockReturnValueOnce([]);
+  await expect(op.run({ files: ['C:/o/干净.xlsx'], destPath: 'C:/o/空.xlsx' })).rejects.toThrow(/没有可导出的问题行/);
+  await expect(op.run({ files: [], destPath: 'C:/o/x.xlsx' })).rejects.toThrow(/files 不能为空/);
+  await expect(op.run({ files: ['C:/o/a.xlsx'], destPath: 'C:/o/x.csv' })).rejects.toThrow(/\.xlsx/);
+  expect(vi.mocked(writeFileBytes).mock.calls.length).toBe(before);
+});
 // 批量挂接必须走界面同款真源：匹配器与读取校验都替身化，断言 MCP 调的就是它们
 vi.mock('../../engine/attachmentMatch', () => ({
   matchHoleByFileName: vi.fn(
     (fileName: string, numbers: string[]) => numbers.find((n) => fileName.includes(n)) ?? null,
   ),
+}));
+// 问题清单必须由引擎那两个真源产出（与界面「导出问题清单」同一函数），替身化后断言 MCP 调的就是它们
+vi.mock('../../engine/excelImport', () => ({
+  buildIssueList: vi.fn(() => [{ row: 3, level: 'error', text: '深度重叠' }]),
+  buildIssueWorkbook: vi.fn(async () => new Uint8Array([1, 2, 3])),
 }));
 vi.mock('../attachments', () => ({
   ATTACH_WRITE_BATCH: 5,

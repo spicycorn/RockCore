@@ -36,6 +36,7 @@ import {
 import { parseSectionRadius, SECTION_RADIUS_KEY } from '../engine/sectionModel';
 import { parseHintHoles, STATS_HINT_HOLES_KEY } from '../engine/statsModel';
 import { matchHoleByFileName } from '../engine/attachmentMatch';
+import { buildIssueList, buildIssueWorkbook, type IssueExportRow } from '../engine/excelImport';
 import { ATTACH_WRITE_BATCH, readAttachment } from './attachments';
 import { writeFileBytes } from './tauri';
 import { isTauri, listFilesInDir, readFileBytes, stageRestore, verifyBackup } from './tauri';
@@ -1171,6 +1172,60 @@ export const CONTROL_OPS: ControlOp[] = [
         failedSample: failed.slice(0, 50),
         skippedUnmatched: skipped.length,
         skippedSample: skipped.slice(0, 50),
+      };
+    },
+  },
+  {
+    name: 'batch_import_issues_export',
+    description:
+      '一次体检多个 Excel，把它们的问题行汇总导出成 xlsx（与界面「导出问题清单」用**同一个引擎函数**、同一套列与样式），不写库。' +
+      '说法：「这一批表都有哪些问题，出个 xlsx 给现场核对」',
+    inputSchema: obj(
+      {
+        files: { type: 'array', items: { type: 'string' }, description: 'xlsx 绝对路径列表（最多 200 个）' },
+        destPath: str('输出 xlsx 绝对路径，必须带 .xlsx 后缀'),
+      },
+      ['files', 'destPath'],
+    ),
+    requiredMode: 'read',
+    run: async ({ files, destPath }) => {
+      const out = String(destPath);
+      if (!out.toLowerCase().endsWith('.xlsx')) throw new Error('destPath 必须以 .xlsx 结尾');
+      const list = Array.isArray(files) ? files.map(String) : [];
+      if (list.length === 0) throw new Error('files 不能为空');
+      if (list.length > 200) throw new Error('一次最多 200 个文件，请分批导出（别把内存与耗时一口气吃掉）');
+      const s = useApp.getState();
+      const rows: IssueExportRow[] = [];
+      const perFile: Array<{ fileName: string; issues: number }> = [];
+      const failed: Array<{ fileName: string; reason: string }> = [];
+      for (const p of list) {
+        const fileName = p.split(/[\\/]/).pop() ?? p;
+        try {
+          const preview = await s.previewFile(p, 0);
+          const issues = buildIssueList(preview);
+          perFile.push({ fileName, issues: issues.length });
+          const holeNo = preview.boreholeNo ?? '';
+          for (const issue of issues) rows.push({ fileName, holeNo, issue });
+        } catch (ex) {
+          failed.push({ fileName, reason: ex instanceof Error ? ex.message : String(ex) });
+        }
+      }
+      // 与界面同口径：没有问题行就不产出空清单文件，改成明确报错
+      if (rows.length === 0) {
+        throw new Error(
+          `这批文件没有可导出的问题行（检查了 ${perFile.length} 个文件${failed.length > 0 ? `，另有 ${failed.length} 个打不开` : ''}）`,
+        );
+      }
+      const bytes = await buildIssueWorkbook(rows);
+      await writeFileBytes(out, bytes);
+      return {
+        path: out,
+        bytes: bytes.byteLength,
+        rows: rows.length,
+        filesChecked: perFile.length,
+        filesWithIssues: perFile.filter((f) => f.issues > 0).length,
+        failedCount: failed.length,
+        failedSample: failed.slice(0, 20),
       };
     },
   },
