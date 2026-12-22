@@ -12,14 +12,25 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useApp } from '../store/app';
-import { getSetting, listProjectSegments, listSegments, type BoreholeRow, type SegmentRow } from '../db/repos';
+import {
+  getSetting,
+  listProjectSegments,
+  listSegments,
+  setSetting,
+  type BoreholeRow,
+  type SegmentRow,
+} from '../db/repos';
 import { buildReportWorkbook } from '../engine/reportExport';
 import {
   buildReportModel,
   parseReportHeaderPrefs,
+  parseReportRowsPerPage,
+  REPORT_ROWS_PER_PAGE_KEY,
   REPORT_HEADER_PREFS_KEY,
   type ReportSignMode,
 } from '../engine/reportModel';
+import { parseSectionRadius, SECTION_RADIUS_KEY } from '../engine/sectionModel';
+import { parseHintHoles, STATS_HINT_HOLES_KEY } from '../engine/statsModel';
 import { writeFileBytes } from './tauri';
 import { writeSegmentExport } from './exports';
 import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from './columnChartExport';
@@ -186,6 +197,43 @@ function require3dScene() {
     );
   }
   return s;
+}
+
+/**
+ * 界面偏好写入：白名单 + **界面同款解析函数**校验后才落库。
+ *
+ * 红线（有意为之，别"顺手"扩大白名单）：
+ * - 判定阈值、判级表 F.0.4、F0.2 定名规则**不在白名单里**，本函数一律拒绝；
+ * - store 的 `applyConfig()` 会把**含阈值的整个规格配置**写库，所以它绝不能被注册成 MCP 工具，
+ *   否则等于给 agent 一个改判定口径的后门。
+ */
+async function updatePref(key: string, value: unknown) {
+  const s = useApp.getState();
+  if (s.db == null) throw new Error('数据库尚未就绪');
+  const raw = String(value);
+  switch (key) {
+    case 'reportRowsPerPage': {
+      const v = parseReportRowsPerPage(raw);
+      await setSetting(s.db, REPORT_ROWS_PER_PAGE_KEY, String(v));
+      return { key, value: v };
+    }
+    case 'sectionRadius': {
+      const v = parseSectionRadius(raw);
+      await setSetting(s.db, SECTION_RADIUS_KEY, String(v));
+      return { key, value: v };
+    }
+    case 'statsHintHoles': {
+      const v = parseHintHoles(raw);
+      const n = Array.isArray(v) ? v.length : Number(v);
+      await setSetting(s.db, STATS_HINT_HOLES_KEY, String(n));
+      return { key, value: n };
+    }
+    default:
+      // 白名单外一律拒绝：不给"顺手改口径"留任何口子
+      throw new Error(
+        `E_READONLY_SETTING｜不允许写入的设置键：${key}。判定阈值、判级表 F.0.4、F0.2 定名规则只读，任何权限档都改不动`,
+      );
+  }
 }
 
 export const CONTROL_OPS: ControlOp[] = [
@@ -633,6 +681,28 @@ export const CONTROL_OPS: ControlOp[] = [
       if (!p.toLowerCase().endsWith('.png')) throw new Error('destPath 必须以 .png 结尾');
       return writeBorehole3dPng(p, require3dScene().pngBytes());
     },
+  },
+  {
+    name: 'prefs_update',
+    description:
+      '改一个**界面偏好**（不是判定口径）。key 只接受这三项：reportRowsPerPage＝报表每页段数；' +
+      'sectionRadius＝剖面里孔的显示半径 m；statsHintHoles＝统计页提示用几个孔。' +
+      '值会按界面同一套解析函数校验后才落库。**判定阈值、判级表、F0.2 规则一律改不动**（不在白名单里，服务端直接拒绝）。说法：「报表每页改成 30 段」',
+    inputSchema: obj(
+      {
+        key: {
+          type: 'string',
+          enum: ['reportRowsPerPage', 'sectionRadius', 'statsHintHoles'],
+          description: '偏好名（白名单，别的键一律拒绝）',
+        },
+        value: { type: ['string', 'number'], description: '新值；按界面同款解析函数校验' },
+      },
+      ['key', 'value'],
+    ),
+    // 写的是库里的设置，所以按写类对待：需要 data 档且本轮已有成功备份（服务端判定）
+    requiredMode: 'data',
+    requiresBackup: true,
+    run: async ({ key, value }) => updatePref(String(key), value),
   },
   {
     name: 'settings_font_scale',

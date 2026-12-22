@@ -71,6 +71,7 @@ vi.mock('../../db/repos', () => ({
   listProjectSegments: vi.fn(async () => [{ id: 31, borehole_id: 3, seq: 1 }]),
   listSegments: vi.fn(async () => [{ id: 41, borehole_id: 3, seq: 1 }]),
   getSetting: vi.fn(async () => ''),
+  setSetting: vi.fn(async () => undefined),
 }));
 vi.mock('../exports', () => ({
   writeSegmentExport: vi.fn(async () => 1234),
@@ -89,6 +90,8 @@ vi.mock('../../engine/reportModel', () => ({
   buildReportModel: vi.fn((m: { signMode?: string }) => ({ ...m, rows: [{}, {}] })),
   parseReportHeaderPrefs: vi.fn(() => ({})),
   REPORT_HEADER_PREFS_KEY: 'report.headerPrefs',
+  parseReportRowsPerPage: vi.fn((raw: string) => Math.max(5, Number(raw) || 40)),
+  REPORT_ROWS_PER_PAGE_KEY: 'report.rowsPerPage',
 }));
 vi.mock('../../engine/reportExport', () => ({
   buildReportWorkbook: vi.fn(async () => new Uint8Array([1, 2, 3])),
@@ -155,6 +158,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 import { CONTROL_OPS, controlToolList, mountMcpBridge } from '../mcpOps';
 import { listProjectSegments } from '../../db/repos';
+import { setSetting } from '../../db/repos';
 import { writeSegmentExport } from '../exports';
 import { buildReportWorkbook } from '../../engine/reportExport';
 import { buildReportModel } from '../../engine/reportModel';
@@ -178,7 +182,8 @@ const CASES: Array<{
     | 'writeSectionSvg'
     | 'writeSectionPng'
     | 'writeBorehole3dDxf'
-    | 'writeBorehole3dPng';
+    | 'writeBorehole3dPng'
+    | 'setSetting';
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -230,6 +235,7 @@ const CASES: Array<{
   { name: 'section_export_dxf', args: { destPath: 'C:/o/剖面.dxf' }, expectLib: 'writeSectionDxf' },
   { name: 'section_export_svg', args: { destPath: 'C:/o/剖面.svg' }, expectLib: 'writeSectionSvg' },
   { name: 'section_export_png', args: { destPath: 'C:/o/剖面.png', dpi: 150 }, expectLib: 'writeSectionPng' },
+  { name: 'prefs_update', args: { key: 'reportRowsPerPage', value: 30 }, expectLib: 'setSetting' },
   { name: 'borehole3d_export_dxf', args: { destPath: 'C:/o/三维.dxf' }, expectLib: 'writeBorehole3dDxf' },
   { name: 'borehole3d_export_png', args: { destPath: 'C:/o/三维.png' }, expectLib: 'writeBorehole3dPng' },
   { name: 'settings_font_scale', args: { ratio: 1.15 }, expect: 'setFontScale' },
@@ -280,6 +286,7 @@ describe('控制类注册表逐条可行性', () => {
       if (c.expectLib === 'writeSectionPng') expect(writeSectionPng).toHaveBeenCalled();
       if (c.expectLib === 'writeBorehole3dDxf') expect(writeBorehole3dDxf).toHaveBeenCalled();
       if (c.expectLib === 'writeBorehole3dPng') expect(writeBorehole3dPng).toHaveBeenCalled();
+      if (c.expectLib === 'setSetting') expect(setSetting).toHaveBeenCalled();
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
   }
@@ -416,4 +423,12 @@ it('三维没在界面上显示时，两条导出都必须抛错且不写文件'
   await expect(png.run({ destPath: 'C:/o/a.png' })).rejects.toThrow(/三维/);
   expect(vi.mocked(writeBorehole3dDxf).mock.calls.length).toBe(beforeDxf);
   expect(vi.mocked(writeBorehole3dPng).mock.calls.length).toBe(beforePng);
+});
+it('判定口径类的键必须被拒绝（prefs_update 只认界面偏好白名单，不是配置后门）', async () => {
+  const op = CONTROL_OPS.find((o) => o.name === 'prefs_update')!;
+  const before = vi.mocked(setSetting).mock.calls.length;
+  for (const bad of ['threshold.rqd', 'classificationTable', 'f02Rules', 'config', 'applyConfig']) {
+    await expect(op.run({ key: bad, value: '1' })).rejects.toThrow(/E_READONLY_SETTING/);
+  }
+  expect(vi.mocked(setSetting).mock.calls.length).toBe(before);
 });

@@ -143,7 +143,7 @@ extensions:
 | 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
 | 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
 
-### 6.2 当前已注册（34 条）
+### 6.2 当前已注册（35 条）
 
 刷新与状态：`ui_state`、`ui_navigate`、`project_refresh`、`borehole_refresh`、`segments_refresh`、
 `run_stats_ensure`、`section_lines_refresh`；
@@ -155,7 +155,9 @@ extensions:
 导出与外观：`stats_export_excel`、`stats_export_csv`、`report_export_excel`、
 `column_chart_export_svg`、`column_chart_export_png`、
 `section_export_dxf`、`section_export_svg`、`section_export_png`、
-`borehole3d_export_dxf`、`borehole3d_export_png`、`settings_font_scale`。
+`borehole3d_export_dxf`、`borehole3d_export_png`、`settings_font_scale`；
+界面偏好：`prefs_update`（只认三个键：`reportRowsPerPage` / `sectionRadius` / `statsHintHoles`，
+按界面同款解析函数校验后才写库，按写类对待：需 `data` 档且已有成功备份）。
 
 柱状图两条比较特殊：它导出的是**屏幕上正在渲染的那几页**（所见即所导出，不在别处重画一份），
 所以要先 `ui_navigate` 到 `chart`（柱状图页签）并 `borehole_select`，等图真的画出来再调；
@@ -170,6 +172,9 @@ extensions:
 ### 6.3 永远不会有的工具（红线）
 
 - 判定阈值、判级表 F.0.4、F0.2 定名规则**只有读出口**（`thresholds_get` / `classification_table_get` / `f02_rules_get`），任何档都改不动；
+- 界面上"应用规格配置"那个动作（store 里的 `applyConfig`）会把**含阈值的整套配置**写库，
+  因此它**永远不会**成为 MCP 工具；`prefs_update` 用白名单实现，白名单外的键（包括任何阈值/判级表/规则类设置）
+  一律返回 `E_READONLY_SETTING`，且有回归用例逐个键试一遍；
 - **权限档切换、MCP 接入/撤销/自检**不进工具表——agent 不得自我提权，也不得把自己接进来；
 - 需要人点系统对话框的动作（打印、带确认框的删除/恢复）不注册：那类动作必须由人在界面上做。
 
