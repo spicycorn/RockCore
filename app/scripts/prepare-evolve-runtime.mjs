@@ -95,10 +95,14 @@ const KEEP_DEV_DEPS = [
 
 function parseArgs(argv) {
   const out = {
-    // 随包目录改名：软件内 AI 工作台已删除，留下的只是"现场构建前端"的工具链，不再叫 evolve-runtime。
-    // 注意：**文件名与本脚本内 PROTECTED_APP_FILES 不许改**——repoTextGuards 用例钉住它与
+    // 目录名保持 `evolve-runtime`（虽然软件内 AI 工作台已删、这里只剩前端构建运行时）。
+    // 原因是实测核实而非省事：Rust 侧按这个名字读资源——`main.rs:716-717`
+    // `resource_dir().join("evolve-runtime")`，再 `.join("source")` / `.join("initial-web")` / `node/node.exe`。
+    // 改名必须与那两行 Rust 常量**同批**改并真机验证首启播种，否则包里有目录、Rust 找另一个名字，
+    // 现场播种 web/ 与 evolve_env（`code_env`/`guard_run` 等工具的地基）会直接失效（用户裁定：先不改名）。
+    // 另：本脚本文件名与其中 PROTECTED_APP_FILES 不许改——repoTextGuards 用例钉住它与
     // evolve/src/guard.ts 的 PROTECTED_FILES 一一对应，改名字会把既有用例弄红。
-    out: join(APP_ROOT, 'src-tauri', 'build-runtime'),
+    out: join(APP_ROOT, 'src-tauri', 'evolve-runtime'),
     cache: join(APP_ROOT, '.evolve-runtime-cache'),
     nodeDir: null,
     nodeVersion: process.version,
