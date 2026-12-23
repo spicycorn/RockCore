@@ -3,7 +3,7 @@
  * 接到 guard 与 AI 工具上。所有外部依赖（invoke / 字节读写 / 列目录）可注入，单测用假 deps。
  *
  * 目录约定（Rust evolve_env 给绝对路径）：
- *   <软件根>/web/                   当前生效的前端（由本地静态服务加载）
+ *   <软件根>/web/                   当前生效的前端（经应用自注册的 rockcore:// 协议加载）
  *   <软件根>/web-backups/<id>/      每次部署前的 web/ 备份
  *   <资源>/evolve-runtime/source/   工作副本：app/（前端源码+精简 node_modules+tsconfig.guard.json）与 evolve/src
  *   <资源>/evolve-runtime/meta.json 随包基线（protectedHashes / sourceHashes）

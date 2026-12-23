@@ -38,12 +38,8 @@ mod control;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::thread;
 use tauri::Manager;
 
 /// 应用数据库：单连接 + 互斥锁（锁跨整个命令/事务，天然串行）。
@@ -638,8 +634,6 @@ fn apply_pending_restore(db: &Path) -> Option<String> {
 // evolve_reload 让主窗口跳到本地服务地址；evolve_restore_backup / evolve_prune_backups 负责回滚。
 
 const WEB_CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self' blob:; connect-src 'self' https: http:";
-static WEB_PORT: AtomicU16 = AtomicU16::new(0);
-
 /// 软件根目录（exe 同目录可写则用它；否则应用配置目录；都没有就当前目录）——与数据库位置同一口径。
 fn app_base_dir(app: &tauri::AppHandle) -> PathBuf {
     let appdata = app.path().app_config_dir().ok();
@@ -787,106 +781,80 @@ fn percent_decode(input: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-fn write_http(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
-    let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: {WEB_CSP}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(body);
-}
-
-fn handle_http(mut stream: TcpStream, root: &Path) {
-    let mut buf = [0u8; 8192];
-    let Ok(n) = stream.read(&mut buf) else {
-        return;
-    };
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let first = req.lines().next().unwrap_or("");
-    let mut parts = first.split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let target = parts.next().unwrap_or("/");
-    if method != "GET" && method != "HEAD" {
-        write_http(
-            &mut stream,
-            "405 Method Not Allowed",
-            "text/plain; charset=utf-8",
-            b"method not allowed",
-        );
-        return;
-    }
-    let path_only = target.split('?').next().unwrap_or("/");
-    let decoded = percent_decode(path_only);
-    let rel = decoded.trim_start_matches('/');
-    // 只允许 web 目录内的普通文件：拒绝 .. / 反斜杠，避免路径逃逸
+/// 把请求路径解析到 web 根目录下的一个**普通文件**；目录回落 `index.html`。
+///
+/// 这里是热更前端唯一的路径校验入口（原来手搓 HTTP 服务里的那份已合并进来），
+/// 避免两处规则各写一遍、日后漂移出一条能逃逸的。
+/// 拒绝：`..`、反斜杠（Windows 下可能拼出绝对路径）、以及 web 根之外的任何东西。
+fn web_asset(root: &Path, request_path: &str) -> Option<PathBuf> {
+    let decoded = percent_decode(request_path);
     if decoded.contains("..") || decoded.contains('\\') {
-        write_http(
-            &mut stream,
-            "400 Bad Request",
-            "text/plain; charset=utf-8",
-            b"bad path",
-        );
-        return;
+        return None;
     }
+    let rel = decoded.trim_start_matches('/');
     let rel_final = if rel.is_empty() || rel.ends_with('/') {
         format!("{rel}index.html")
     } else {
         rel.to_string()
     };
-    let file = root.join(&rel_final);
-    if !file.is_file() {
-        write_http(
-            &mut stream,
-            "404 Not Found",
-            "text/plain; charset=utf-8",
-            b"not found",
-        );
-        return;
-    }
-    match fs::read(&file) {
-        Ok(bytes) => {
-            let body: &[u8] = if method == "HEAD" { b"" } else { &bytes };
-            write_http(&mut stream, "200 OK", mime_of(&file), body);
-        }
-        Err(_) => write_http(
-            &mut stream,
-            "500 Internal Server Error",
-            "text/plain; charset=utf-8",
-            b"read failed",
-        ),
+    let file = root.join(rel_final);
+    file.is_file().then_some(file)
+}
+
+/// 统一的响应组装：带上与 `tauri.conf.json` 同源的 CSP，且一律不缓存——
+/// 缓存会让「热更是否生效、回滚是否退干净」变成不可判定的事。
+fn web_response(status: u16, content_type: &str, body: Vec<u8>) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{header, Response, StatusCode};
+    let mut resp = Response::new(body);
+    *resp.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+    let headers = resp.headers_mut();
+    headers.insert(header::CONTENT_TYPE, content_type.parse().expect("静态 content-type 常量"));
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        WEB_CSP.parse().expect("WEB_CSP 是合法头值"),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
+    );
+    resp
+}
+
+/// 自定义协议名。热更后的前端一律经它加载，**不再开回环 HTTP 端口**。
+///
+/// 为什么必须换掉 `http://127.0.0.1:<port>`：Tauri 2 把非本地来源判为远程来源，
+/// 远程来源只能使用 `capabilities` 里显式列出的权限；本应用的自定义命令
+/// （`db_execute` 等约 24 条）都不在其中，于是换上前端后立刻 `Command not allowed by ACL`、
+/// 界面卡在「初始化失败」。而**应用自己注册的协议属于本地来源**，
+/// 因此不需要往能力表里加任何一条授权（这是刻意的安全边界，不是省事）。
+const WEB_SCHEME: &str = "rockcore";
+
+/// 各平台 WebView 真正认的形态（Tauri 文档：macOS/iOS/Linux 用 `<scheme>://localhost`，
+/// Windows/Android 由 WebView 以 `http://<scheme>.localhost` 呈现自定义协议）。
+fn web_base_url() -> String {
+    if cfg!(any(windows, target_os = "android")) {
+        format!("http://{WEB_SCHEME}.localhost")
+    } else {
+        format!("{WEB_SCHEME}://localhost")
     }
 }
 
-fn start_web_server(web_dir: PathBuf) -> Option<u16> {
-    let listener = TcpListener::bind("127.0.0.1:0").ok()?;
-    let port = listener.local_addr().ok()?.port();
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            if let Ok(stream) = stream {
-                let root = web_dir.clone();
-                let _ = thread::Builder::new()
-                    .name("evolve-web".to_string())
-                    .spawn(move || handle_http(stream, &root));
-            }
-        }
-    });
-    Some(port)
+/// 自定义协议的根目录（可写 web/）
+fn web_root_of(app: &tauri::AppHandle) -> PathBuf {
+    PathBuf::from(evolve_env_of(app).web_dir)
 }
 
-/// 保证本地静态服务在跑（必要时先播种 web/）；返回可访问的 URL，不可用返回 None
-fn ensure_web_served(app: &tauri::AppHandle) -> Option<String> {
-    let port = WEB_PORT.load(Ordering::Relaxed);
-    if port != 0 {
-        return Some(format!("http://127.0.0.1:{port}/index.html"));
-    }
-    let env = evolve_env_of(app);
-    let web = PathBuf::from(&env.web_dir);
+/// 热更前端的入口 URL；`web/` 不可用且播种也失败时返回 None → 调用方回退内置 dist
+fn resolve_web_url(app: &tauri::AppHandle) -> Option<String> {
+    let web = web_root_of(app);
     if !web_ready(&web) && !seed_web_if_needed(app) {
         return None;
     }
-    let p = start_web_server(web)?;
-    WEB_PORT.store(p, Ordering::Relaxed);
-    Some(format!("http://127.0.0.1:{p}/index.html"))
+    Some(format!("{}/index.html", web_base_url()))
 }
 
 #[tauri::command]
@@ -896,13 +864,13 @@ fn evolve_env(app: tauri::AppHandle) -> EvolveEnv {
 
 #[tauri::command]
 fn evolve_serve(app: tauri::AppHandle) -> Result<String, String> {
-    ensure_web_served(&app)
+    resolve_web_url(&app)
         .ok_or_else(|| "还没有可用的前端（web/ 与随包种子都不可用）".to_string())
 }
 
 #[tauri::command]
 fn evolve_reload(app: tauri::AppHandle) -> Result<String, String> {
-    let url = ensure_web_served(&app)
+    let url = resolve_web_url(&app)
         .ok_or_else(|| "还没有可用的前端（web/ 与随包种子都不可用）".to_string())?;
     let win = app
         .get_webview_window("main")
@@ -1152,7 +1120,8 @@ fn evolve_window(
     external: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let url = match external {
-        Some(url) => tauri::WebviewUrl::External(tauri::Url::parse(&url)?),
+        // CustomProtocol 而不是 External：External 会被判成远程来源（见 WEB_SCHEME 注释）
+        Some(url) => tauri::WebviewUrl::CustomProtocol(tauri::Url::parse(&url)?),
         None => tauri::WebviewUrl::App("index.html".into()),
     };
     tauri::WebviewWindowBuilder::new(app, "main", url)
@@ -1202,6 +1171,18 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // 热更后的前端从这个协议加载（本地来源），不再依赖回环 HTTP 服务
+        .register_uri_scheme_protocol(WEB_SCHEME, move |ctx, request| {
+            let root = web_root_of(ctx.app_handle());
+            let target = request.uri().path();
+            match web_asset(&root, target) {
+                None => web_response(400, "text/plain; charset=utf-8", b"bad path".to_vec()),
+                Some(file) => match fs::read(&file) {
+                    Ok(bytes) => web_response(200, mime_of(&file), bytes),
+                    Err(_) => web_response(500, "text/plain; charset=utf-8", b"read failed".to_vec()),
+                },
+            }
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             // 控制类 MCP 调用的通道；起不来也不影响 GUI 本身（控制类会退化成 E_APP_NOT_RUNNING）
@@ -1231,7 +1212,7 @@ fn main() {
             let external = if cfg!(debug_assertions) {
                 None
             } else {
-                ensure_web_served(&handle)
+                resolve_web_url(&handle)
             };
             if let Err(err) = evolve_window(&handle, external) {
                 report_startup_failure(&handle, "创建主窗口失败", &err.to_string());
