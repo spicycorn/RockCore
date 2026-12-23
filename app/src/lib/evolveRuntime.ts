@@ -99,6 +99,24 @@ export function joinWin(dir: string, rel: string): string {
   return `${dir.replace(/[\\/]+$/, '')}\\${normalizeRelPath(rel).replace(/\//g, '\\')}`;
 }
 
+/**
+ * 规范化 `evolve_env` 回来的目录（装机实测形如 `\\?\C:\...\source`）。
+ *
+ * 为什么必须剥 `\\?\`：那是 Windows 的**逐字（verbatim）路径**，系统**不再规范化其中的 `/`**。
+ * 我们下游一律用 `joinWin()` 拼路径，它会留下 `/`（如 `\\?\...\source\evolve/src`），
+ * 于是目录打不开：`evolve_list` 失败 → `listDirSafe()` 把异常吞成 `[]` →
+ * `source_list` / `source_diff` 在装机上什么都看不见，守卫还把仍存在的 `evolve/src/**`
+ * 报成「被删除」、`guard_run` 第一步恒红（2026-12-23 真机复现：`source_list` 只回 8 条顶层文件）。
+ * 这里只做**表示层**规范化（去逐字前缀、统一分隔符、去尾部分隔符），不改任何判定逻辑与清单。
+ */
+export function normalizeWinPath(p: string): string {
+  const verbatim = '\\\\?\\';
+  let out = p;
+  if (out.startsWith('\\\\?\\UNC\\')) out = `\\\\${out.slice('\\\\?\\UNC\\'.length)}`;
+  else if (out.startsWith(verbatim)) out = out.slice(verbatim.length);
+  return out.replace(/\//g, '\\').replace(/\\+$/, '');
+}
+
 export function countSourceLines(text: string): number {
   return text.split(/\r?\n/).length;
 }
@@ -142,7 +160,18 @@ export function createEvolveRuntime(overrides: Partial<EvolveRuntimeDeps> = {}):
   const deps: EvolveRuntimeDeps = { ...defaultEvolveRuntimeDeps, ...overrides };
 
   async function envOf(): Promise<EvolveEnv> {
-    return deps.invoke<EvolveEnv>('evolve_env');
+    const raw = await deps.invoke<EvolveEnv>('evolve_env');
+    // 所有目录在这里就规范化掉，避免每个调用点各自处理（漏一处就复现装机的瞎眼问题）
+    return {
+      ...raw,
+      source_dir: normalizeWinPath(raw.source_dir),
+      app_dir: normalizeWinPath(raw.app_dir),
+      base_dir: normalizeWinPath(raw.base_dir),
+      node_path: normalizeWinPath(raw.node_path),
+      web_dir: normalizeWinPath(raw.web_dir),
+      backups_dir: normalizeWinPath(raw.backups_dir),
+      initial_web_dir: normalizeWinPath(raw.initial_web_dir),
+    };
   }
 
   async function readMeta(): Promise<EvolveMeta | null> {
