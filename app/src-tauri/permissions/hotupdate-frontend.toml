@@ -1,0 +1,45 @@
+# 热更前端所需的应用自定义命令白名单（**不用通配**，逐条列出）。
+#
+# 为什么需要这个文件：Tauri 2 把"非 app origin"的文档一律视为远程来源，只能用能力表里显式列出的权限；
+# 而应用自己的命令默认**没有**对应的权限标识（实测未声明前 schema 里 367 个标识没有任何一个属于本应用，
+# 于是热更后前端一调 `db_execute` 就报 `Command db_execute not allowed by ACL`）。
+# 声明本文件后 tauri-build 会生成 `__app-acl__` 与标识 `hotupdate-frontend`（实测 367 → 368），
+# 能力表再引用它。
+#
+# 清单依据：`app/src` 里对 `invoke(...)` 的全部实测调用（不是凭印象写的）。
+# 这些命令本来就被**出厂前端**（app origin，默认全放行）调用；这里给的是**同一套**，
+# 目的是让热更后的前端与出厂前端能力等同——这本来就是"现场热更"的定义，不额外扩大能力。
+# 真正的权限档闸门仍在 MCP 服务端（`mcp-policy.json` 由人配），本文件不涉及。
+[[permission]]
+identifier = "hotupdate-frontend"
+description = "允许热更后的前端（应用自注册协议 rockcore:// 在 Windows 上呈现为 http://rockcore.localhost）调用前端自身一直就在用的应用命令：数据库读写、模板与文件字节、附件目录枚举、备份与恢复、前端诊断日志、自进化运行时与控制通道回传。逐条列出、不用通配。"
+commands.allow = [
+  "db_execute",
+  "db_select",
+  "db_transaction",
+  "db_sizes",
+  "read_file_bytes",
+  "write_file_bytes",
+  "bundled_template",
+  "list_files_in_dir",
+  "backup_database",
+  "verify_backup",
+  "stage_restore",
+  "save_front_log",
+  "evolve_env",
+  "evolve_serve",
+  "evolve_reload",
+  "evolve_run",
+  "evolve_backups",
+  "evolve_deploy_web",
+  "evolve_restore_backup",
+  "evolve_prune_backups",
+  "mcp_resolve",
+  "detect_clients",
+  "policy_get",
+  "policy_set",
+  "audit_tail",
+  "install_client_config",
+  "uninstall_client_config",
+  "mcp_selftest",
+]

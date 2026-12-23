@@ -1,15 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口能力：系统对话框、外部程序打开、窗口关闭、自定义文件字节读写与数据库命令",
+  "description": "主窗口能力：系统对话框、外部程序打开、窗口关闭、自定义文件字节读写与数据库命令。remote.urls 只精确固定到热更前端自己的来源（应用自注册的 rockcore:// 协议在 Windows 上呈现为 http://rockcore.localhost），不使用通配端口；数据库等自定义命令仅经 hotupdate-frontend 这一条最小权限授予。",
   "windows": ["main"],
   "remote": {
-    "urls": ["http://127.0.0.1:*"]
+    "urls": ["http://rockcore.localhost/*", "rockcore://localhost/*"]
   },
   "permissions": [
     "core:default",
     "core:window:allow-close",
     "dialog:default",
-    "opener:default"
+    "opener:default",
+    "hotupdate-frontend"
   ]
 }
