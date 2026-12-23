@@ -62,10 +62,10 @@ rockcore.exe mcp --stdio
 | `batch_apply` | 批量应用参数 | `{scope,patch}` | `{affected}` | `E_PARAM` `E_MODE` `E_NO_BACKUP` | data | **是** |
 | `recompute` | 一键重算 | `{projectId 或 holeId}` | `{recomputed,elapsedMs}` | `E_MODE` `E_NO_BACKUP` | data | **是** |
 | `export_report` | 导出成果表 Excel | `{projectId,destDir}` | `{path,bytes}` | `E_MODE` `E_NO_BACKUP` `E_IO` | data | **是** |
-| `workspace_patch` | 改工作副本源码 | `{path,patch}` | `{path,diffSummary}` | `E_PROTECTED` `E_MODE` | code | 是 |
+| `source_patch` | 改工作副本源码（`oldText` 须恰好出现一次） | `{path,oldText,newText}` | `{path,snapshotDir,stamp}` | `E_PATCH_MISS` `E_PATCH_AMBIGUOUS` `E_PROTECTED` `E_MODE` | code | 是 |
 | `guard_run` | 跑四步门禁 | `{}` | `{protectedHash,tsc,goldenHash,build,pass}` | `E_GUARD` | code | 否 |
-| `evolution_apply` | 应用前端热更 | `{backupId}` | `{applied,backupId}` | `E_GUARD` `E_MODE` | code | **是** |
-| `evolution_rollback` | 回滚到某备份 | `{backupId}` | `{restored}` | `E_NOT_FOUND` | code | 否 |
+| `web_apply` | 应用前端热更（先备份再换入并触发重载） | `{keep?}` | `{applied,backupId,bytes,pruned}` | `E_GUARD_NOT_GREEN` `E_MODE` | code | **是** |
+| `web_rollback` | 把前端退回某次备份 | `{backupId}` | `{restored,backupId}` | `E_CONTROL_FAILED`（含"这个备份不完整"） | code | 否 |
 
 ### 实现状态（2026-12-21 实测，以 `tools/list` 为准）
 
@@ -76,8 +76,9 @@ rockcore.exe mcp --stdio
 | ✅ 已实现并端到端验证 | `capability_list`、`mode_get`、`version_get`、`db_health`、`logs_read`、`project_list`、`borehole_list`、`segments_get`、`stats_get`、`backup_now`、`segment_update` | 副本库上跑通：只读取到真实数值；`segment_update` 在 data 档且已备份时确实改到了 `rqd` |
 | ⚠️ 已在 `tools/list` 里声明，但调用返回 `E_NOT_IMPLEMENTED` | `validate_import`、`classification_table_get`、`template_get`、`import_commit`、`batch_apply`、`recompute`、`export_report` | 保留声明是为了让客户端能看到接口形状与所需档；**下一步补实现**，调用不会有任何副作用 |
 
-> 变更说明（本轮）：原先同样挂在"未实现"里的 `workspace_patch`、`guard_run`、`evolution_apply`、`evolution_rollback`
-> 已从 Rust 的占位声明中删除，改由**前端注册表以真实动作实现**（见第 6 章的"改软件"类工具）。
+> 变更说明（本轮）：原先同样挂在"未实现"里的那几条，当时用的是软件内工作台的旧名
+> （`workspace_patch`、`guard_run`、`evolution_apply`、`evolution_rollback`），现已从 Rust 的占位声明中删除，
+> 改由**前端注册表以真实动作实现**，对外名分别是 `source_patch`、`guard_run`、`web_apply`、`web_rollback`（见第 6 章的"改软件"类工具）。
 > 之所以要删而不是同名新增：`control.rs` 的 `merge_tools` 是直接 append 不去重，
 > 两边同名会让 `tools/list` 出现两个同名工具，违反 MCP 规范。
 | ❌ 表里写了但当前没有 | `project_get` | 未进 `tools/list`；需要时按同一形状补 |
@@ -88,7 +89,7 @@ rockcore.exe mcp --stdio
 
 **参数校验**：`tools/list` 会原样返回；未列出的字段被拒绝（`additionalProperties:false`），避免拼错参数静默生效。错误码在 `isError` 结果的 `text` 与 `structuredContent.code` 两处都给。
 
-**保护清单**：`src/engine/{integrity,classify,classificationTable,f02Rules,config,enums,statsModel}.ts`、`scripts/perfBaseline.mjs` 与其哈希基线 `perfBaseline.hash.json`，在任何档下都需**显式解锁**才允许 `workspace_patch`，且若改动导致判定数值变化，`guard_run` 的黄金哈希一步会红、`evolution_apply` 不生效。
+**保护清单**：`src/engine/{integrity,classify,classificationTable,f02Rules,config,enums,statsModel}.ts`、`scripts/perfBaseline.mjs` 与其哈希基线 `perfBaseline.hash.json`，在任何档下都需**显式解锁**才允许 `source_patch` / `source_write`，且若改动导致判定数值变化，`guard_run` 的黄金哈希一步会红、`web_apply` 不生效。
 
 ## 4. 各家 agent 的最小配置样例
 
@@ -177,15 +178,33 @@ extensions:
 所以在 MCP 侧又收紧一层（只加不减，未改 `guard.ts`——它的清单被既有用例钉着与 prepare 脚本一一对应）。
 `source_patch` 只在 `oldText` **恰好出现一次**时才改：找不到报 `E_PATCH_MISS`、多处报 `E_PATCH_AMBIGUOUS`，绝不猜改哪一处。
 
-> **当前状态（重要，请先看这条再决定要不要接这条路）**：`web_apply` / `web_backups` / `web_rollback` 这三条
-> 现场热更工具**已接线但暂不可用**——真机验证发现一个阻塞性缺陷：前端一旦从 `web/` 服务起来，
-> 主窗口会以 `WebviewUrl::External(http://127.0.0.1:<随机端口>)` 加载（`app/src-tauri/src/main.rs:1150-1158`），
-> Tauri 2 视之为**远程来源**，只允许 `app/src-tauri/capabilities/default.json` 里显式列出的权限，
-> 而那份能力表未放行自定义命令 `db_execute`，导致**全新安装会卡在「初始化失败」**。
-> 因此随包**暂不带前端种子**（新装继续走 `WebviewUrl::App` 本地加载，与现网行为一致）。
-> 影响：`source_*` 与 `guard_run` / `build_frontend` 可用（改代码、过门禁、出 dist），
-> 但**改完无法在现场让新前端生效**；要让热更成立，须先修「远程来源下的命令授权」。
-> 该缺陷与修法由后续计划处理，修好并真机验证前，本节这三条请按"未交付"对待。
+> **当前状态：这三条已交付，并在装机上取到可核对的证据**（`web_apply` / `web_backups` / `web_rollback`）。
+>
+> **前端怎么被加载**：应用**自己注册**一条 URI 协议 `rockcore`（`register_uri_scheme_protocol`），
+> 窗口用 `WebviewUrl::CustomProtocol` 指向它，`web/` 里的产物由这条协议按请求读盘返回
+> （路径校验只有一个入口：拒 `..` 与反斜杠、目录回落 `index.html`、只允许普通文件；
+> 响应统一带 `no-store`，保证"新前端是否生效、回滚是否退干净"在文件系统层面可核对）。
+> **原先手搓的 TCP 静态 HTTP 服务已删除**——它把窗口变成 `WebviewUrl::External(127.0.0.1:端口)`，
+> 那条路在 Tauri 2 里必然是远程来源，且多开一个本机端口毫无必要。
+> 注意：**上面那条"只绑 127.0.0.1 随机端口"说的是 MCP 控制桥**（`mcp-bridge.json`），与前端加载无关，仍然保留。
+>
+> **能力表**：热更前端所在 origin 仍是**非 app origin**（Tauri 只认自己的 `http://tauri.localhost`），
+> 所以要显式授权，这一步是刻意的、不是遗漏。授权被做成**收窄 + 精确固定**：
+> `remote.urls` 从 `http://127.0.0.1:*`（端口通配，且是给已删除的那个静态服务留的、后来无主）
+> 改为 `http://rockcore.localhost/*` 与 `rockcore://localhost/*`；
+> 命令授权只经一条**逐条枚举、不用通配**的应用权限 `hotupdate-frontend`
+> （定义在 `app/src-tauri/permissions/hotupdate-frontend.toml`，内容 = 出厂前端本来就在调用的那些命令，
+> 目的是让热更前端与出厂前端能力等同）。CSP、窗口配置、`local` 字段未改。
+> **MCP 侧的权限档（`mcp-policy.json`，由人在软件侧配置）不受此影响，agent 无法自行提权。**
+>
+> **装机取证口径**（`node .pairforge/hotupdate-report-check.mjs`，12 项）：改源码 → `guard_run` 四步 →
+> `build_frontend` → `web_apply`（返回 `backupId`）→ 在装机 `web/assets/index-*.js` 里读到**纯 ASCII 且有副作用**的标记 →
+> 再上线一个**不同**标记（B）→ `web_rollback({backupId})` → 产物**回到 A 且不再含 B**、实例仍可应答。
+> 反例（`guard-negative-check`）：改判定、伪造产物、构建失败三种情况都被拒且无副作用。
+>
+> 随包仍**不带前端种子**：全新安装的 `web/` 不存在，此时走 `WebviewUrl::App` 内置加载（与现网一致）；
+> 首次 `web_apply` 没有"上一版"可备份，因此**首次上线后立刻 `web_rollback` 会如实报"这个备份不完整"**——
+> 这是语义而非缺陷，要有得退必须先成功上线过一次。
 
 剖面：`section_select`、`section_save`；
 导出与外观：`stats_export_excel`、`stats_export_csv`、`report_export_excel`、
