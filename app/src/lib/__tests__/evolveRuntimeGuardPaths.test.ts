@@ -8,9 +8,20 @@
  *
  * 这几条用例复刻的是**装机同款输入**，所以先跑必须红；修好（`envOf()` 里一次性规范化路径）才转绿。
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// 钉住 invoke 的**参数名**：Tauri v2 把 Rust 的 snake_case 形参映射成 camelCase，
+// 传 `max_depth` 会让命令因缺参失败，而调用方把异常吞成 [] —— 这就是装机目录扫描全空的真根因。
+const sent: { cmd: string; args?: Record<string, unknown> }[] = [];
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (cmd: string, args?: Record<string, unknown>) => {
+    sent.push({ cmd, args });
+    return Promise.resolve({ files: [], truncated: false });
+  },
+}));
 
 import { createEvolveRuntime } from '../evolveRuntime';
+import { listFilesInDir } from '../tauri';
 
 const SOURCE_VERBATIM = '\\\\?\\C:\\install\\evolve-runtime\\source';
 
@@ -103,5 +114,12 @@ describe('装机逐字路径（\\\\?\\）不能让目录枚举失灵', () => {
     const paths = snap.map((e) => e.path);
     expect(paths).toContain('evolve/src/agent.ts');
     expect(paths).not.toContain('evolve/src/guard.ts');
+  });
+  it('发给 list_files_in_dir 的参数必须是 camelCase（这次的真根因，必须被钉住）', async () => {
+    sent.length = 0;
+    await listFilesInDir('C:\\x\\source\\evolve\\src', 8, 4000);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].cmd).toBe('list_files_in_dir');
+    expect(Object.keys(sent[0].args ?? {}).sort()).toEqual(['dir', 'maxDepth', 'maxFiles']);
   });
 });

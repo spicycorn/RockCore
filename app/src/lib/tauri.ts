@@ -46,7 +46,13 @@ export interface DirListing {
  * 参数名用 snake_case 直接对上 Rust 形参，避免依赖驼峰自动转换。
  */
 export function listFilesInDir(dir: string, maxDepth: number, maxFiles: number): Promise<DirListing> {
-  return invoke<DirListing>('list_files_in_dir', { dir, max_depth: maxDepth, max_files: maxFiles });
+  // Tauri v2 的 invoke 参数默认按 **camelCase** 映射到 Rust 的 snake_case 形参
+  // （Rust：`fn list_files_in_dir(dir, max_depth, max_files)`）。
+  // 之前这里传 `max_depth`/`max_files`，命令因缺参直接失败；`evolveRuntime.listDirSafe()` 又把异常
+  // 吞成 `[]`，于是装机上任何目录扫描都静默返回空——`source_list` 只剩 8 条不需要列目录的顶层文件，
+  // 守卫把仍存在的 `evolve/src/**` 报成「被删除」，`guard_run` 第一步恒红（2026-12-23 真机复现）。
+  // 这一行是本文件唯一的多参数 invoke，所以这个错误此前从没被别的调用暴露过。
+  return invoke<DirListing>('list_files_in_dir', { dir, maxDepth, maxFiles });
 }
 
 /** 当前是否运行在 Tauri 桌面壳内（开发期浏览器里为 false） */
