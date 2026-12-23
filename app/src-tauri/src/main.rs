@@ -626,12 +626,16 @@ fn apply_pending_restore(db: &Path) -> Option<String> {
 }
 
 // ─────────────────────── 阶段 5：自进化（前端热更运行时）───────────────────────
-// 前端不再只能来自内置 dist：启动时若可写目录下的 web/ 可用，就由本进程在 127.0.0.1 随机端口
-// 起一个只读静态服务并让主窗口加载它（仅 release；dev 仍走 devUrl）。
-// web/ 缺失或损坏时，先用随包种子的前端（evolve-runtime/source/initial-web）播种；播不了就回退
-// 内置 dist（窗口仍用 WebviewUrl::App）。AI 改的是 source/app 工作副本，门禁过了之后
+// 前端有两个来源，按优先级：可写目录下的 `web/`（经**应用自注册的 `rockcore` 协议**读盘返回，
+// 窗口用 `WebviewUrl::CustomProtocol` 指向它），以及内置 dist（`WebviewUrl::App`，打进 exe）。
+// 原先在 127.0.0.1 随机端口起手搓 TCP 静态服务、再用 `WebviewUrl::External` 加载的做法已删除：
+// 那条路在 Tauri 2 里必然是远程来源，而且多开一个本机端口没有必要性。
+// `web/` 缺失时用随包种子（evolve-runtime/source/initial-web）播种；播种也失败就回退内置 dist。
+// **加载前必须过完整性自证**（见 verify_web_tree）：清单缺失或任一文件哈希不符 → 不加载磁盘这份，
+// 回退内置 dist 并写日志（fail closed）。清单在播种 / 上线 / 回滚成功后由本进程当场生成。
+// AI 改的是 source/app 工作副本；门禁（guard_run）全绿且 build_frontend 成功后，
 // evolve_deploy_web 把该工作副本构建出的 dist 整体换进 web/（先把旧 web/ 备份到 web-backups/<id>/），
-// evolve_reload 让主窗口跳到本地服务地址；evolve_restore_backup / evolve_prune_backups 负责回滚。
+// evolve_reload 让主窗口重新加载该协议地址；evolve_restore_backup / evolve_prune_backups 负责回滚。
 
 const WEB_CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self' blob:; connect-src 'self' https: http:";
 /// 软件根目录（exe 同目录可写则用它；否则应用配置目录；都没有就当前目录）——与数据库位置同一口径。
@@ -648,6 +652,97 @@ fn app_base_dir(app: &tauri::AppHandle) -> PathBuf {
 
 fn web_ready(dir: &Path) -> bool {
     dir.join("index.html").is_file() && dir.join("assets").is_dir()
+}
+
+/// 完整性自证的清单文件名（放在 `web/` 里，与被校验文件同级）
+const WEB_MANIFEST: &str = "web-manifest.json";
+
+/// 单个文件的 SHA-256（十六进制小写）；读不到返回 None
+fn sha256_of_file(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let bytes = fs::read(path).ok()?;
+    let mut h = Sha256::new();
+    h.update(&bytes);
+    Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// 递归收集相对路径（以 `/` 分隔，跨平台一致）；清单自身不参与自证
+fn walk_web_files(root: &Path, prefix: &str, out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+        if p.is_dir() {
+            walk_web_files(&p, &rel, out);
+        } else if p.is_file() && rel != WEB_MANIFEST {
+            out.push(rel);
+        }
+    }
+}
+
+/// 为 `root` 当场生成清单。播种 / 上线 / 回滚成功后立刻调用——**清单与被校验的内容同源同时产生**，
+/// 否则"自证"会变成校验一份来自别处的旧账。
+fn write_web_manifest(root: &Path) -> Result<(), String> {
+    let mut rels = Vec::new();
+    walk_web_files(root, "", &mut rels);
+    rels.sort();
+    let mut map = serde_json::Map::new();
+    for rel in &rels {
+        let hex = sha256_of_file(&root.join(rel)).ok_or_else(|| format!("生成清单时读不到文件：{rel}"))?;
+        map.insert(rel.clone(), serde_json::Value::String(hex));
+    }
+    let doc = serde_json::json!({ "algorithm": "sha256", "count": rels.len(), "files": map });
+    let body = serde_json::to_vec_pretty(&doc).map_err(|e| format!("清单序列化失败：{e}"))?;
+    fs::write(root.join(WEB_MANIFEST), body).map_err(|e| format!("写清单失败：{e}"))
+}
+
+/// 加载前自证（fail closed）：清单必须存在，且**双向**对得上——
+/// 清单里的每个文件都读得到且哈希一致；磁盘上也不许有清单没记的文件。
+/// 注意这不是防篡改（能写这个目录的人也能改清单），而是防"无声不一致"：
+/// 半截热更、误删、被换掉的文件都会在这里被拒，并退回内置 dist。
+fn verify_web_tree(root: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(root.join(WEB_MANIFEST))
+        .map_err(|_| "缺少 web-manifest.json，无法自证前端完整性".to_string())?;
+    let doc: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("web-manifest.json 解析失败：{e}"))?;
+    let map = doc
+        .get("files")
+        .and_then(|f| f.as_object())
+        .ok_or_else(|| "清单缺少 files 字段".to_string())?;
+    let mut listed: Vec<String> = map.keys().cloned().collect();
+    listed.sort();
+    for rel in &listed {
+        let got = sha256_of_file(&root.join(rel)).ok_or_else(|| format!("清单登记的文件读不到：{rel}"))?;
+        if map[rel.as_str()].as_str() != Some(got.as_str()) {
+            return Err(format!("哈希不符：{rel}"));
+        }
+    }
+    let mut on_disk = Vec::new();
+    walk_web_files(root, "", &mut on_disk);
+    if on_disk.len() != listed.len() {
+        let extra: Vec<&String> = on_disk.iter().filter(|p| !listed.iter().any(|l| l == *p)).collect();
+        return Err(format!(
+            "存在清单未登记的文件（共 {} 个，示例：{}）",
+            extra.len(),
+            extra.iter().next().map(|s| s.as_str()).unwrap_or("-")
+        ));
+    }
+    Ok(())
+}
+
+/// 完整性判定结果落盘，方便装机后一眼看出"这次到底加载的是磁盘那份还是内置那份、为什么"
+fn web_integrity_note(app: &tauri::AppHandle, line: &str) {
+    let dir = app_base_dir(app).join("logs");
+    let _ = fs::create_dir_all(&dir);
+    if let Ok(mut f) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("web-integrity.log"))
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "{line}");
+    }
 }
 
 fn clear_dir(dir: &Path) -> Result<(), String> {
@@ -733,7 +828,11 @@ fn seed_web_if_needed(app: &tauri::AppHandle) -> bool {
         return false;
     }
     let _ = clear_dir(&web);
-    copy_dir_all(&seed, &web).is_ok() && web_ready(&web)
+    if !(copy_dir_all(&seed, &web).is_ok() && web_ready(&web)) {
+        return false;
+    }
+    // 刚播下的这份就是当前内容，当场生成清单（不依赖出包时的旧账）
+    write_web_manifest(&web).is_ok()
 }
 
 fn mime_of(path: &Path) -> &'static str {
@@ -852,8 +951,15 @@ fn web_root_of(app: &tauri::AppHandle) -> PathBuf {
 fn resolve_web_url(app: &tauri::AppHandle) -> Option<String> {
     let web = web_root_of(app);
     if !web_ready(&web) && !seed_web_if_needed(app) {
+        web_integrity_note(app, "回退内置 dist：web/ 不可用且随包种子也不可用");
         return None;
     }
+    // 加载前自证：对不上就不用这份、回退内置 dist（宁可旧，不可来路不明）
+    if let Err(reason) = verify_web_tree(&web) {
+        web_integrity_note(app, &format!("回退内置 dist：完整性自证未通过 —— {reason}"));
+        return None;
+    }
+    web_integrity_note(app, "使用 web/ 这份前端（完整性自证通过）");
     Some(format!("{}/index.html", web_base_url()))
 }
 
@@ -1016,6 +1122,10 @@ fn evolve_deploy_web(app: tauri::AppHandle, backup_id: String) -> Result<u64, St
     if !web_ready(&web) {
         return Err("部署后 web/ 不完整（index.html 或 assets/ 缺失）".to_string());
     }
+    // 刚换进来的这份就是当前内容：当场生成清单并立刻自证一遍（读不到的文件、锁住的写入都会在这里暴露）
+    write_web_manifest(&web)?;
+    verify_web_tree(&web).map_err(|e| format!("部署后完整性自证未通过（已换入但不可信）：{e}"))?;
+    web_integrity_note(&app, "web_apply：换入成功，清单已重建且自证通过");
     Ok(bytes)
 }
 
@@ -1032,6 +1142,16 @@ fn evolve_restore_backup(app: tauri::AppHandle, id: String) -> Result<(), String
     copy_dir_all(&src, &web)?;
     if !web_ready(&web) {
         return Err("回滚后 web/ 不完整".to_string());
+    }
+    // 回滚回来的这份应当与当初备份时写下的清单一致：先按旧账核对（能查出备份被截断/半截复制）。
+    // 只有"早期备份里没有清单"这种兼容情况才补写一份，绝不拿补写掩盖真实不符。
+    match verify_web_tree(&web) {
+        Ok(()) => web_integrity_note(&app, &format!("web_rollback：回滚内容与备份清单一致（id={id}）")),
+        Err(e) if e.starts_with("缺少 web-manifest.json") => {
+            write_web_manifest(&web)?;
+            web_integrity_note(&app, &format!("web_rollback：旧备份无清单，已按回滚内容补写（id={id}）"));
+        }
+        Err(e) => return Err(format!("回滚后完整性自证未通过：{e}")),
     }
     Ok(())
 }
@@ -1167,6 +1287,33 @@ fn main() {
     // 且与主程序共用同一个 rusqlite 与同一个 SQLite 文件，不会出现第二套数据访问。
     if std::env::args().any(|a| a == "mcp") {
         std::process::exit(mcp::serve());
+    }
+    // 定位"GUI 在 web_apply 之后自行退出"用：把 panic 的文案与位置落到 exe 同目录 logs/panic.log。
+    // 只加 hook：不改变 panic 之后的退出语义（不会把"会退"改成"不退"），那需要另行决策。
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let path = dir.join("logs").join("panic.log");
+            std::panic::set_hook(Box::new(move |info| {
+                let _ = fs::create_dir_all(&path);
+                if let Some(parent) = path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let loc = info
+                    .location()
+                    .map(|l| format!("{}:{}", l.file(), l.line()))
+                    .unwrap_or_else(|| "未知位置".to_string());
+                let msg = info
+                    .payload()
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| info.payload().downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_else(|| "非字符串 panic".to_string());
+                if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+                    use std::io::Write;
+                    let _ = writeln!(f, "panic @ {loc}\n{msg}\n");
+                }
+            }));
+        }
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

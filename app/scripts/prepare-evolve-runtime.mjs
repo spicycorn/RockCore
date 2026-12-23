@@ -428,13 +428,42 @@ async function main() {
     }
   }
   copyDir(join(REPO_ROOT, 'evolve', 'src'), join(outEvolve, 'src'));
-  // **暂不带前端种子**（D-9 裁定：先止血）。原因不是体积，而是真机查到的阻塞性缺陷：
-  // web/ 一旦可用，`main.rs:1150-1158` 就用 `WebviewUrl::External(http://127.0.0.1:<随机端口>)` 建主窗口；
-  // Tauri 2 视之为**远程来源**，远程来源只能使用 `capabilities/default.json` 显式列出的权限，
-  // 而那份能力表没有放行自定义命令 `db_execute` → 前端初始化直接 `Command db_execute not allowed by ACL`，
-  // **全新安装会卡在「初始化失败」打不开**。现网正常只因为早期包没这颗种子、永远走 `WebviewUrl::App` 本地加载。
-  // 热更通道（远程来源下的命令授权）另开计划专修；修好并真机验证通过之前，这里不许把种子放回包里。
-  console.log('  · 跳过前端种子（远程加载路径的命令授权未修：capabilities/default.json 未放行自定义命令）');
+  // **随包前端种子（D-2 裁定恢复）**：全新安装就从可写 `web/` 经应用自注册协议加载，
+  // 与热更后的加载路径完全一致（不再出现"出厂一条路、热更另一条路"）。
+  // 代价与补偿要写清：出厂前端因此变成磁盘上可读写的文件，所以加载前必须过完整性自证
+  // （`main.rs` 的 `verify_web_tree`：清单缺失 / 哈希不符 / 有未登记文件 → 不加载这份、回退内置 dist 并写日志）。
+  // 清单不在这里生成：由应用**首次播种时当场**对实际落盘内容生成，避免"出包一份账、装机另一份账"。
+  const outInitialWeb = join(args.out, 'source', 'initial-web');
+  const distDir = join(REPO_ROOT, 'app', 'dist');
+  if (!existsSync(join(distDir, 'index.html')) || !existsSync(join(distDir, 'assets'))) {
+    // 种子必须与本次构建同源：拿不到 dist 就停下，绝不拿上一轮的旧产物充当出厂前端
+    console.error(`✗ 找不到前端构建产物（${distDir} 下缺 index.html 或 assets/）：请先构建再出包`);
+    process.exit(1);
+  }
+  mkdirSync(outInitialWeb, { recursive: true });
+  // 陈旧即停：prepare 是在 `tauri build` 之前单独跑的，`dist` 可能是上一轮的产物。
+  // 只要源码里有任何文件比 dist 新，就把停下——绝不把旧前端当作出厂前端悄悄发出去。
+  const newestMtime = (d) => {
+    let m = 0;
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const full = join(d, e.name);
+      const v = e.isDirectory() ? newestMtime(full) : statSync(full).mtimeMs;
+      if (v > m) m = v;
+    }
+    return m;
+  };
+  const srcNewest = Math.max(newestMtime(join(REPO_ROOT, 'app', 'src')), statSync(join(REPO_ROOT, 'app', 'index.html')).mtimeMs);
+  const distMtime = statSync(join(distDir, 'index.html')).mtimeMs;
+  if (srcNewest > distMtime) {
+    console.error(
+      `✗ app/dist 比源码陈旧（dist ${new Date(distMtime).toISOString()} < 源码 ${new Date(srcNewest).toISOString()}）：先跑 npm run build 再 prepare`,
+    );
+    process.exit(1);
+  }
+  copyDir(distDir, outInitialWeb);
+  const countSeed = (d) =>
+    readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? countSeed(join(d, e.name)) : 1), 0);
+  console.log(`  ✓ 前端种子已随包：${countSeed(outInitialWeb)} 个文件（来自 app/dist）`);
   // 守卫的 tsc 只查源码不查测试（测试依赖 vitest/jsdom 不进安装包）：生成一份排除 __tests__ 的 tsconfig
   writeFileSync(
     join(outApp, 'tsconfig.guard.json'),

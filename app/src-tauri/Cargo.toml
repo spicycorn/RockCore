@@ -19,6 +19,9 @@ tauri-plugin-dialog = "~2.8.2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# 加载前自证（web/ 完整性清单）用；该 crate 已在 Cargo.lock 里（被 tauri 侧传递依赖带入），
+# 这里只是把已在构建树中的库声明为直接依赖，不引入任何新的第三方代码。
+sha2 = "0.10"
 # 自管 SQLite 单连接（替代 tauri-plugin-sql 连接池，见 main.rs 顶部说明）。
 # bundled：把 SQLite 编译进 exe，不依赖系统库，任何 Windows 机器构建/运行结果一致。
 rusqlite = { version = "0.40", features = ["bundled"] }
