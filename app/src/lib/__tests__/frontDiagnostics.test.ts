@@ -110,10 +110,13 @@ describe('捕获与缓冲', () => {
   it('console.error 被包一层，同时原始输出仍然发生（不能被我们吞掉）', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     uninstall = installFrontDiagnostics({ send, flushCount: 1000 });
-    console.error('渲染炸了 7.25');
+    // 这条用例验的是「数字会被脱敏成 «小数»」，所以探针必须是数字；但短数字会被行首的
+    // ISO 时间戳撞上（实测 04:50:37.259 里就含 `7.25`，那次断言就被**时间戳**判红，与脱敏无关）。
+    // 取一个时间戳里不可能出现的长小数：脱敏照样命中，时间戳永远撞不上。
+    console.error('渲染炸了 8231749.5');
     expect(diagnosticsSnapshot()).toContain('[console]');
-    expect(diagnosticsSnapshot()).not.toContain('7.25');
-    expect(spy).toHaveBeenCalledWith('渲染炸了 7.25');
+    expect(diagnosticsSnapshot()).not.toContain('8231749.5');
+    expect(spy).toHaveBeenCalledWith('渲染炸了 8231749.5');
   });
 
   it('卸载后不再捕获', () => {
