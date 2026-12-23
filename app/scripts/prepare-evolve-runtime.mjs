@@ -270,15 +270,13 @@ async function main() {
     }
   }
   copyDir(join(REPO_ROOT, 'evolve', 'src'), join(outEvolve, 'src'));
-  // 首次启动播种 web/ 用的前端种子（Rust 读资源 evolve-runtime/source/initial-web）：
-  // 只在 app/dist 已构建时才有；没有也不影响（Rust 回退内置 dist）
-  const initialWeb = join(APP_ROOT, 'dist');
-  if (existsSync(join(initialWeb, 'index.html'))) {
-    copyDir(initialWeb, join(outApp, '..', 'initial-web'));
-    console.log('  ✓ 前端种子（source/initial-web）');
-  } else {
-    console.log('  ⚠ app/dist 还没构建：没有前端种子（先 npm run build 再跑本脚本才有）');
-  }
+  // **暂不带前端种子**（D-9 裁定：先止血）。原因不是体积，而是真机查到的阻塞性缺陷：
+  // web/ 一旦可用，`main.rs:1150-1158` 就用 `WebviewUrl::External(http://127.0.0.1:<随机端口>)` 建主窗口；
+  // Tauri 2 视之为**远程来源**，远程来源只能使用 `capabilities/default.json` 显式列出的权限，
+  // 而那份能力表没有放行自定义命令 `db_execute` → 前端初始化直接 `Command db_execute not allowed by ACL`，
+  // **全新安装会卡在「初始化失败」打不开**。现网正常只因为早期包没这颗种子、永远走 `WebviewUrl::App` 本地加载。
+  // 热更通道（远程来源下的命令授权）另开计划专修；修好并真机验证通过之前，这里不许把种子放回包里。
+  console.log('  · 跳过前端种子（远程加载路径的命令授权未修：capabilities/default.json 未放行自定义命令）');
   // 守卫的 tsc 只查源码不查测试（测试依赖 vitest/jsdom 不进安装包）：生成一份排除 __tests__ 的 tsconfig
   writeFileSync(
     join(outApp, 'tsconfig.guard.json'),

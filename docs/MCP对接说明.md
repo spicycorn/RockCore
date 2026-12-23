@@ -176,6 +176,17 @@ extensions:
 实测发现那份清单**不含** `package.json` / `tauri.conf.json` / 依赖与 CI / schema 这些硬约束禁区，
 所以在 MCP 侧又收紧一层（只加不减，未改 `guard.ts`——它的清单被既有用例钉着与 prepare 脚本一一对应）。
 `source_patch` 只在 `oldText` **恰好出现一次**时才改：找不到报 `E_PATCH_MISS`、多处报 `E_PATCH_AMBIGUOUS`，绝不猜改哪一处。
+
+> **当前状态（重要，请先看这条再决定要不要接这条路）**：`web_apply` / `web_backups` / `web_rollback` 这三条
+> 现场热更工具**已接线但暂不可用**——真机验证发现一个阻塞性缺陷：前端一旦从 `web/` 服务起来，
+> 主窗口会以 `WebviewUrl::External(http://127.0.0.1:<随机端口>)` 加载（`app/src-tauri/src/main.rs:1150-1158`），
+> Tauri 2 视之为**远程来源**，只允许 `app/src-tauri/capabilities/default.json` 里显式列出的权限，
+> 而那份能力表未放行自定义命令 `db_execute`，导致**全新安装会卡在「初始化失败」**。
+> 因此随包**暂不带前端种子**（新装继续走 `WebviewUrl::App` 本地加载，与现网行为一致）。
+> 影响：`source_*` 与 `guard_run` / `build_frontend` 可用（改代码、过门禁、出 dist），
+> 但**改完无法在现场让新前端生效**；要让热更成立，须先修「远程来源下的命令授权」。
+> 该缺陷与修法由后续计划处理，修好并真机验证前，本节这三条请按"未交付"对待。
+
 剖面：`section_select`、`section_save`；
 导出与外观：`stats_export_excel`、`stats_export_csv`、`report_export_excel`、
 `column_chart_export_svg`、`column_chart_export_png`、
