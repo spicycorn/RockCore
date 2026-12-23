@@ -127,6 +127,154 @@ const readPkg = (name) => {
   return JSON.parse(readFileSync(p, 'utf8'));
 };
 
+/**
+ * 「包名 → 源目录」索引。
+ *
+ * 为什么必须做：npm 会把某些依赖**只装在包自己的 node_modules 里**（嵌套安装）。
+ * 只按顶层 `node_modules/<name>` 找，会漏掉这类包及其依赖，随包闭包就缺件——
+ * 2026-12-23 装机实测正是这样：`lazystream/node_modules/readable-stream` 需要
+ * `process-nextick-args`，顶层没有它，于是 `require('exceljs')` 在装机上直接崩，
+ * 守卫第三步（判定数值黄金哈希）必红。
+ */
+function buildPkgIndex() {
+  const index = new Map();
+  const walk = (dir, depth) => {
+    if (depth > 6) return;
+    let entries = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith('.')) continue;
+      const full = join(dir, e.name);
+      if (e.name === 'node_modules') {
+        walk(full, depth + 1);
+        continue;
+      }
+      if (e.name.startsWith('@')) {
+        let scopes = [];
+        try {
+          scopes = readdirSync(full, { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const s of scopes) {
+          if (!s.isDirectory()) continue;
+          const key = `${e.name}/${s.name}`;
+          if (!index.has(key)) index.set(key, join(full, s.name));
+          walk(join(full, s.name), depth + 1);
+        }
+        continue;
+      }
+      if (!index.has(e.name)) index.set(e.name, full);
+      walk(full, depth + 1);
+    }
+  };
+  walk(join(APP_ROOT, 'node_modules'), 0);
+  return index;
+}
+
+let pkgIndex = null;
+/** 优先顶层，找不到再回落到嵌套位置（Node 自己也是这么往上一层层找的） */
+function srcPkgDir(name) {
+  const direct = pkgDir(name);
+  if (existsSync(join(direct, 'package.json'))) return direct;
+  if (pkgIndex == null) pkgIndex = buildPkgIndex();
+  return pkgIndex.get(name) ?? null;
+}
+
+const readJsonSafe = (p) => {
+  try {
+    return JSON.parse(readFileSync(p, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+/** 某个包**自带**的 node_modules 下的包目录（嵌套安装）；这些包会随 copyDir 一起拷走 */
+function nestedPkgDirs(dir) {
+  const nm = join(dir, 'node_modules');
+  if (!existsSync(nm)) return [];
+  const out = [];
+  let entries = [];
+  try {
+    entries = readdirSync(nm, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    if (e.name.startsWith('@')) {
+      for (const s of readdirSync(join(nm, e.name), { withFileTypes: true })) {
+        if (s.isDirectory()) out.push(join(nm, e.name, s.name));
+      }
+      continue;
+    }
+    out.push(join(nm, e.name));
+  }
+  return out;
+}
+
+/**
+ * 静态闭包校验：按 Node 真实的解析顺序（自己 → 逐级往上找 node_modules）检查每个依赖能不能被找到。
+ *
+ * 为什么不用 `require()` 探针：staging 产物在仓库里面，Node 会**沿目录往上逃进 `app/node_modules`
+ * 全量树**，于是"产物里能跑"是假绿（2026-12-23 我就被骗过一次：产物里 perf 绿、装机上必崩）。
+ * 静态校验只在暂存树内部解析，不受祖先目录污染。
+ */
+function verifyClosure(outModules) {
+  const problems = [];
+  const dirs = [];
+  const collect = (dir) => {
+    let entries = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const full = join(dir, e.name);
+      if (e.name === 'node_modules') {
+        collect(full);
+        continue;
+      }
+      if (e.name.startsWith('@')) {
+        for (const s of readdirSync(full, { withFileTypes: true })) if (s.isDirectory()) dirs.push(join(full, s.name));
+        continue;
+      }
+      dirs.push(full);
+      collect(full);
+    }
+  };
+  collect(outModules);
+  for (const pd of dirs) {
+    const meta = readJsonSafe(join(pd, 'package.json'));
+    if (!meta) continue;
+    const deps = [...Object.keys(meta.dependencies ?? {}), ...Object.keys(meta.optionalDependencies ?? {})];
+    for (const dep of deps) {
+      let cur = pd;
+      let found = false;
+      for (let hop = 0; hop < 14 && !found; hop += 1) {
+        const cand = join(dirname(cur), 'node_modules', ...dep.split('/'));
+        if (existsSync(join(cand, 'package.json'))) {
+          found = true;
+          break;
+        }
+        const up = dirname(cur);
+        if (up === cur) break;
+        cur = up;
+      }
+      // 源树里 npm 压根没装这个依赖（未安装的 optional/peer），运行时也不会需要它，不算缺件
+      if (!found && srcPkgDir(dep) != null)
+        problems.push(`${pd.slice(outModules.length + 1).replace(/\\/g, '/')} → ${dep}`);
+    }
+  }
+  return [...new Set(problems)].sort();
+}
+
 /** 计算精简依赖闭包（顶层包名集合） */
 export function resolveSlimDeps() {
   const appPkg = JSON.parse(readFileSync(join(APP_ROOT, 'package.json'), 'utf8'));
@@ -151,7 +299,8 @@ export function resolveSlimDeps() {
   while (queue.length > 0) {
     const name = queue.shift();
     if (seen.has(name)) continue;
-    const pkg = readPkg(name);
+    const srcDir = srcPkgDir(name);
+    const pkg = srcDir == null ? null : JSON.parse(readFileSync(join(srcDir, 'package.json'), 'utf8'));
     if (pkg == null) {
       missing.push(name);
       continue;
@@ -164,6 +313,15 @@ export function resolveSlimDeps() {
     }
     for (const dep of next) {
       if (!seen.has(dep)) queue.push(dep);
+    }
+    // 嵌套安装的包**自带**的依赖不会经"按名字解析"进来（同名会命中顶层那份不同版本），
+    // 但那份嵌套包会被 copyDir 整块拷走，所以它的依赖必须也进闭包，否则装机上 Cannot find module。
+    for (const nested of nestedPkgDirs(srcDir)) {
+      const nmeta = readJsonSafe(join(nested, 'package.json'));
+      if (!nmeta) continue;
+      for (const dep of [...Object.keys(nmeta.dependencies ?? {}), ...Object.keys(nmeta.optionalDependencies ?? {})]) {
+        if (!seen.has(dep)) queue.push(dep);
+      }
     }
   }
   for (const name of missing) seen.delete(name);
@@ -306,9 +464,27 @@ async function main() {
   const outModules = join(outApp, 'node_modules');
   for (const name of names) {
     const dest = join(outModules, ...name.split('/'));
-    if (!existsSync(dest)) copyDir(pkgDir(name), dest);
+    if (existsSync(dest)) continue;
+    // 嵌套安装的包要按索引回落查找，否则会静默漏拷（装机上表现为 Cannot find module）
+    const src = srcPkgDir(name);
+    if (src == null) {
+      console.log(`  ⚠ 源树里找不到包，跳过：${name}`);
+      continue;
+    }
+    copyDir(src, dest);
   }
   console.log(`  ✓ 精简依赖 ${names.length} 个包`);
+
+  // 闭包完整性校验：光看包数量与体积发现不了"少一个传递依赖"。
+  // 这里做**静态**校验（只在暂存树内按 Node 的解析顺序逐级往上找），
+  // 不用 require() 探针——暂存树在仓库里，Node 会往上逃进 app/node_modules 全量树，那是假绿。
+  const broken = verifyClosure(outModules);
+  if (broken.length > 0) {
+    throw new Error(
+      `E_STAGING_CLOSURE｜随包依赖闭包不完整（共 ${broken.length} 处，示例：${broken.slice(0, 4).join('; ')}）`,
+    );
+  }
+  console.log('  ✓ 依赖闭包静态校验（暂存树内每个依赖都能按 Node 规则解析到）');
 
   // 随包基线（守卫用）：受保护文件哈希 + 全部源码哈希/行数（diff 摘要用；行数口径与前端 countSourceLines 一致）
   const walk = (dir, rel, out) => {
