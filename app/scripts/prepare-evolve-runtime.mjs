@@ -285,7 +285,16 @@ async function main() {
         extends: './tsconfig.app.json',
         compilerOptions: { tsBuildInfoFile: './node_modules/.tmp/tsconfig.guard.tsbuildinfo' },
         include: ['src', '../evolve/src'],
-        exclude: ['src/**/__tests__/**', 'src/**/*.test.ts', 'src/**/*.test.tsx'],
+        // 守卫的 tsc 不看任何测试：随包依赖里没有 vitest（BANNED 闸明确禁止测试运行时进包），
+        // 所以两边的测试都必须排掉，否则装机上 `guard_run` 会在第二步报
+        // `error TS2307: Cannot find module 'vitest'`（2026-12-23 装机实测正是这样）。
+        exclude: [
+          'src/**/__tests__/**',
+          'src/**/*.test.ts',
+          'src/**/*.test.tsx',
+          '../evolve/src/__tests__/**',
+          '../evolve/src/**/*.test.ts',
+        ],
       },
       null,
       2,
