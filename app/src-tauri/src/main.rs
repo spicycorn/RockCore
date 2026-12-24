@@ -683,7 +683,7 @@ fn walk_web_files(root: &Path, prefix: &str, out: &mut Vec<String>) {
 
 /// 为 `root` 当场生成清单。播种 / 上线 / 回滚成功后立刻调用——**清单与被校验的内容同源同时产生**，
 /// 否则"自证"会变成校验一份来自别处的旧账。
-fn write_web_manifest(root: &Path) -> Result<(), String> {
+fn write_web_manifest(root: &Path, app_version: &str) -> Result<(), String> {
     let mut rels = Vec::new();
     walk_web_files(root, "", &mut rels);
     rels.sort();
@@ -692,7 +692,14 @@ fn write_web_manifest(root: &Path) -> Result<(), String> {
         let hex = sha256_of_file(&root.join(rel)).ok_or_else(|| format!("生成清单时读不到文件：{rel}"))?;
         map.insert(rel.clone(), serde_json::Value::String(hex));
     }
-    let doc = serde_json::json!({ "algorithm": "sha256", "count": rels.len(), "files": map });
+    // appVersion 是"这份前端属于哪个程序版本"的凭据：没有它，升级后旧的 web/ 会永远遮住新内置 dist，
+    // 而且一切看起来正常（清单哈希自洽 → 自证通过）。见 resolve_web_url 的版本对齐分支。
+    let doc = serde_json::json!({
+        "algorithm": "sha256",
+        "appVersion": app_version,
+        "count": rels.len(),
+        "files": map
+    });
     let body = serde_json::to_vec_pretty(&doc).map_err(|e| format!("清单序列化失败：{e}"))?;
     fs::write(root.join(WEB_MANIFEST), body).map_err(|e| format!("写清单失败：{e}"))
 }
@@ -832,7 +839,33 @@ fn seed_web_if_needed(app: &tauri::AppHandle) -> bool {
         return false;
     }
     // 刚播下的这份就是当前内容，当场生成清单（不依赖出包时的旧账）
-    write_web_manifest(&web).is_ok()
+    write_web_manifest(&web, &app.package_info().version.to_string()).is_ok()
+}
+
+/// 读清单里登记的程序版本；缺字段/读不到返回 None（老版本包遗留也算 None）
+fn web_manifest_app_version(root: &Path) -> Option<String> {
+    let text = fs::read_to_string(root.join(WEB_MANIFEST)).ok()?;
+    let doc: serde_json::Value = serde_json::from_str(&text).ok()?;
+    doc.get("appVersion")?.as_str().map(|s| s.to_string())
+}
+
+/// 用随包种子重铺 `web/`：程序升级后，磁盘上那份旧前端必须被当前版本的种子顶掉。
+/// 与首次播种同一条路（清空 → 复制 → 当场按实际落盘内容生成清单），铺不动就返回 false，
+/// 由调用方回退内置 dist —— **绝不允许"铺一半继续用旧的"**。
+fn restock_web_from_seed(app: &tauri::AppHandle) -> bool {
+    let env = evolve_env_of(app);
+    let seed = PathBuf::from(&env.initial_web_dir);
+    let web = PathBuf::from(&env.web_dir);
+    if !web_ready(&seed) {
+        return false;
+    }
+    if clear_dir(&web).is_err() {
+        return false;
+    }
+    if !(copy_dir_all(&seed, &web).is_ok() && web_ready(&web)) {
+        return false;
+    }
+    write_web_manifest(&web, &app.package_info().version.to_string()).is_ok() && verify_web_tree(&web).is_ok()
 }
 
 fn mime_of(path: &Path) -> &'static str {
@@ -958,6 +991,26 @@ fn resolve_web_url(app: &tauri::AppHandle) -> Option<String> {
     if let Err(reason) = verify_web_tree(&web) {
         web_integrity_note(app, &format!("回退内置 dist：完整性自证未通过 —— {reason}"));
         return None;
+    }
+    // 版本对齐：磁盘这份前端必须属于**当前这个程序版本**。清单缺 appVersion（老包遗留）
+    // 或与程序版本不一致（升级后残留的旧前端）→ 用随包种子重铺；铺不动就回退内置 dist。
+    // 不这么做的话，升级后旧 web/ 会永远遮住 exe 里新的内置 dist，而且哈希自洽、一切"看着正常"。
+    let want = app.package_info().version.to_string();
+    let have = web_manifest_app_version(&web);
+    if have.as_deref() != Some(want.as_str()) {
+        web_integrity_note(
+            app,
+            &format!("web/ 前端版本 {:?} 与程序版本 {want} 不一致 → 用随包种子重铺", have),
+        );
+        if !restock_web_from_seed(app) {
+            web_integrity_note(app, &format!("重铺失败（随包种子不可用）→ 回退内置 dist（不用版本落后的 web/）"));
+            return None;
+        }
+        if let Err(reason) = verify_web_tree(&web) {
+            web_integrity_note(app, &format!("重铺后自证未通过 → 回退内置 dist：{reason}"));
+            return None;
+        }
+        web_integrity_note(app, &format!("已重铺为程序版本 {want} 的随包前端"));
     }
     web_integrity_note(app, "使用 web/ 这份前端（完整性自证通过）");
     Some(format!("{}/index.html", web_base_url()))
@@ -1123,7 +1176,8 @@ fn evolve_deploy_web(app: tauri::AppHandle, backup_id: String) -> Result<u64, St
         return Err("部署后 web/ 不完整（index.html 或 assets/ 缺失）".to_string());
     }
     // 刚换进来的这份就是当前内容：当场生成清单并立刻自证一遍（读不到的文件、锁住的写入都会在这里暴露）
-    write_web_manifest(&web)?;
+    // 热更换上去的前端算**当前程序版本**：它就是用这个版本的工具链从工作副本构建出来的。
+    write_web_manifest(&web, &app.package_info().version.to_string())?;
     verify_web_tree(&web).map_err(|e| format!("部署后完整性自证未通过（已换入但不可信）：{e}"))?;
     web_integrity_note(&app, "web_apply：换入成功，清单已重建且自证通过");
     Ok(bytes)
@@ -1148,7 +1202,7 @@ fn evolve_restore_backup(app: tauri::AppHandle, id: String) -> Result<(), String
     match verify_web_tree(&web) {
         Ok(()) => web_integrity_note(&app, &format!("web_rollback：回滚内容与备份清单一致（id={id}）")),
         Err(e) if e.starts_with("缺少 web-manifest.json") => {
-            write_web_manifest(&web)?;
+            write_web_manifest(&web, &app.package_info().version.to_string())?;
             web_integrity_note(&app, &format!("web_rollback：旧备份无清单，已按回滚内容补写（id={id}）"));
         }
         Err(e) => return Err(format!("回滚后完整性自证未通过：{e}")),
