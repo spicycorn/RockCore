@@ -452,7 +452,10 @@ async function main() {
     }
     return m;
   };
-  const srcNewest = Math.max(newestMtime(join(REPO_ROOT, 'app', 'src')), statSync(join(REPO_ROOT, 'app', 'index.html')).mtimeMs);
+  const srcNewest = Math.max(
+    newestMtime(join(REPO_ROOT, 'app', 'src')),
+    statSync(join(REPO_ROOT, 'app', 'index.html')).mtimeMs,
+  );
   const distMtime = statSync(join(distDir, 'index.html')).mtimeMs;
   if (srcNewest > distMtime) {
     console.error(
