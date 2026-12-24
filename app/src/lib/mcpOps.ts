@@ -47,7 +47,7 @@ import {
   snapshotSource,
   stampOf,
 } from './codeWork';
-import { writeFileBytes } from './tauri';
+import { dbSizes, writeFileBytes } from './tauri';
 import { isTauri, listFilesInDir, readFileBytes, stageRestore, verifyBackup } from './tauri';
 import { bundledTemplate } from './tauri';
 import { backupStamp, healthBlocker, healthSummary } from './backup';
@@ -255,9 +255,19 @@ async function updatePref(key: string, value: unknown) {
   }
 }
 
+/** 库路径的唯一真源在 Rust（`resolve_db_path`）。
+ *  界面 store 里那份 `dbStatus.dbPath` 只是缓存：没人打开过库、或本轮还没刷新过，它就是空串。
+ *  快照与备份的落点不能建立在"界面恰好显示过"之上（D-4=A），所以缓存为空就直接问 Rust 一次。 */
+async function currentDbPath(): Promise<string> {
+  const cached = useApp.getState().dbStatus?.dbPath ?? '';
+  if (cached !== '') return cached;
+  const fresh = await dbSizes();
+  return fresh.dbPath ?? '';
+}
+
 /** MCP 侧备份目录口径：与 Rust `backup_now` 的默认落点一致（库文件同级的 mcp-backups/） */
-function mcpBackupDir(): string {
-  const p = useApp.getState().dbStatus?.dbPath ?? '';
+async function mcpBackupDir(): Promise<string> {
+  const p = await currentDbPath();
   if (p === '') throw new Error('数据库路径未知，无法定位备份目录');
   const dir = p.replace(/[\\/][^\\/]+$/, '');
   return `${dir}/mcp-backups`;
@@ -341,8 +351,8 @@ async function scanAttachRows(dir: string, depth: number, maxFiles: number) {
 }
 
 /** 源码快照根：<库文件同级>/code-snapshots/<批次戳> —— 不新增 IPC，数据目录从库路径推 */
-function codeSnapshotDir(stamp: string): string {
-  const p = useApp.getState().dbStatus?.dbPath ?? '';
+async function codeSnapshotDir(stamp: string): Promise<string> {
+  const p = await currentDbPath();
   if (p === '') throw new Error('数据库路径未知，无法定位快照目录');
   return snapshotDirOf(p.replace(/[\\/][^\\/]+$/, ''), stamp);
 }
@@ -852,7 +862,7 @@ export const CONTROL_OPS: ControlOp[] = [
     requiredMode: 'read',
     run: async ({ dir, maxFiles }) => {
       if (!isTauri()) throw new Error('列出备份要桌面版：浏览器开发模式访问不了本机文件');
-      const d = dir == null ? mcpBackupDir() : String(dir);
+      const d = dir == null ? await mcpBackupDir() : String(dir);
       const n = Math.max(1, Math.min(2000, Math.round(Number(maxFiles) || 200)));
       const listing = await listFilesInDir(d, 0, n);
       const files = (listing as unknown as { files?: unknown[] }).files;
@@ -1303,7 +1313,7 @@ export const CONTROL_OPS: ControlOp[] = [
       const rel = assertWritableSource(String(path));
       const rt = getEvolveRuntime();
       const stamp = stampOf(Date.now());
-      const dir = codeSnapshotDir(stamp);
+      const dir = await codeSnapshotDir(stamp);
       const old = await rt.readSource(rel).catch(() => null);
       if (old != null) await snapshotSource(dir, rel, old);
       await rt.writeSource(rel, String(content));
@@ -1333,7 +1343,7 @@ export const CONTROL_OPS: ControlOp[] = [
       const before = await rt.readSource(rel);
       const { text } = applyUniquePatch(before, String(oldText), String(newText));
       const stamp = stampOf(Date.now());
-      const dir = codeSnapshotDir(stamp);
+      const dir = await codeSnapshotDir(stamp);
       await snapshotSource(dir, rel, before);
       await rt.writeSource(rel, text);
       invalidateHotupdateGates();
@@ -1355,7 +1365,7 @@ export const CONTROL_OPS: ControlOp[] = [
     requiredMode: 'code',
     run: async ({ path, stamp }) => {
       const rel = assertWritableSource(String(path));
-      const original = await readSnapshot(codeSnapshotDir(String(stamp)), rel);
+      const original = await readSnapshot(await codeSnapshotDir(String(stamp)), rel);
       await getEvolveRuntime().writeSource(rel, original);
       invalidateHotupdateGates();
       return { path: rel, restored: true, stamp: String(stamp), lines: original.split('\n').length };
