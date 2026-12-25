@@ -624,6 +624,22 @@ it('source_patch 的 oldText 找不到或有歧义时必须报错且不写文件
   expect(rtMock.writeSource.mock.calls.length).toBe(before);
 });
 
+it('source_read 是读不是写：能看不能改的文件（package.json）必须读得到（PLAN-my278l3l S1）', async () => {
+  const read = CONTROL_OPS.find((o) => o.name === 'source_read')!;
+  rtMock.readSource.mockResolvedValueOnce('{"name":"rockcore","version":"0.0.1"}\n');
+  const r = (await read.run({ path: 'package.json' })) as { path: string; content: string };
+  expect(r.path).toBe('package.json');
+  expect(r.content).toContain('"rockcore"');
+});
+
+it('source_read 的只读校验不是敞口：.. 穿越仍必须 E_PARAM 拒掉（PLAN-my278l3l S1 反例）', async () => {
+  const read = CONTROL_OPS.find((o) => o.name === 'source_read')!;
+  const before = rtMock.readSource.mock.calls.length;
+  await expect(read.run({ path: '../../etc/passwd' })).rejects.toThrow(/E_PARAM/);
+  await expect(read.run({ path: 'src/../..x' })).rejects.toThrow(/E_PARAM/);
+  expect(rtMock.readSource.mock.calls.length).toBe(before);
+});
+
 it('web_apply 重载失败必须自动回滚到刚才那份备份', async () => {
   const apply = CONTROL_OPS.find((o) => o.name === 'web_apply')!;
   // 前置（D-8 批准补的两行）：换前端现在必须先过门禁与构建，否则走不到 deploy。

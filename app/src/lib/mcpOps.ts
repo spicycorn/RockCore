@@ -42,6 +42,7 @@ import { getEvolveRuntime } from './evolveRuntime';
 import {
   applyUniquePatch,
   assertWritableSource,
+  assertReadableSource,
   readSnapshot,
   snapshotDirOf,
   snapshotSource,
@@ -1292,11 +1293,13 @@ export const CONTROL_OPS: ControlOp[] = [
   {
     name: 'source_read',
     description:
-      '读工作副本里一个源码文件的当前内容（相对路径，如 src/views/StatsView.tsx）。说法：「把统计页源码给我看看」',
+      '读工作副本里一个文件的当前内容（相对路径，如 src/views/StatsView.tsx）。' +
+      '**只限工作副本内路径；读不受写禁区限制**——`package.json`、`tauri.conf.json` 这类改不动的文件允许读（读不是写）。' +
+      '说法：「把统计页源码给我看看」',
     inputSchema: obj({ path: str('相对工作副本根的路径') }, ['path']),
     requiredMode: 'code',
     run: async ({ path }) => {
-      const rel = assertWritableSource(String(path));
+      const rel = assertReadableSource(String(path));
       const text = await getEvolveRuntime().readSource(rel);
       return { path: rel, bytes: text.length, lines: text.split('\n').length, content: text };
     },

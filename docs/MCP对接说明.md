@@ -176,7 +176,16 @@ extensions:
 ② 判定口径与门禁文件由 `evolve/src/guard.ts` 那份唯一清单拦（`E_PROTECTED`）；
 实测发现那份清单**不含** `package.json` / `tauri.conf.json` / 依赖与 CI / schema 这些硬约束禁区，
 所以在 MCP 侧又收紧一层（只加不减，未改 `guard.ts`——它的清单被既有用例钉着与 prepare 脚本一一对应）。
+**读不是写**：`source_read` 只校验路径形状（禁 `..`、盘符、绝对路径），**不受上面的写禁区限制**——
+`package.json`、`tauri.conf.json` 这类 agent 改不动的文件恰恰最需要读到（不读它们，agent 只能盲改）。
+写入口（`source_write` / `source_patch` / `source_rollback`）的禁区一字未动，对同一文件依旧 `E_PROTECTED`。
+
 `source_patch` 只在 `oldText` **恰好出现一次**时才改：找不到报 `E_PATCH_MISS`、多处报 `E_PATCH_AMBIGUOUS`，绝不猜改哪一处。
+两个实操要点（装机取证踩过坑，写死在这）：
+① **路径必须已存在于工作副本**——`source_patch` 不会创建文件，对不存在的路径一律 `E_PATCH_MISS`
+（`source_write` 才会创建；当年"唯一整行也 MISS"的真因就是补丁目标 `src/index.css` 根本不在工作副本里，
+与换行符无关——工作副本实测纯 LF。别拿仓库里存在但工作副本没有的文件当补丁目标，先用 `source_list` 核对）；
+② **oldText 从同一次 `source_read` 的返回里逐字取**，不要凭对源码的记忆手写（格式化/版本漂移都会让锚点对不上）。
 
 > **当前状态：这三条已交付，并在装机上取到可核对的证据**（`web_apply` / `web_backups` / `web_rollback`）。
 >

@@ -68,6 +68,18 @@ export function assertWritableSource(rel: string): string {
   return norm;
 }
 
+/**
+ * 校验"允许读"的源码相对路径：**只查路径形状**（禁空、禁 `..`、后续由 readSource 限死工作副本内），
+ * **不查写禁区清单**。读不是写：`package.json`、`tauri.conf.json` 这些 agent 改不动的文件，
+ * 恰恰最需要被读到（不读它们怎么知道自己为什么被拒、怎么规划改动）。
+ * 写入口（source_write / source_patch / source_rollback）继续走 `assertWritableSource`，一字未动。
+ */
+export function assertReadableSource(rel: string): string {
+  const norm = String(rel).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  if (norm === '' || norm.includes('..')) throw new Error(`E_PARAM｜不合法的源码相对路径：${rel}`);
+  return norm;
+}
+
 /** 把改动前的原字节存进快照目录（保留相对路径结构） */
 export async function snapshotSource(snapshotDir: string, rel: string, content: string): Promise<void> {
   await writeFileBytes(`${snapshotDir}/${rel}`, new TextEncoder().encode(content));
