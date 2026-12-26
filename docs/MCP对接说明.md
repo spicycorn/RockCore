@@ -23,6 +23,12 @@ rockcore.exe mcp --stdio
 
 策略文件 `mcp-policy.json`，查找顺序：环境变量 `ROCKCORE_MCP_POLICY` 指向的路径 → 软件数据目录下的 `mcp-policy.json`。**文件不存在时按最保守的 `read` 档运行**。
 
+> **软件数据目录自 2026-12-26 起统一为 `C:\software\RockCore`**（Rust `data::data_root()` 是唯一真源：
+> 环境变量 `ROCKCORE_DATA_DIR` 可重定向——仅供测试；未设时固定用该根，创建失败才回落旧 AppData 位并在
+> stderr 与界面路径展示里如实说明）。库、策略、审计 `mcp-audit.jsonl`、控制桥 `mcp-bridge.json`、
+> 日志 `logs\`、快照 `code-snapshots\`、AI 备份 `mcp-backups\` 全在这个根下——不再散落多处。
+> 给普通用户的一页纸说明书见 `docs/AI接入说明书.md`。
+
 ```json
 {
   "mode": "read",
@@ -277,7 +283,10 @@ extensions:
 - 界面上"应用规格配置"那个动作（store 里的 `applyConfig`）会把**含阈值的整套配置**写库，
   因此它**永远不会**成为 MCP 工具；`prefs_update` 用白名单实现，白名单外的键（包括任何阈值/判级表/规则类设置）
   一律返回 `E_READONLY_SETTING`，且有回归用例逐个键试一遍；
-- **权限档切换、MCP 接入/撤销/自检**不进工具表——agent 不得自我提权，也不得把自己接进来；
+- **权限档切换**不进工具表——agent 不得自我提权，也不得把自己接进来；
+  （旧设置页的"自动检测客户端 / 一键写配置 / 接入自检"整条链路已于 2026-12-26 按用户裁定**删除**——
+  识别不准且自检起子进程会卡界面；接入改为纯说明书引导，`detect_clients`/`mcp_selftest`/
+  `install_client_config`/`uninstall_client_config` 四个 IPC 命令已从 Rust 侧不存在，别按旧文档找它们。）
 - 需要人点系统对话框的动作（打印、带确认框的删除/恢复）不注册：那类动作必须由人在界面上做。
 
 ### 6.4 还没接的部分（透明记录，不是遗漏不报）

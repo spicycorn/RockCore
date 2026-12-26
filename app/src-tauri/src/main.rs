@@ -27,7 +27,7 @@ use rusqlite::{params_from_iter, Connection, OpenFlags};
 // 对外 MCP 服务（stdio）。授权判定、审计都在这一个文件里，见 docs/MCP对接说明.md。
 mod mcp;
 
-// 「接入 AI」设置块的后端：客户端检测、带备份的配置写入与撤销、接入自检、权限档与审计。
+// 「接入 AI」设置块的后端（PLAN-my49wqw0 起只剩权限档与审计；检测/自检已按用户裁定删除）。
 mod access;
 
 // 内部回环桥：让外部 MCP 进程把「控制软件」类调用交给正在运行的前端执行（只监听 127.0.0.1）。
@@ -35,6 +35,11 @@ mod bridge;
 
 // MCP 侧的控制类转发：清单来自前端注册表，权限档与备份前置在服务端把关。
 mod control;
+
+/// 用户数据根的唯一入口：库兜底、桥、策略、审计都走它——
+/// 用户 2026-12-26 裁定：一切数据只准落 C:\software\RockCore，禁止散到别处造成找不到的残留。
+mod data;
+use data::data_root;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -224,8 +229,8 @@ fn resolve_db_path(app: &tauri::AppHandle) -> PathBuf {
         .and_then(|p| p.parent().map(|d| d.to_path_buf()));
     let dir = exe_dir
         .filter(|d| dir_writable(d))
-        .or_else(|| appdata.clone())
-        .unwrap_or_else(|| PathBuf::from("."));
+        // 兜底不再是 AppData，而是 data_root()——它自己就优先 C:\software\RockCore（用户裁定）
+        .unwrap_or_else(data_root);
     if let Some(ad) = &appdata {
         let old = ad.join("rockcore.db");
         let new = dir.join("rockcore.db");
@@ -1431,10 +1436,6 @@ fn main() {
             db_transaction,
             backup_database,
             verify_backup,
-            access::detect_clients,
-            access::install_client_config,
-            access::uninstall_client_config,
-            access::mcp_selftest,
             access::policy_get,
             access::policy_set,
             access::audit_tail,

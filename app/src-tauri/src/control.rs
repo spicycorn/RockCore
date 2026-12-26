@@ -25,13 +25,8 @@ fn rank(mode: &str) -> u8 {
 }
 
 fn port_file() -> Option<std::path::PathBuf> {
-    let dir = if let Ok(p) = std::env::var("ROCKCORE_DATA_DIR") {
-        std::path::PathBuf::from(p)
-    } else if let Ok(appdata) = std::env::var("APPDATA") {
-        std::path::PathBuf::from(appdata).join("com.rockcore.desktop")
-    } else {
-        return None;
-    };
+    // 口径唯一真源在 data.rs（ROCKCORE_DATA_DIR → C:\software\RockCore → AppData 兜底）
+    let dir = crate::data::data_root();
     Some(dir.join("mcp-bridge.json"))
 }
 

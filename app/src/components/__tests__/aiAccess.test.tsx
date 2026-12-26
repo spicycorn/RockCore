@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * 「接入 AI」卡片用例。
- * 重点不在像素，而在**普通人能不能靠这三步接上**：客户端列表、接入/撤销按钮的可点性、
- * 自检的成功与失败两种人话、没装客户端时的引导与手动配置、权限档必须二次确认。
+ * 「接入 AI」说明书卡片用例（PLAN-my278l3l→my49wqw0 连续功能，用例随功能重写）。
+ * 重点从"检测/自检按钮好不好使"变成**说明书本身能不能带普通人走完三步**：
+ * 静态客户端表、配置片段随选择而变、exe 路径自动填对、复制按钮给出真内容，
+ * 以及一条红线用例：**全流程绝不出现检测/自检那四个慢命令**（那是被用户裁定删掉的病根）。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -10,32 +11,19 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 
+// 库路径决定 exe 推导（装机态库与 exe 同目录）
+const storeState = { dbStatus: { dbPath: 'C:\\software\\RockCore\\rockcore.db' } };
+vi.mock('../../store/app', () => ({
+  useApp: (sel: (s: typeof storeState) => unknown) => sel(storeState),
+}));
+
 import { AiAccessCard } from '../AiAccessCard';
 
-const client = (over: Record<string, unknown> = {}) => ({
-  id: 'claude',
-  name: 'Claude 桌面版',
-  found: true,
-  path: 'C:\\fakeappdata\\Claude\\claude_desktop_config.json',
-  installed: false,
-  auto_writable: true,
-  note: '',
-  ...over,
-});
-
-function stub(opts: { clients?: unknown[]; mode?: string; audit?: unknown[]; selftestOk?: boolean } = {}) {
+function stub(opts: { mode?: string; audit?: unknown[] } = {}) {
   invoke.mockImplementation(async (cmd: string) => {
-    if (cmd === 'detect_clients') return opts.clients ?? [client()];
-    if (cmd === 'policy_get') return { mode: opts.mode ?? 'read', path: 'C:\\fakeappdata\\mcp-policy.json', note: '' };
-    if (cmd === 'audit_tail') return { path: 'C:\\fakeappdata\\mcp-audit.jsonl', items: opts.audit ?? [] };
-    if (cmd === 'mcp_selftest')
-      return opts.selftestOk === false
-        ? { ok: false, tool_count: 0, mode: 'read', error: '启动 MCP 失败：拒绝访问', elapsed_ms: 12 }
-        : { ok: true, tool_count: 22, mode: opts.mode ?? 'read', error: '', elapsed_ms: 88 };
-    if (cmd === 'install_client_config')
-      return { ok: true, path: 'p', backupPath: 'p.rockcore-backup-1', message: '已接入' };
-    if (cmd === 'uninstall_client_config')
-      return { ok: true, path: 'p', backupPath: 'p.rockcore-backup-1', message: '已撤销' };
+    if (cmd === 'policy_get')
+      return { mode: opts.mode ?? 'read', path: 'C:\\software\\RockCore\\mcp-policy.json', note: '' };
+    if (cmd === 'audit_tail') return { path: 'C:\\software\\RockCore\\mcp-audit.jsonl', items: opts.audit ?? [] };
     if (cmd === 'policy_set') return { ok: true, mode: 'data', path: 'p' };
     return {};
   });
@@ -45,52 +33,56 @@ beforeEach(() => invoke.mockReset());
 // 这个测试配置不会自动清理 DOM；不清就会串到下一个用例，出现「找到多个同名按钮」的假失败
 afterEach(() => cleanup());
 
-describe('AiAccessCard', () => {
-  it('渲染三步：客户端列表、权限档、审计区', async () => {
+describe('AiAccessCard（说明书版）', () => {
+  it('渲染三步与客户端表：配置块含 mcpServers 与 mcp --stdio，exe 路径按库位置自动填', async () => {
     stub();
     render(<AiAccessCard />);
-    await waitFor(() => expect(screen.getByText('Claude 桌面版')).toBeTruthy());
-    expect(screen.getByRole('button', { name: '接入' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '只读' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '可改数据' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '可改软件' })).toBeTruthy();
-    expect(screen.getByText(/还没有任何调用记录/)).toBeTruthy();
-  });
-
-  it('点「接入」会调 install_client_config 并随后跑自检', async () => {
-    stub();
-    render(<AiAccessCard />);
-    await waitFor(() => expect(screen.getByRole('button', { name: '接入' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: '接入' }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('install_client_config', { id: 'claude' }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('mcp_selftest'));
-    await waitFor(() => expect(screen.getByText(/连接成功：接口可用，工具 22 个/)).toBeTruthy());
-  });
-
-  it('自检失败时给的是人话，不是空白', async () => {
-    stub({ selftestOk: false });
-    render(<AiAccessCard />);
-    await waitFor(() => expect(screen.getByRole('button', { name: '接入自检' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: '接入自检' }));
-    // 失败原因在「自检结果」与底部错误条两处都会出现，所以断言至少有一处说了人话，
-    // 而不是用 getByText（那会因为命中多处而假失败）
-    await waitFor(() => expect(screen.getAllByText(/拒绝访问/).length).toBeGreaterThan(0));
-  });
-
-  it('一个客户端都没装时，给出引导与可复制的手动配置', async () => {
-    stub({ clients: [client({ found: false, auto_writable: false })] });
-    render(<AiAccessCard />);
-    await waitFor(() => expect(screen.getByText(/没检测到可用的 AI 工具/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('第一步 · 选你的 AI 工具，找到它的 MCP 设置入口')).toBeTruthy());
+    expect(screen.getByText('第二步 · 复制这段配置，贴进去')).toBeTruthy();
+    expect(screen.getByText('第三步 · 重启 AI 工具，一句话验证接上了')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Claude 桌面版' })).toBeTruthy();
     expect(screen.getByText(/"mcpServers"/)).toBeTruthy();
+    expect(screen.getByText(/"mcp", "--stdio"/)).toBeTruthy();
+    expect(screen.getByText(/C:\\software\\RockCore\\rockcore\.exe/)).toBeTruthy();
   });
 
-  it('不能自动写的客户端（goose/DSH）只提示手动配，不给接入按钮', async () => {
-    stub({
-      clients: [client({ id: 'goose', name: 'goose', auto_writable: false, note: 'goose 的配置是 YAML，不自动改' })],
-    });
+  it('红线：全流程绝不调用被裁定的检测/自检命令（detect/selftest/一键写入/撤销）', async () => {
+    stub();
     render(<AiAccessCard />);
-    await waitFor(() => expect(screen.getByText(/不自动改/)).toBeTruthy());
-    expect(screen.queryByRole('button', { name: '接入' })).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cursor' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Cursor' }));
+    fireEvent.click(screen.getByRole('button', { name: '可改数据' }));
+    fireEvent.click(screen.getByRole('button', { name: '确定切换' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('policy_set', { mode: 'data' }));
+    const names = invoke.mock.calls.map((c) => String(c[0]));
+    for (const banned of ['detect_clients', 'mcp_selftest', 'install_client_config', 'uninstall_client_config']) {
+      expect(names).not.toContain(banned);
+    }
+    expect(screen.queryByText(/自检中/)).toBeNull();
+    expect(screen.queryByText(/检测中/)).toBeNull();
+  });
+
+  it('换客户端时配置片段跟着变（opencode 是 type:local，goose 给 YAML）', async () => {
+    stub();
+    render(<AiAccessCard />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'opencode' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'opencode' }));
+    expect(screen.getByText(/"type": "local"/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'goose' }));
+    expect(screen.getByText(/mcpServers:/)).toBeTruthy();
+  });
+
+  it('复制按钮把当前片段写进剪贴板（内容是带 exe 绝对路径的那段）', async () => {
+    stub();
+    const writeText = vi.fn(async (_text: string) => undefined);
+    Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<AiAccessCard />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '复制上面这段' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: '复制上面这段' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const text = String(writeText.mock.calls[0][0]);
+    expect(text).toContain('rockcore.exe');
+    expect(text).toContain('--stdio');
   });
 
   it('改权限档必须二次确认，确认后才调 policy_set', async () => {
