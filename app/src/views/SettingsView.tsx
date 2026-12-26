@@ -1,5 +1,8 @@
 /**
- * 设置页：判定阈值 + 表 F.0.4 完整程度划分表编辑。
+ * 设置页：四个分区（显示｜数据｜AI 接入｜判定），左侧导航一次看一组（PLAN-my4zpslg）。
+ * 「判定」= 判定阈值 + 表 F.0.4 判级表（渲染层在 settings/JudgmentSections）+ 判定方案 + 保存/重算条。
+ * 注意：保存链（draft/save/Ctrl+S/右键恢复默认）与 RegradePromptDialog 都留在本文件顶层——
+ * 弹窗绝不能放进分区的条件渲染里（切分区会把弹窗连根卸掉，重算流程就断了）。
  * 保存写入 settings 表（settings 键 specification），缺失字段按默认补齐，用户改过的不覆盖。
  */
 
@@ -18,9 +21,10 @@ import {
   type RockSpecificationConfig,
 } from '../engine/config';
 import { F02ProfilesSection } from '../components/F02RulesEditor';
+import { JudgmentSections } from './settings/JudgmentSections';
 import { validateF02RuleSet, type F02RuleSet } from '../engine/f02Rules';
 import { parseSpacingRange } from '../engine/integrity';
-import { AppDialog, Button, Field, Select, TextInput, showContextMenu } from '../components/ui';
+import { AppDialog, Button, Field, TextInput, showContextMenu } from '../components/ui';
 import { getSetting, setSetting } from '../db/repos';
 import {
   BACKUP_REMINDER_DAYS_KEY,
@@ -58,14 +62,6 @@ import {
   type ReportHeaderField,
   type ReportHeaderPrefs,
 } from '../engine/reportModel';
-
-const LEVEL_OPTIONS: { value: string; label: string }[] = [
-  { value: 'Broken', label: '破碎' },
-  { value: 'RelativelyBroken', label: '较破碎' },
-  { value: 'Poor', label: '完整性差' },
-  { value: 'RelativelyIntact', label: '较完整' },
-  { value: 'Intact', label: '完整' },
-];
 
 /**
  * 显示（计划 12·S5）：字号档位。
@@ -453,6 +449,8 @@ export function SettingsView() {
   }, [config]);
   /** 保存后（或手动点重算时）弹出的影响面确认；null = 不显示 */
   const [prompt, setPrompt] = useState<RegradeImpact | null>(null);
+  /** 设置页四分区（PLAN-my4zpslg）：只影响本页显示哪组卡片；不入 store、与 MCP 视图键无关 */
+  const [section, setSection] = useState<'display' | 'data' | 'ai' | 'judge'>('display');
 
   /** 判定方案清单（内置第一位由代码生成 + 自定义从 settings 读）；profilesDirty 标记需要落库的改动 */
   const [profiles, setProfiles] = useState<F02RuleSet[]>(() => ensureProfiles(null).profiles);
@@ -599,152 +597,74 @@ export function SettingsView() {
         ]);
       }}
     >
-      <div className="max-w-4xl space-y-6">
-        <FontScaleCard />
-        <DataCard />
-        <AiAccessCard />
-
-        <section className="rc-card p-4">
-          <h2 className="text-sm font-semibold text-slate-700 mb-3">判定阈值</h2>
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="洞轴线与岩层走向夹角阈值（°）" hint="表 F.0.2 中「夹角小于该值」的判定，默认 30">
-              <TextInput
-                type="number"
-                value={draft.thresholds.caveAxisAngleThreshold}
-                onChange={(e) => patchThresholds({ caveAxisAngleThreshold: Number(e.target.value) })}
-              />
-            </Field>
-            <Field label="岩体段最小厚度（m）" hint="更薄的段仅在与邻段间距相容时并入，默认 1.0">
-              <TextInput
-                type="number"
-                step="0.1"
-                value={draft.thresholds.rockSegmentMinThicknessM}
-                onChange={(e) => patchThresholds({ rockSegmentMinThicknessM: Number(e.target.value) })}
-              />
-            </Field>
-            <Field label="归并间距容差比例" hint="平均间距相对差超过该比例另起一段，默认 0.5（50%）">
-              <TextInput
-                type="number"
-                step="0.05"
-                value={draft.thresholds.rockSegmentSpacingToleranceRatio}
-                onChange={(e) => patchThresholds({ rockSegmentSpacingToleranceRatio: Number(e.target.value) })}
-              />
-            </Field>
-            <Field
-              label="碎屑平均块径阈值（cm）"
-              hint="间距 ≤10cm 档区分「完整性差/较破碎」：碎屑平均块径（碎屑长÷碎屑块数）低于此值按 >3 组（多组交叉切割）判较破碎，默认 3.3（≈10cm÷3组）"
+      <div className="flex gap-4 items-start">
+        <nav className="sticky top-0 shrink-0 w-28 flex flex-col gap-1" aria-label="设置分区">
+          {(
+            [
+              ['display', '显示'],
+              ['data', '数据'],
+              ['ai', 'AI 接入'],
+              ['judge', '判定'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-current={section === key ? 'page' : undefined}
+              onClick={() => setSection(key)}
+              className={
+                'h-8 rounded text-[0.8125rem] border transition-colors ' +
+                (section === key
+                  ? 'bg-primary-50 border-primary-300 text-primary-700 font-medium'
+                  : 'border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700')
+              }
             >
-              <TextInput
-                type="number"
-                step="0.1"
-                value={draft.thresholds.fragMeanSizeThresholdCm}
-                onChange={(e) => patchThresholds({ fragMeanSizeThresholdCm: Number(e.target.value) })}
-              />
-            </Field>
-            <Field label="相邻回次归并为岩体段" hint="关闭后退回「一个记录段 = 一个完整性分段」">
-              <label className="flex items-center gap-2 h-8 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={draft.thresholds.mergeRunsIntoRockSegments}
-                  onChange={(e) => patchThresholds({ mergeRunsIntoRockSegments: e.target.checked })}
-                />
-                开启归并（推荐）
-              </label>
-            </Field>
-          </div>
-        </section>
-
-        <section className="rc-card p-4">
-          <div className="flex items-center mb-1">
-            <h2 className="text-sm font-semibold text-slate-700">表 F.0.4 完整程度划分</h2>
-            <Button className="ml-auto" onClick={addCriterion}>
-              添加行
-            </Button>
-            <Button
-              className="ml-2"
-              onClick={() => setDraft((d) => ({ ...d, integrityLevelCriteria: defaultIntegrityCriteria() }))}
-            >
-              恢复默认
-            </Button>
-          </div>
-          <p className="text-xs text-slate-500 mb-3 leading-5">
-            自动判级按「<b>估算组数 + 间距</b>」联合查表（间距区间写法：<code>A~B</code> 下限开上限闭、
-            <code>&gt;N</code>、<code>&lt;N</code>、<code>—</code>=不限）。 组数由回次数据估算：间距 &gt;50cm→1~2
-            组；10~50cm→2~3 组；≤10cm 档按碎屑平均块径（碎屑长÷碎屑块数）与上方阈值比较，细碎→&gt;3 组、否则 2~3 组。
-            组数写「无序」或间距写「—」的行不参与自动判级（如破碎行，仅可在分段页人工覆盖）。 行序 =
-            优先级，自上而下首次匹配即返回；本表修改<b>立即影响导入判级</b>（既有数据需重新导入重算）。
-          </p>
-          <table className="rc-table w-full text-[0.8125rem]">
-            <thead>
-              <tr>
-                <th className="w-10">#</th>
-                <th>完整性等级</th>
-                <th>结构面间距（cm）*</th>
-                <th>组数（参与匹配）</th>
-                <th>发育程度（描述）</th>
-              </tr>
-            </thead>
-            <tbody>
-              {draft.integrityLevelCriteria.map((c, i) => {
-                const bad = c.jointSpacing.trim() !== '' && parseSpacingRange(c.jointSpacing) == null;
-                return (
-                  <tr key={i} onContextMenu={(e) => rowMenu(e, i)}>
-                    <td className="text-slate-400">{i + 1}</td>
-                    <td>
-                      <Select
-                        options={LEVEL_OPTIONS}
-                        value={LEVEL_OPTIONS.some((o) => o.value === c.levelKey) ? c.levelKey : 'Poor'}
-                        onChange={(e) => patchCriterion(i, { levelKey: e.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <TextInput
-                        value={c.jointSpacing}
-                        className={bad ? 'border-amber-500 bg-amber-50' : ''}
-                        placeholder="如 >100 / 30~10 / ≤10 / —"
-                        onChange={(e) => patchCriterion(i, { jointSpacing: e.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <TextInput
-                        value={c.jointSetCount}
-                        onChange={(e) => patchCriterion(i, { jointSetCount: e.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <TextInput
-                        value={c.jointDevelopment}
-                        onChange={(e) => patchCriterion(i, { jointDevelopment: e.target.value })}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <p className="text-xs text-slate-400 mt-2">行右键：上移 / 下移 / 删除。</p>
-        </section>
-
-        <F02ProfilesSection
-          rules={draft.f02Rules}
-          onRules={(next) => setDraft((d) => ({ ...d, f02Rules: next }))}
-          profiles={profiles}
-          onProfiles={(next) => {
-            setProfiles(next);
-            setProfilesDirty(true);
-          }}
-        />
-
-        <div className="flex items-center gap-2">
-          <Button variant="primary" onClick={save}>
-            保存设置
-          </Button>
-          <Button onClick={askRegrade} title="按当前判定表与阈值重算既有分段的完整性与围岩类别（人工覆盖段不参与）">
-            重算分段判级…
-          </Button>
-          <span className="text-xs text-slate-400">
-            Ctrl+S 保存 · 表 F.0.2 规则与表 F.0.4 判级表都只对之后的判定生效；既有分段点「重算分段判级…」同步
+              {label}
+            </button>
+          ))}
+          <span className="mt-1 text-[0.65rem] text-slate-400 leading-4 px-1">
+            判定分区的 Ctrl+S 保存与右键恢复默认为全局快捷键（在任何分区按都生效）
           </span>
+        </nav>
+        <div className="flex-1 max-w-3xl space-y-6 min-w-0">
+          {section === 'display' && <FontScaleCard />}
+          {section === 'data' && <DataCard />}
+          {section === 'ai' && <AiAccessCard />}
+          {section === 'judge' && (
+            <>
+              <JudgmentSections
+                draft={draft}
+                patchThresholds={patchThresholds}
+                patchCriterion={patchCriterion}
+                addCriterion={addCriterion}
+                onResetCriteria={() => setDraft((d) => ({ ...d, integrityLevelCriteria: defaultIntegrityCriteria() }))}
+                rowMenu={rowMenu}
+              />
+              <F02ProfilesSection
+                rules={draft.f02Rules}
+                onRules={(next) => setDraft((d) => ({ ...d, f02Rules: next }))}
+                profiles={profiles}
+                onProfiles={(next) => {
+                  setProfiles(next);
+                  setProfilesDirty(true);
+                }}
+              />
+              <div className="flex items-center gap-2">
+                <Button variant="primary" onClick={save}>
+                  保存设置
+                </Button>
+                <Button
+                  onClick={askRegrade}
+                  title="按当前判定表与阈值重算既有分段的完整性与围岩类别（人工覆盖段不参与）"
+                >
+                  重算分段判级…
+                </Button>
+                <span className="text-xs text-slate-400">
+                  Ctrl+S 保存 · 表 F.0.2 规则与表 F.0.4 判级表都只对之后的判定生效；既有分段点「重算分段判级…」同步
+                </span>
+              </div>
+            </>
+          )}
         </div>
       </div>
 

@@ -252,3 +252,43 @@ describe('状态色语义：同一件事在徽标、行、标签页上是同一�
     expect(pick('views/SettingsView.tsx')).toContain('rc-card');
   });
 });
+
+describe('设置页四分区（PLAN-my4zpslg）', () => {
+  const count = (s: string, re: RegExp) => (s.match(re) || []).length;
+
+  it('四卡各归其位且只渲染一次；判定两段的正文真的在搬入的文件里', () => {
+    const sv = pick('views/SettingsView.tsx');
+    const js = pick('settings/JudgmentSections.tsx');
+    // 导航四项齐
+    for (const t of ['显示', '数据', 'AI 接入', '判定']) expect(sv).toContain(t);
+    // 每张卡恰好出现一次（丢卡=功能消失，双卡=行为分裂，都红）
+    expect(count(sv, /<FontScaleCard \/>/g)).toBe(1);
+    expect(count(sv, /<DataCard \/>/g)).toBe(1);
+    expect(count(sv, /<AiAccessCard \/>/g)).toBe(1);
+    expect(count(sv, /<JudgmentSections\b/g)).toBe(1);
+    expect(count(sv, /<F02ProfilesSection\b/g)).toBe(1);
+    // 每张卡必须在某个分区的条件渲染里（防"挂在分区外永远显示"或整体丢失）
+    expect(sv).toContain("{section === 'display' && <FontScaleCard />}");
+    expect(sv).toContain("{section === 'data' && <DataCard />}");
+    expect(sv).toContain("{section === 'ai' && <AiAccessCard />}");
+    expect(sv).toContain("{section === 'judge' && (");
+    // 判定两段的正文：在搬入的文件里、且主文件不再内联
+    expect(js).toContain('洞轴线与岩层走向夹角阈值');
+    expect(js).toContain('表 F.0.4 完整程度划分');
+    expect(sv).not.toContain('洞轴线与岩层走向夹角阈值');
+    // 保存链留在主组件（渲染层搬走≠通路搬走）
+    expect(sv).toContain('applyConfig');
+    expect(sv).toContain("key.toLowerCase() === 's'");
+  });
+
+  it('重算询问对话框挂在分区条件之外——切分区不许把弹窗卸掉', () => {
+    const sv = pick('views/SettingsView.tsx');
+    expect(count(sv, /<RegradePromptDialog\b/g)).toBe(1);
+    const judgeOpen = sv.indexOf("{section === 'judge' && (");
+    expect(judgeOpen).toBeGreaterThan(-1);
+    const judgeClose = sv.indexOf('</>\n          )}', judgeOpen);
+    expect(judgeClose).toBeGreaterThan(judgeOpen);
+    const dialog = sv.indexOf('<RegradePromptDialog');
+    expect(dialog).toBeGreaterThan(judgeClose); // 必须在判定分区的闭合之后
+  });
+});
