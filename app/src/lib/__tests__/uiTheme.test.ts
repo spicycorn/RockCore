@@ -27,7 +27,7 @@ import {
   toneForMissingFields,
   toneForTab,
 } from '../theme';
-import { VIEW_MENU_GROUPS, VIEW_ORDER, VIEW_TABS, viewMeta } from '../views';
+import { TOP_OF, TOP_TABS, VIEW_MENU_GROUPS, VIEW_ORDER, VIEW_TABS, defaultViewOf, subViews, viewMeta } from '../views';
 
 // glob 的键相对于本文件（如 '../store/app.ts'），所以按后缀取，且要求唯一命中
 const sources = import.meta.glob('../../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<
@@ -138,10 +138,36 @@ describe('九个视图只有一份定义', () => {
     expect(hasIcon('不存在的图标' as never)).toBe(false);
   });
 
+  it('页签 9→5 合并：九键各有唯一归属，五组齐全组组有默认页，子视图总数一个不少', () => {
+    // 顶部五组（顺序即顶部页签顺序）
+    expect(TOP_TABS.map((t) => t.key)).toEqual(['import', 'data', 'graphics', 'deliverables', 'settings']);
+    // 九个视图键 → 组归属：全部有、恰好 5 组
+    for (const v of VIEW_TABS) expect(TOP_OF[v.key]).toBeTruthy();
+    expect(new Set(VIEW_TABS.map((v) => v.topGroup)).size).toBe(5);
+    // 每组非空、默认子视图=组内第一个；组内成员的归属必须真的指向本组
+    for (const t of TOP_TABS) {
+      const subs = subViews(t.key);
+      expect(subs.length).toBeGreaterThan(0);
+      expect(defaultViewOf(t.key)).toBe(subs[0].key);
+      for (const s of subs) expect(s.topGroup).toBe(t.key);
+    }
+    // 九键在组并集里一个都不能丢（合并≠删除）
+    expect(TOP_TABS.reduce((n, t) => n + subViews(t.key).length, 0)).toBe(9);
+    // 顶层组的图标/名称/说明也得齐（顶部页签是给人看的，不是内部占位）
+    for (const t of TOP_TABS) {
+      expect(hasIcon(t.icon)).toBe(true);
+      expect(t.hint.length).toBeGreaterThan(10);
+      expect(t.label.length).toBeGreaterThan(0);
+    }
+  });
+
   it('App 从这份元数据渲染标签页与菜单，不再各处内联六元组', () => {
     const app = pick('App.tsx');
     expect(app).toContain("from './lib/views'");
-    expect(app).toMatch(/items=\{VIEW_TABS\.map/);
+    // 页签合并后（PLAN-my4f8lpv）：顶层必须渲染 TOP_TABS 五组，且存在组内子条（subViews 渲染）——
+    // 少任何一层都红：回退成九签（合并丢失）或子条没了（视图不可达）都钉得住
+    expect(app).toMatch(/items=\{TOP_TABS\.map/);
+    expect(app).toMatch(/subViews\(/);
     expect(app).toContain('VIEW_MENU_GROUPS');
     expect(app).not.toMatch(/\{\s*key:\s*'import',\s*label:\s*'导入'\s*\}/); // 旧的内联写法不许回来
     expect(app).toMatch(/\/\^\[1-9\]\$\//); // Ctrl+1..9 与标签页顺序同源

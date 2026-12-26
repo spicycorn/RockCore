@@ -14,7 +14,17 @@ import {
   showContextMenu,
 } from './components/ui';
 import { Icon } from './components/icons';
-import { VIEW_TABS, VIEW_MENU_GROUPS, viewMeta } from './lib/views';
+import { clsx } from 'clsx';
+import {
+  TOP_OF,
+  TOP_TABS,
+  VIEW_MENU_GROUPS,
+  VIEW_TABS,
+  defaultViewOf,
+  subViews,
+  viewMeta,
+  type TopGroupKey,
+} from './lib/views';
 import { fontScaleLabel, toneForTab } from './lib/theme';
 import { canCancelTask, taskPercent, type ProgressTask } from './engine/perfUtils';
 import { Sidebar } from './components/Sidebar';
@@ -250,7 +260,15 @@ export default function App() {
           <Icon name="borehole" className="opacity-80" />
           <span className="truncate max-w-[14ch]">{borehole != null ? borehole.number : '未选孔'}</span>
           <span className="text-white/35">›</span>
-          <span className="text-white/90">{viewMeta(activeTab).label}</span>
+          {/* 页签合并后两级面包屑：组 / 视图（单视图组只显示一级，不啰嗦） */}
+          <span className="text-white/90">
+            {(() => {
+              const subs = subViews(TOP_OF[activeTab]);
+              return subs.length > 1
+                ? `${TOP_TABS.find((t) => t.key === TOP_OF[activeTab])?.label} / ${viewMeta(activeTab).label}`
+                : viewMeta(activeTab).label;
+            })()}
+          </span>
         </div>
         <div className="ml-auto px-3 text-[0.75rem] text-white/70">{dataLoading ? '读取中…' : ''}</div>
       </header>
@@ -277,17 +295,54 @@ export default function App() {
             <Sidebar />
           )}
           <main className="flex-1 flex flex-col min-w-0 bg-surface-alt">
-            <Tabs<TabKey>
-              active={activeTab}
-              onChange={setTab}
-              items={VIEW_TABS.map((v) => ({
-                key: v.key,
-                label: v.label,
-                icon: v.icon,
-                hint: `${v.hint}（Ctrl+${VIEW_TABS.indexOf(v) + 1}）`,
+            {/* 顶部五个组页签（PLAN-my4f8lpv：9→5 同类合并）。active 用 TOP_OF 映射，
+                点组落该组默认视图；Ctrl+1..9 仍按九个键（VIEW_TABS 顺序），一个快捷键都不丢。 */}
+            <Tabs<string>
+              active={TOP_OF[activeTab]}
+              onChange={(g) => setTab(defaultViewOf(g as TopGroupKey))}
+              items={TOP_TABS.map((t) => ({
+                key: t.key,
+                label: t.label,
+                icon: t.icon,
+                hint: `${t.hint}（Ctrl+${VIEW_TABS.findIndex((v) => v.topGroup === t.key) + 1} 起）`,
                 tone: toneForTab({ hasBorehole: borehole != null, loading: dataLoading }),
               }))}
             />
+            {/* 组内子标签条：仅当该组有多个视图时渲染（导入/设置单视图不打扰） */}
+            {(() => {
+              const subs = subViews(TOP_OF[activeTab]);
+              if (subs.length <= 1) return null;
+              return (
+                <div
+                  role="tablist"
+                  aria-label="组内视图"
+                  className="flex items-center gap-1 px-3 py-1 bg-surface border-b border-line shrink-0"
+                >
+                  {subs.map((v) => {
+                    const on = activeTab === v.key;
+                    return (
+                      <button
+                        key={v.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={on}
+                        title={`${v.hint}（Ctrl+${VIEW_TABS.indexOf(v) + 1}）`}
+                        onClick={() => setTab(v.key)}
+                        className={clsx(
+                          'px-2.5 h-7 rounded text-[0.75rem] border inline-flex items-center gap-1 transition-colors',
+                          on
+                            ? 'border-primary-300 bg-primary-50 text-primary-700 font-medium'
+                            : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-100',
+                        )}
+                      >
+                        <Icon name={v.icon} className="text-[1.05em] opacity-90" />
+                        {v.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             <div className="flex-1 min-h-0">
               <Suspense fallback={<ViewSkeleton />}>
                 {activeTab === 'import' && <ImportView />}
