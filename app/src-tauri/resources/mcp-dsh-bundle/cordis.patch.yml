@@ -1,0 +1,14 @@
+# RockCore MCP bundle for DSH —— 与 docs/AI接入说明书.md 的 DSH 段一致：
+# transport=stdio, command=C:\software\RockCore\rockcore.exe, args=mcp --stdio
+# 回滚：在 DSH「插件」页移除本条目即恢复原样。
+- insert:
+    - id: rockcore-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: rockcore
+        transport: stdio
+        command: C:\software\RockCore\rockcore.exe
+        args:
+          - mcp
+          - --stdio
+        failOnStartupError: true

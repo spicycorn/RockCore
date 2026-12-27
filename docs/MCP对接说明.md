@@ -47,47 +47,35 @@ rockcore.exe mcp --stdio
 
 ## 3. 工具总表
 
+Rust 数据层的 11 条（软件关着也在；控制桥 63 条见第 6 章，运行时全量用 `capability_list`）。
+
 | 工具 | 作用 | 关键入参 | 返回 | 常见错误码 | 需要档 | 需先备份 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `capability_list` | 列工具与所需档（自描述） | — | `{tools:[{name,mode,requiresBackup}]}` | — | read | 否 |
 | `mode_get` | 读当前权限档与策略文件路径 | — | `{mode,policyPath,requireBackup}` | — | read | 否 |
 | `version_get` | 软件/模板/引擎版本 | — | `{app,template,engine}` | — | read | 否 |
 | `project_list` | 项目列表 | `{limit?,offset?}` | `{items:[{id,name,holeCount,updatedAt}]}` | `E_DB_OPEN` | read | 否 |
-| `project_get` | 单项目详情 | `{projectId}` | `{id,name,holes[],meta}` | `E_NOT_FOUND` | read | 否 |
 | `borehole_list` | 钻孔列表 | `{projectId}` | `{items:[{id,name,depth,meters}]}` | `E_NOT_FOUND` | read | 否 |
 | `segments_get` | 分段与岩性（分页） | `{holeId,limit?,offset?}` | `{items:[{depthTop,depthBottom,lithology,rqd,…}],total}` | `E_NOT_FOUND` | read | 否 |
 | `stats_get` | 统计（RQD、岩性占比、分级汇总） | `{holeId?,projectId?}` | `{rqdAvg,lithologyPct,classPct,…}` | `E_PARAM` | read | 否 |
-| `classification_table_get` | 判级表与口径版本 | — | `{tableVersion,rows[]}` | — | read | 否 |
-| `template_get` | 内置导入模板结构（v14） | — | `{columns[],rules}` | — | read | 否 |
-| `validate_import` | 导入校验**干跑**（不落库） | `{csvPath 或 rows[]}` | `{ok,blocking[],warnings[],rowIssues[]}` | `E_PARAM` | read | 否 |
 | `db_health` | 库健康（表数、版本、体积、完整性） | — | `{sqliteVersion,tables,sizeBytes,integrity}` | `E_DB_OPEN` | read | 否 |
 | `logs_read` | 读启动/运行日志尾部 | `{lines?}` | `{path,tail[]}` | `E_NOT_FOUND` | read | 否 |
 | `backup_now` | 立即在线备份（VACUUM INTO） | `{dest?}` | `{path,bytes,verified}` | `E_BACKUP` | **任意档均放行** | 否 |
-| `import_commit` | 提交导入（覆盖该孔旧数据） | `{holeId,csvPath 或 rows[]}` | `{imported,skipped}` | `E_VALIDATE` `E_MODE` `E_NO_BACKUP` | data | **是** |
 | `segment_update` | 改一个分段 | `{segmentId,patch{…}}` | `{segment}` | `E_NOT_FOUND` `E_MODE` `E_NO_BACKUP` | data | **是** |
-| `batch_apply` | 批量应用参数 | `{scope,patch}` | `{affected}` | `E_PARAM` `E_MODE` `E_NO_BACKUP` | data | **是** |
-| `recompute` | 一键重算 | `{projectId 或 holeId}` | `{recomputed,elapsedMs}` | `E_MODE` `E_NO_BACKUP` | data | **是** |
-| `export_report` | 导出成果表 Excel | `{projectId,destDir}` | `{path,bytes}` | `E_MODE` `E_NO_BACKUP` `E_IO` | data | **是** |
-| `source_patch` | 改工作副本源码（`oldText` 须恰好出现一次） | `{path,oldText,newText}` | `{path,snapshotDir,stamp}` | `E_PATCH_MISS` `E_PATCH_AMBIGUOUS` `E_PROTECTED` `E_MODE` | code | 是 |
-| `guard_run` | 跑四步门禁 | `{}` | `{protectedHash,tsc,goldenHash,build,pass}` | `E_GUARD` | code | 否 |
-| `web_apply` | 应用前端热更（先备份再换入并触发重载） | `{keep?}` | `{applied,backupId,bytes,pruned}` | `E_GUARD_NOT_GREEN` `E_MODE` | code | **是** |
-| `web_rollback` | 把前端退回某次备份 | `{backupId}` | `{restored,backupId}` | `E_CONTROL_FAILED`（含"这个备份不完整"） | code | 否 |
 
-### 实现状态（2026-12-21 实测，以 `tools/list` 为准）
+### 实现状态（以运行时 `tools/list` 为准）
 
-上面是**目标接口面**。当前构建实际暴露 **22 个工具**，实现程度分三级，**别照文档想象它有全部能力**：
+工具表的唯一权威是**运行时真有的东西**：上表是 Rust 数据层 11 条（软件关着也在）；
+控制桥另有 63 条（`CONTROL_OPS` 注册表，软件开着才列，形状见第 6 章，也可用 `capability_list` 自描述拿全量）。
+**没有"声明了但没实现"的工具**——每张表里每条都能真调用：
+Rust 侧在副本库端到端验过（只读读到真实数值；`segment_update` 在 data 档且已备份时确实改到 `rqd`）；
+桥侧 63 条逐条 vitest 真跑 `run()`，装机终验再抽验（九视图回读、SVG 导出、备份落盘、read 档闸门拦截）。
 
-| 状态 | 工具 | 说明 |
-| --- | --- | --- |
-| ✅ 已实现并端到端验证 | `capability_list`、`mode_get`、`version_get`、`db_health`、`logs_read`、`project_list`、`borehole_list`、`segments_get`、`stats_get`、`backup_now`、`segment_update` | 副本库上跑通：只读取到真实数值；`segment_update` 在 data 档且已备份时确实改到了 `rqd` |
-| ⚠️ 已在 `tools/list` 里声明，但调用返回 `E_NOT_IMPLEMENTED` | `validate_import`、`classification_table_get`、`template_get`、`import_commit`、`batch_apply`、`recompute`、`export_report` | 保留声明是为了让客户端能看到接口形状与所需档；**下一步补实现**，调用不会有任何副作用 |
-
-> 变更说明（本轮）：原先同样挂在"未实现"里的那几条，当时用的是软件内工作台的旧名
-> （`workspace_patch`、`guard_run`、`evolution_apply`、`evolution_rollback`），现已从 Rust 的占位声明中删除，
-> 改由**前端注册表以真实动作实现**，对外名分别是 `source_patch`、`guard_run`、`web_apply`、`web_rollback`（见第 6 章的"改软件"类工具）。
-> 之所以要删而不是同名新增：`control.rs` 的 `merge_tools` 是直接 append 不去重，
-> 两边同名会让 `tools/list` 出现两个同名工具，违反 MCP 规范。
-| ❌ 表里写了但当前没有 | `project_get` | 未进 `tools/list`；需要时按同一形状补 |
+> **名字唯一是生存线**：工具表出现重名条目时，严格的 MCP 客户端会**整表拒收**——一个坏名字让全部工具消失。
+> 这道线由三道门禁守着：Rust 表内唯一（cargo 单测）、桥表内唯一、两表交集为空（vitest `mcpOpsContract`）。
+> 常用动作的等价说法：提交导入=`import_commit`(桥)、校验干跑=`import_preview`、
+> 一键重算=`recompute`(桥，配 `recompute_impact` 先看影响面)、成果表=`report_export_excel`、
+> 批量参数应用=`segment_save_edits` 的多条 writes 形式。
 
 - 表中的「档」列即服务端硬编码的最低要求，无法用配置放宽。
 - **备份前置按会话计**：同一个 MCP 进程内先成功调用 `backup_now` 才算满足；重开进程需重新备份。
@@ -279,7 +267,8 @@ extensions:
 
 ### 6.3 永远不会有的工具（红线）
 
-- 判定阈值、判级表 F.0.4、F0.2 定名规则**只有读出口**（`thresholds_get` / `classification_table_get` / `f02_rules_get`），任何档都改不动；
+- 判定阈值、判级表 F.0.4、F0.2 定名规则**没有任何 MCP 入口**（读也没有），任何档都改不动；
+  要看判级表现状，用软件内设置页「判定」分区与导出件；
 - 界面上"应用规格配置"那个动作（store 里的 `applyConfig`）会把**含阈值的整套配置**写库，
   因此它**永远不会**成为 MCP 工具；`prefs_update` 用白名单实现，白名单外的键（包括任何阈值/判级表/规则类设置）
   一律返回 `E_READONLY_SETTING`，且有回归用例逐个键试一遍；
@@ -291,10 +280,11 @@ extensions:
 
 ### 6.4 还没接的部分（透明记录，不是遗漏不报）
 
-注册表现有 **50 条**控制类工具，**每一条都有 vitest 真跑 `run()` 的通过证据**
+注册表现有 **63 条**控制类工具（2026-12-27 清点），**每一条都有 vitest 真跑 `run()` 的通过证据**
 （判据 C2 逐条对账，coverage 必须恒为 1，缺一条证据就红）。
 另有 **6 个工具名**已在注解清单里登记但尚未注册（下面逐条实名与说明原因）。
-对账基准始终是 **N=165 条界面动作全部有解释**（做成工具、并入别的工具、或写明剔除理由，三选一）：
+对账基准始终是 **N=164 条界面动作全部有解释**（做成工具、并入别的工具、或写明剔除理由，三选一；
+UI 整理批 165→164：旧「接入 AI」卡的 4 个入口随功能删除、说明书新卡与页签/分区新增 9 条入口全部补账）：
 导出类已全部接完（成果表、成果报表、柱状图、剖面图、三维模型）；
 备份两条也接上了——走的是**既有 IPC**（`list_files_in_dir` / `verify_backup` / `stage_restore`），
 **没有为它新增任何 Rust**（先核实再动手，少改一处运行时就多一分把握）。
@@ -321,8 +311,8 @@ MCP 只是把"逐文件预览 → 引擎产清单 → 写到指定路径"串起�
 - 导入向导内部 2 条：`integrity_apply_all`、`integrity_discard` —— 埋在 `ImportView` 的"体检→应用"流程里，
   要按"取场景槽"的方式接（同柱状图/剖面/三维的做法），不能另写一份
 
-（注：48 + 10 = 58 > 50，是因为清单里若干"同一动作的多个入口"在核对时已合并为一条工具，
- 这里按**注解里的工具名**逐条比对；对账口径始终是 N=165 条界面动作全解释。）
+（注：清单里若干「同一动作的多个入口」在核对时已合并为一条工具，
+ 这里按**注解里的工具名**逐条比对；对账口径始终是 N=164 条界面动作全解释。）
 
 这 13 条会继续做，不会悄悄少做；每接一条都会同时补 vitest 契约用例，C2 的 coverage 必须始终是 1。
 

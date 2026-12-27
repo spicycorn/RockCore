@@ -108,6 +108,37 @@ describe('字号档位：接进了 store、设置页与 CSS 变量', () => {
   });
 });
 
+// DSH 配置包必须一直随安装器进安装目录（用户裁定：随包放指定目录，绝不乱装）：
+// tauri.conf 的 resources 条目与 bundle 三个文件，少哪个这里就红。
+const conf =
+  Object.values(
+    import.meta.glob('../../../src-tauri/tauri.conf.json', { query: '?raw', import: 'default', eager: true }) as Record<
+      string,
+      string
+    >,
+  )[0] ?? '';
+const bundle = import.meta.glob('../../../src-tauri/resources/mcp-dsh-bundle/*', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+
+describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
+  it('tauri.conf 的 resources 带着 bundle 目录，且三个文件都在仓库里', () => {
+    expect(conf).toContain('resources/mcp-dsh-bundle/**/*');
+    const names = Object.keys(bundle).map((k) => k.split('/').pop());
+    for (const need of ['package.json', 'cordis.patch.yml', 'README.md']) {
+      expect(names, `bundle 缺 ${need}`).toContain(need);
+    }
+  });
+  it('patch 与说明书同口径：stdio + 装机位 exe + mcp --stdio', () => {
+    const yml = Object.values(bundle).find((v) => v.includes('serverName')) ?? '';
+    expect(yml).toContain('serverName: rockcore');
+    expect(yml).toContain('transport: stdio');
+    expect(yml).toContain('rockcore.exe');
+  });
+});
+
 describe('九个视图只有一份定义', () => {
   it('九个视图、顺序稳定、分组齐全且菜单不缺页', () => {
     // 柱状图（chart）排在三维模型（column）之后：两个都是"查看"，顺序即 Ctrl+数字 的顺序

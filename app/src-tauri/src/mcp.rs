@@ -44,7 +44,7 @@ fn rank(mode: &str) -> u8 {
 }
 
 fn default_require_backup() -> Vec<String> {
-    ["import_commit", "segment_update", "batch_apply", "recompute", "export_report"]
+    ["import_commit", "segment_update", "recompute"]
         .iter()
         .map(|s| s.to_string())
         .collect()
@@ -97,7 +97,7 @@ fn parse_policy(text: &str, path: Option<PathBuf>) -> Option<Policy> {
 /// 每个工具要求的最低档。**没有 mode_set**：改档只能人在软件侧或策略文件里做。
 fn required_mode(tool: &str) -> u8 {
     match tool {
-        "import_commit" | "segment_update" | "batch_apply" | "recompute" | "export_report" => rank("data"),
+        "import_commit" | "segment_update" | "recompute" => rank("data"),
         // 备份任何档都放行：它是写类操作的安全前置，挡住它等于挡住安全路径
         _ => rank("read"),
     }
@@ -231,22 +231,10 @@ fn tool_specs() -> Vec<Value> {
           json!({ "type": "object", "properties": { "id": { "type": "integer", "description": "钻孔 id" }, "limit": { "type": "integer" }, "offset": { "type": "integer" } }, "required": ["id"], "additionalProperties": false })),
         s("stats_get", "统计原行 + 各表计数", "read",
           json!({ "type": "object", "properties": { "id": { "type": "integer", "description": "可选：钻孔 id" } }, "additionalProperties": false })),
-        s("classification_table_get", "判级表（口径在引擎侧，本版本未从 DB 暴露）", "read", empty.clone()),
-        s("template_get", "内置导入模板结构（口径在引擎侧，本版本未从 DB 暴露）", "read", empty.clone()),
-        s("validate_import", "导入校验干跑（不落库）", "read",
-          json!({ "type": "object", "properties": { "csvPath": { "type": "string" } }, "required": ["csvPath"], "additionalProperties": false })),
         s("backup_now", "立即在线备份（VACUUM INTO），写类工具的安全前置", "read",
           json!({ "type": "object", "properties": { "dest": { "type": "string" } }, "additionalProperties": false })),
         s("segment_update", "修改一个分段（PATCH 只接受真实存在的列）", "data",
           json!({ "type": "object", "properties": { "id": { "type": "integer" }, "patch": { "type": "object" } }, "required": ["id", "patch"], "additionalProperties": false })),
-        s("import_commit", "提交导入（覆盖该孔旧数据）", "data",
-          json!({ "type": "object", "properties": { "holeId": { "type": "integer" }, "csvPath": { "type": "string" } }, "required": ["holeId", "csvPath"], "additionalProperties": false })),
-        s("batch_apply", "批量应用参数", "data",
-          json!({ "type": "object", "properties": { "scope": { "type": "object" }, "patch": { "type": "object" } }, "required": ["scope", "patch"], "additionalProperties": false })),
-        s("recompute", "一键重算", "data",
-          json!({ "type": "object", "properties": { "id": { "type": "integer" } }, "additionalProperties": false })),
-        s("export_report", "导出成果表 Excel", "data",
-          json!({ "type": "object", "properties": { "projectId": { "type": "integer" }, "destDir": { "type": "string" } }, "required": ["projectId", "destDir"], "additionalProperties": false })),
     ]
 }
 
@@ -415,10 +403,6 @@ fn call_tool(name: &str, args: &Value, policy: &Policy, session: &mut Session) -
             let after = select_all(&conn, "SELECT * FROM segments WHERE id=?1", &[&seg_id])?;
             Ok(json!({ "updated": true, "segment": after.first() }))
         }
-        "import_commit" | "batch_apply" | "recompute" | "export_report" | "validate_import"
-        | "classification_table_get" | "template_get" => Err(format!(
-            "E_NOT_IMPLEMENTED｜`{name}` 在本版本尚未接入服务端实现；已实现的是只读工具、backup_now 与 segment_update（见 docs/MCP对接说明.md 的实现状态列）"
-        )),
         other => Err(format!("E_PARAM｜未知工具：{other}")),
     }
 }
@@ -580,4 +564,48 @@ pub fn serve() -> i32 {
     }
     eprintln!("[mcp] stdin 结束，MCP 服务退出");
     0
+}
+
+// ───────────────────────── 工具表安全线单测 ─────────────────────────
+// 工具表出现重名时，严格的 MCP 客户端会**整表拒收**——一个坏名字让全部工具消失；
+// 声明了却没实现的工具则是对外的空头承诺。名字唯一、实现真实，是这张表的生存线。
+#[cfg(test)]
+mod tool_table_tests {
+    use super::*;
+
+    fn declared_names() -> Vec<String> {
+        tool_specs()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn tool_names_are_unique_within_rust_table() {
+        let names = declared_names();
+        let mut sorted = names.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(names.len(), sorted.len(), "Rust 工具表出现重名：{:?}", names);
+        // 防空转假绿：声明数掉出已知区间说明这张表被动过手脚而不是被修好
+        assert!((10..=13).contains(&names.len()), "Rust 工具表 {} 条，不在已知区间 10-13", names.len());
+    }
+
+    #[test]
+    fn zombie_placeholders_stay_removed() {
+        // 曾以占位形式挂在表里的名字全部禁止回潮：真实现要么在桥层（同名=撞表），要么根本没有
+        let banned = [
+            "recompute",
+            "import_commit",
+            "batch_apply",
+            "export_report",
+            "validate_import",
+            "classification_table_get",
+            "template_get",
+        ];
+        let names = declared_names();
+        for b in banned {
+            assert!(!names.iter().any(|n| n == b), "占位工具 `{b}` 不得回到 Rust 工具表");
+        }
+    }
 }

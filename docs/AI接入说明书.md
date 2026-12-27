@@ -64,6 +64,11 @@ mcpServers:
 
 DSH：命令填 `C:\software\RockCore\rockcore.exe`，参数填 `mcp --stdio`。
 
+> **DSH 用户更省事的路**：软件安装目录里已经随包带了现成的配置包
+> `C:\software\RockCore\resources\mcp-dsh-bundle\`（内含 README，一步一步写好了）——
+> 在 DSH 的「插件」页选「添加插件」指到这个文件夹即可，不用手打命令参数。
+> 卸载软件前请先在 DSH 插件页把它移除（目录随卸载一起删，DSH 里的条目留着会报错）。
+
 软件内的「设置 → 接入 AI」卡片会**按你本机安装位置自动填好路径**，直接点「复制」更省事。
 配置只加一个 `rockcore` 条目，你在同一文件里的其它工具条目互不影响。
 

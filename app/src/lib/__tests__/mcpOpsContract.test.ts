@@ -468,6 +468,36 @@ describe('回环桥事件回路', () => {
   });
 });
 
+describe('工具表名字全局唯一', () => {
+  // 重名条目会让严格的 MCP 客户端整表拒收——一个坏名字让全部工具消失。
+  // 唯一性由 CI 守着：Rust 表内、桥表内、两表交集三个维度都不许有重名。
+  // 本项目不开 @types/node，读源码走 Vite 的 ?raw glob（../../../ 到 app/ 再进 src-tauri）
+  const rustSrc =
+    Object.values(
+      import.meta.glob('../../../src-tauri/src/mcp.rs', { query: '?raw', import: 'default', eager: true }) as Record<
+        string,
+        string
+      >,
+    )[0] ?? '';
+  const rustNames = [...rustSrc.matchAll(/\bs\("([a-z0-9_]+)"/g)].map((m) => m[1]);
+  const bridgeNames = CONTROL_OPS.map((o) => o.name);
+
+  it('抽取器没空转：两表都拿到有规模的名单', () => {
+    expect(rustNames.length).toBeGreaterThanOrEqual(10);
+    expect(bridgeNames.length).toBeGreaterThanOrEqual(50);
+  });
+  it('Rust 表内名字唯一', () => {
+    expect(new Set(rustNames).size).toBe(rustNames.length);
+  });
+  it('桥注册表内名字唯一', () => {
+    expect(new Set(bridgeNames).size).toBe(bridgeNames.length);
+  });
+  it('两表交集必须为空（撞名=客户端整表拒收）', () => {
+    const clash = rustNames.filter((n) => bridgeNames.includes(n));
+    expect(clash, `Rust 与桥层撞名：${clash.join(',')} ——删 Rust 侧的占位，桥层是实现方`).toEqual([]);
+  });
+});
+
 /**
  * 用例标题里必须带上工具名（C2 判据靠标题把"哪条工具被真跑过"对上注册表名单）。
  * 这条自检保证以后新增工具忘了写用例时，判据能直接发现对不上。
