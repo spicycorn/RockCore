@@ -2,39 +2,45 @@
 ; 由 app/src-tauri/tauri.conf.json → bundle.windows.nsis.installerHooks 引入。
 ; 编码 UTF-8（tauri bundler 以 -INPUTCHARSET UTF8 调 makensis）。
 ;
-; 为什么需要它：
-;   1) 数据库 rockcore.db 是运行期写进安装目录的，不在安装清单里 —— 默认卸载不会删它，
-;      卸载后会留下数据与目录（不是纯净卸载）。
-;   2) 默认模板只有勾选「删除应用数据」才清 %APPDATA% / %LOCALAPPDATA% 下的应用目录，
-;      不勾就一直留着（含 WebView2 缓存）。
-;   3) 卸载前必须先提醒用户备份数据（文件 → 备份数据库…），取消就中止卸载。
-; 升级（安装器以 /UPDATE 调旧卸载器，$UpdateMode = 1）时一律不清理数据，避免升级丢数据。
-;
-; 4) 2026-12-26 用户裁定：软件与数据统一只落 **C:\software\RockCore**。
-;    tauri 的 NSIS 模板把 `InstallDir` 写死在模板第 83 行（我们 include 的 hooks 在它**之前**，
-;    directive"最后声明生效"轮不到我们；schema 也没有 installDir 配置项），页回调
-;    MUI_PAGE_CUSTOMFUNCTION_PRE 也被模板逐页写死——所以用两个**运行时**钩子兜底：
-;    `.onVerifyInstDir`（GUI 装：点[安装]离开目录页时纠正）+ `NSIS_HOOK_PREINSTALL`
-;    （静默 /S 装：Section 内、写文件之前强制）。两条合起来：GUI 与静默的结果都必是 C:\software\RockCore。
+; 口径（用户 2026-12-28 裁定）：安装目录由用户自选，数据根跟随安装目录。
+; 本文件只做三件事：
+;   1) 装完在安装目录写 .rc-installed 标记——运行期据此认定"装机版"，数据就落本目录
+;      （没有标记的 exe 视为开发态，数据走 %APPDATA% 兜底，不会把数据写进构建缓存）；
+;   2) 卸载前提醒备份，升级（$UpdateMode=1）时一律不清理；
+;   3) 卸载后清掉**运行期写出来、不在安装清单里**的自家产物，目录只剩空壳时才删目录——
+;      用户选了既有目录时，别人的文件绝不误伤。
 
-!define RC_DATA_ROOT "C:\software\RockCore"
+!macro NSIS_HOOK_POSTINSTALL
+  ; 装机标记（与 src-tauri/src/data.rs 的 INSTALL_MARK 同名同义）
+  FileOpen $0 "$INSTDIR\.rc-installed" w
+  FileWrite $0 "installed$\r$\n"
+  FileClose $0
 
-; 目录页确认时纠正默认值（NSIS 核心回调；模板未定义，无冲突；静默模式不走这里，见 PREINSTALL 兜底）
-Function .onVerifyInstDir
-  StrCpy $INSTDIR "${RC_DATA_ROOT}"
-FunctionEnd
-
-; 无论 GUI 还是静默、无论 /D 传了什么，主安装 Section 开头一律钉死到裁定位置。
-; 注意：模板在 hook 之前有一行 SetOutPath $INSTDIR，这里改完必须重设一次，
-; 不然前面的输出目录还指着模板默认值。
-!macro NSIS_HOOK_PREINSTALL
-  StrCpy $INSTDIR "${RC_DATA_ROOT}"
-  SetOutPath "$INSTDIR"
+  ; DSH 配置包里的 exe 路径只有安装那一刻才知道：按真实安装目录重写随包模板。
+  ; 行内容与 resources/mcp-dsh-bundle/cordis.patch.yml 逐行对应（唯一差异是 $INSTDIR
+  ; 顶替模板里的 <安装目录> 占位）；uiTheme.test.ts 有用例锁死这个对应关系，防漂移。
+  FileOpen $0 "$INSTDIR\resources\mcp-dsh-bundle\cordis.patch.yml" w
+  FileWrite $0 "# RockCore MCP bundle for DSH —— 与 docs/AI接入说明书.md 的 DSH 段一致：$\r$\n"
+  FileWrite $0 "# transport=stdio, command=$INSTDIR\rockcore.exe, args=mcp --stdio$\r$\n"
+  FileWrite $0 "# 安装时安装器（hooks.nsh）会把本文件重写为真实安装目录；手动拷贝本文件夹时请把 command 换成实际路径。$\r$\n"
+  FileWrite $0 "# 回滚：在 DSH「插件」页移除本条目即恢复原样。$\r$\n"
+  FileWrite $0 "- insert:$\r$\n"
+  FileWrite $0 "    - id: rockcore-mcp$\r$\n"
+  FileWrite $0 "      name: '@deepseek-ai/dsh-mcp-client'$\r$\n"
+  FileWrite $0 "      config:$\r$\n"
+  FileWrite $0 "        serverName: rockcore$\r$\n"
+  FileWrite $0 "        transport: stdio$\r$\n"
+  FileWrite $0 "        command: $INSTDIR\rockcore.exe$\r$\n"
+  FileWrite $0 "        args:$\r$\n"
+  FileWrite $0 "          - mcp$\r$\n"
+  FileWrite $0 "          - --stdio$\r$\n"
+  FileWrite $0 "        failOnStartupError: true$\r$\n"
+  FileClose $0
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
-    MessageBox MB_YESNO|MB_ICONEXCLAMATION "卸载前请先备份数据：打开 RockCore → 菜单「文件 → 备份数据库…」另存一份。$\r$\n$\r$\n继续卸载会删除本软件的全部程序与数据（C:\software\RockCore 整个目录：数据库、日志、热更运行时、WebView2 缓存），删除后无法恢复。$\r$\n$\r$\n确定继续卸载吗？" /SD IDYES IDYES rockcore_uninstall_go IDNO rockcore_uninstall_stop
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION "卸载前请先备份数据：打开 RockCore → 菜单「文件 → 备份数据库…」另存一份。$\r$\n$\r$\n继续卸载会删除本软件安装目录（$INSTDIR）内本软件的全部程序与数据，删除后无法恢复。$\r$\n$\r$\n确定继续卸载吗？" /SD IDYES IDYES rockcore_uninstall_go IDNO rockcore_uninstall_stop
     rockcore_uninstall_stop:
       Abort
     rockcore_uninstall_go:
@@ -43,28 +49,22 @@ FunctionEnd
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
-    ; (a) 数据根清理：2026-12-26 起安装目录与数据根同为 C:\software\RockCore。
-    ;     运行期写出来的 web\、logs\、code-snapshots\、mcp-backups\ 等**不在卸载清单里**，
-    ;     旧写法 `RMDir`（仅空目录才删）正是残留出口——整目录 /r 删掉才是"卸载即清空"。
-    ;     若有人用 /D 把程序装到别处：那目录只删运行期已知数据文件（保留他人其它文件的谨慎），
-    ;     而数据根 C:\software\RockCore 无论装在哪都归本软件独占，永远整根删。
+    ; (a) 安装目录：只删自家已知产物；目录被别的东西占着就留着（空才删）
     Delete "$INSTDIR\rockcore.db*"
     Delete "$INSTDIR\.rockcore-write-test"
-    ${If} "$INSTDIR" == "${RC_DATA_ROOT}"
-      RMDir /r "${RC_DATA_ROOT}"
-    ${Else}
-      RMDir /r "${RC_DATA_ROOT}"
-      Delete "$INSTDIR\mcp-bridge.json"
-      Delete "$INSTDIR\mcp-policy.json"
-      Delete "$INSTDIR\mcp-audit.jsonl"
-      RMDir /r "$INSTDIR\web"
-      RMDir /r "$INSTDIR\web-backups"
-      RMDir /r "$INSTDIR\logs"
-      RMDir "$INSTDIR"
-    ${EndIf}
+    Delete "$INSTDIR\.rc-installed"
+    Delete "$INSTDIR\mcp-bridge.json"
+    Delete "$INSTDIR\mcp-policy.json"
+    Delete "$INSTDIR\mcp-audit.jsonl"
+    RMDir /r "$INSTDIR\web"
+    RMDir /r "$INSTDIR\web-backups"
+    RMDir /r "$INSTDIR\logs"
+    RMDir /r "$INSTDIR\code-snapshots"
+    RMDir /r "$INSTDIR\mcp-backups"
+    RMDir /r "$INSTDIR\mcp-snapshots"
+    RMDir "$INSTDIR"
 
-    ; (b) 应用数据目录：%APPDATA% 下的 app_config（设置 / 旧版库回退位置）
-    ;     与 %LOCALAPPDATA% 下的 WebView2 缓存目录
+    ; (b) 开发态/兜底数据与 WebView2 缓存（%APPDATA% 系自家目录）
     SetShellVarContext current
     RmDir /r "$APPDATA\${BUNDLEID}"
     RmDir /r "$LOCALAPPDATA\${BUNDLEID}"

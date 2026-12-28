@@ -7,12 +7,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { rockcoreExePath } from '../../lib/aiAccess';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 
-// 库路径决定 exe 推导（装机态库与 exe 同目录）
-const storeState = { dbStatus: { dbPath: 'C:\\software\\RockCore\\rockcore.db' } };
+// 库路径决定 exe 推导（装机态库与 exe 同目录）。stub 用中立路径：
+// 证明卡片显示的是**推导出来的**安装目录，而不是写死的某个默认位。
+const storeState = { dbStatus: { dbPath: 'D:\\Tools\\RockCore\\rockcore.db' } };
 vi.mock('../../store/app', () => ({
   useApp: (sel: (s: typeof storeState) => unknown) => sel(storeState),
 }));
@@ -22,8 +24,8 @@ import { AiAccessCard } from '../AiAccessCard';
 function stub(opts: { mode?: string; audit?: unknown[] } = {}) {
   invoke.mockImplementation(async (cmd: string) => {
     if (cmd === 'policy_get')
-      return { mode: opts.mode ?? 'read', path: 'C:\\software\\RockCore\\mcp-policy.json', note: '' };
-    if (cmd === 'audit_tail') return { path: 'C:\\software\\RockCore\\mcp-audit.jsonl', items: opts.audit ?? [] };
+      return { mode: opts.mode ?? 'read', path: 'D:\\Tools\\RockCore\\mcp-policy.json', note: '' };
+    if (cmd === 'audit_tail') return { path: 'D:\\Tools\\RockCore\\mcp-audit.jsonl', items: opts.audit ?? [] };
     if (cmd === 'policy_set') return { ok: true, mode: 'data', path: 'p' };
     return {};
   });
@@ -43,7 +45,14 @@ describe('AiAccessCard（说明书版）', () => {
     expect(screen.getByRole('button', { name: 'Claude 桌面版' })).toBeTruthy();
     expect(screen.getByText(/"mcpServers"/)).toBeTruthy();
     expect(screen.getByText(/"mcp", "--stdio"/)).toBeTruthy();
-    expect(screen.getByText(/C:\\software\\RockCore\\rockcore\.exe/)).toBeTruthy();
+    expect(screen.getByText(/D:\\Tools\\RockCore\\rockcore\.exe/)).toBeTruthy();
+  });
+
+  it('库路径拿不到时 exe 显示占位符——绝不编造一个写死的默认安装位', () => {
+    expect(rockcoreExePath(null)).toBe('<安装目录>\\rockcore.exe');
+    expect(rockcoreExePath('')).toBe('<安装目录>\\rockcore.exe');
+    // 反例：任何形态的返回都不含 C:\software（安装目录由用户自选，产品不预设）
+    expect(rockcoreExePath(undefined)).not.toMatch(/software/i);
   });
 
   it('红线：全流程绝不调用被裁定的检测/自检命令（detect/selftest/一键写入/撤销）', async () => {

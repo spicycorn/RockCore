@@ -25,7 +25,7 @@ fn rank(mode: &str) -> u8 {
 }
 
 fn port_file() -> Option<std::path::PathBuf> {
-    // 口径唯一真源在 data.rs（ROCKCORE_DATA_DIR → C:\software\RockCore → AppData 兜底）
+    // 口径唯一真源在 data.rs（ROCKCORE_DATA_DIR → 安装目录 → AppData 兜底）
     let dir = crate::data::data_root();
     Some(dir.join("mcp-bridge.json"))
 }

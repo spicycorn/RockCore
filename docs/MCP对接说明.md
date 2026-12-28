@@ -23,10 +23,10 @@ rockcore.exe mcp --stdio
 
 策略文件 `mcp-policy.json`，查找顺序：环境变量 `ROCKCORE_MCP_POLICY` 指向的路径 → 软件数据目录下的 `mcp-policy.json`。**文件不存在时按最保守的 `read` 档运行**。
 
-> **软件数据目录自 2026-12-26 起统一为 `C:\software\RockCore`**（Rust `data::data_root()` 是唯一真源：
-> 环境变量 `ROCKCORE_DATA_DIR` 可重定向——仅供测试；未设时固定用该根，创建失败才回落旧 AppData 位并在
-> stderr 与界面路径展示里如实说明）。库、策略、审计 `mcp-audit.jsonl`、控制桥 `mcp-bridge.json`、
-> 日志 `logs\`、快照 `code-snapshots\`、AI 备份 `mcp-backups\` 全在这个根下——不再散落多处。
+> **软件数据根 = 安装目录（用户自选位置）**（Rust `data::data_root()` 是唯一真源：装机版 exe 认安装目录里的
+> `.rc-installed` 标记，数据与软件同目录；环境变量 `ROCKCORE_DATA_DIR` 可重定向——仅供测试；未装标记的
+> 开发态 exe 回落 `%APPDATA%\com.rockcore.desktop` 并在 stderr 如实说明）。库、策略、审计 `mcp-audit.jsonl`、
+> 控制桥 `mcp-bridge.json`、日志 `logs\`、快照 `code-snapshots\`、AI 备份 `mcp-backups\` 全在同一个根下——不分散落多处。
 > 给普通用户的一页纸说明书见 `docs/AI接入说明书.md`。
 
 ```json

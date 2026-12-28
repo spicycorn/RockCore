@@ -7,7 +7,7 @@ AI 自己改不了档）。
 ## 安装（约一分钟）
 
 1. 打开 DSH → 侧栏「插件」→「添加插件」；
-2. 选择文件夹：`C:\software\RockCore\resources\mcp-dsh-bundle`（就是本文件夹）；
+2. 选择文件夹：`<安装目录>\resources\mcp-dsh-bundle`（安装目录就是你装 RockCore 时选的位置；就是本文件夹）；
 3. 装完新开一个会话，问 AI：「列出你可用的 rockcore 工具」——能报出 `project_list`、`ui_state`
    之类名字就接上了。
 

@@ -37,7 +37,7 @@ mod bridge;
 mod control;
 
 /// 用户数据根的唯一入口：库兜底、桥、策略、审计都走它——
-/// 用户 2026-12-26 裁定：一切数据只准落 C:\software\RockCore，禁止散到别处造成找不到的残留。
+/// 口径：装机版数据在安装目录（.rc-installed 标记），开发态走 %APPDATA% 兜底（见 data.rs）。
 mod data;
 use data::data_root;
 use serde::{Deserialize, Serialize};
@@ -229,7 +229,7 @@ fn resolve_db_path(app: &tauri::AppHandle) -> PathBuf {
         .and_then(|p| p.parent().map(|d| d.to_path_buf()));
     let dir = exe_dir
         .filter(|d| dir_writable(d))
-        // 兜底不再是 AppData，而是 data_root()——它自己就优先 C:\software\RockCore（用户裁定）
+        // 兜底走 data_root()——装机版数据在安装目录（.rc-installed 标记），开发态走 APPDATA
         .unwrap_or_else(data_root);
     if let Some(ad) = &appdata {
         let old = ad.join("rockcore.db");

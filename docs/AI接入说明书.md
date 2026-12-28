@@ -12,7 +12,7 @@
 ## 你需要准备的
 
 - 一个已装好的、支持 MCP 的 AI 工具（下面表里任何一个都行）；
-- RockCore 已安装（默认装在 `C:\software\RockCore`，程序是里面的 `rockcore.exe`）。
+- RockCore 已安装（装在哪由你安装时自己选；程序是安装目录里的 `rockcore.exe`）。
 
 ## 三步接上
 
@@ -28,7 +28,7 @@
 
 ### 第二步 · 把这段配置贴进去
 
-把路径里的 `C:\software\RockCore` 换成你的实际安装位置（如果就是默认位置，原样贴）。
+下面的 `<安装目录>` 换成你的实际安装位置再贴（软件「设置 → 接入 AI」卡片里显示的就是真实路径，照抄最稳）。
 
 Claude / Cursor（JSON）：
 
@@ -36,7 +36,7 @@ Claude / Cursor（JSON）：
 {
   "mcpServers": {
     "rockcore": {
-      "command": "C:\\software\\RockCore\\rockcore.exe",
+      "command": "<安装目录>\\rockcore.exe",
       "args": ["mcp", "--stdio"]
     }
   }
@@ -48,7 +48,7 @@ opencode（JSON，贴到顶层 `mcp` 下）：
 ```json
 {
   "mcp": {
-    "rockcore": { "type": "local", "command": ["C:\\software\\RockCore\\rockcore.exe", "mcp", "--stdio"], "enabled": true }
+    "rockcore": { "type": "local", "command": ["<安装目录>\\rockcore.exe", "mcp", "--stdio"], "enabled": true }
   }
 }
 ```
@@ -58,14 +58,14 @@ goose（YAML）：
 ```yaml
 mcpServers:
   rockcore:
-    command: "C:\software\RockCore\rockcore.exe"
+    command: "<安装目录>\\rockcore.exe"
     args: ["mcp", "--stdio"]
 ```
 
-DSH：命令填 `C:\software\RockCore\rockcore.exe`，参数填 `mcp --stdio`。
+DSH：命令填 `<安装目录>\rockcore.exe`，参数填 `mcp --stdio`。
 
 > **DSH 用户更省事的路**：软件安装目录里已经随包带了现成的配置包
-> `C:\software\RockCore\resources\mcp-dsh-bundle\`（内含 README，一步一步写好了）——
+> `<安装目录>\resources\mcp-dsh-bundle\`（内含 README，一步一步写好了）——
 > 在 DSH 的「插件」页选「添加插件」指到这个文件夹即可，不用手打命令参数。
 > 卸载软件前请先在 DSH 插件页把它移除（目录随卸载一起删，DSH 里的条目留着会报错）。
 
@@ -104,10 +104,10 @@ DSH：命令填 `C:\software\RockCore\rockcore.exe`，参数填 `mcp --stdio`。
 
 ## 数据都在哪（全在一处，好找好清）
 
-**自 2026-12-26 起，软件与全部用户数据统一放 `C:\software\RockCore`**：
+**程序和它的全部数据都在你选的安装目录里**（下面用 `<安装目录>` 代指）：
 
 ```
-C:\software\RockCore\
+<安装目录>\
 ├─ rockcore.exe            程序（双击或 AI 都用它）
 ├─ rockcore.db             工程数据库（唯一一份）
 ├─ mcp-policy.json         权限档（你在界面改）
@@ -116,11 +116,13 @@ C:\software\RockCore\
 ├─ logs\                   运行日志（含前端完整性、崩溃记录）
 ├─ web\ / web-backups\     界面程序与它的上线备份（热更用）
 ├─ code-snapshots\         AI 改源码前的原文件快照
-└─ mcp-backups\            AI 通道写操作前的强制备份（与库同目录；界面「立即备份」的存放位置以你当时选的为准）
+├─ mcp-backups\            AI 通道写操作前的强制备份（与库同目录；界面「立即备份」的存放位置以你当时选的为准）
+└─ resources\              随包资源（含 DSH 配置包 mcp-dsh-bundle\）
 ```
 
-**卸载即清空**：控制面板卸载 RockCore 会把上面整个目录删干净（卸载前有备份提醒，
-选「否」可随时中止）。不想丢数据就先在软件里「文件 → 备份数据库…」。
+**卸载即清空**：控制面板卸载 RockCore 会删掉上面这些本软件的文件，目录空了连目录一起删
+（卸载前有备份提醒，选「否」可随时中止）。你若把其它东西也放在安装目录里，它们不会被碰。
+不想丢数据就先在软件里「文件 → 备份数据库…」。
 
 ## 更多技术细节
 

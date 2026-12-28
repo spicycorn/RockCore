@@ -37,20 +37,19 @@ export const MODE_HINT: Record<PolicyView['mode'], string> = {
 
 // ───────────────────────── 说明书数据（纯静态，不检测） ─────────────────────────
 
-/** 装机态 exe 的默认位（用户裁定：软件与数据统一 C:\software\RockCore）。 */
-export const DEFAULT_EXE = 'C:\\software\\RockCore\\rockcore.exe';
+/** 拿不到库路径时卡片显示的 exe 占位：安装目录由用户自选，本机猜不出来，宁可如实提示也别编个假路径。 */
+export const EXE_PLACEHOLDER = '<安装目录>\\rockcore.exe';
 
 /**
  * 由数据库路径推导 rockcore.exe 的绝对路径。
- * 依据既有口径：装机态 `resolve_db_path` 优先把库放在 **exe 同目录**（见 docs/MCP对接说明.md），
- * 所以 dirname(dbPath) 就是安装目录。库路径拿不到时退回默认安装位——
- * 这是"猜默认值"，但界面同时显示推导来源，用户能核对（比检测本机 AI 客户端可靠得多）。
+ * 依据既有口径：装机态库与 exe 同目录（数据根跟随安装目录，见 docs/MCP对接说明.md），
+ * 所以 dirname(dbPath) 就是安装目录。库路径拿不到时退回占位符并让界面提示用户核对。
  */
 export function rockcoreExePath(dbPath: string | null | undefined): string {
   const p = (dbPath ?? '').trim();
   const m = /^(.*)[\\/](?:rockcore\.db|rockcore-copy\.db)$/i.exec(p);
   if (m && m[1]) return `${m[1]}\\rockcore.exe`;
-  return DEFAULT_EXE;
+  return EXE_PLACEHOLDER;
 }
 
 export type ManualClient = {

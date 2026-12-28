@@ -122,6 +122,14 @@ const bundle = import.meta.glob('../../../src-tauri/resources/mcp-dsh-bundle/*',
   import: 'default',
   eager: true,
 }) as Record<string, string>;
+const hooksNsh =
+  Object.values(
+    import.meta.glob('../../../src-tauri/windows/hooks.nsh', {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    }) as Record<string, string>,
+  )[0] ?? '';
 
 describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
   it('tauri.conf 的 resources 带着 bundle 目录，且三个文件都在仓库里', () => {
@@ -136,6 +144,22 @@ describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
     expect(yml).toContain('serverName: rockcore');
     expect(yml).toContain('transport: stdio');
     expect(yml).toContain('rockcore.exe');
+  });
+  it('hooks.nsh 安装时重写配置包的行序列与模板逐行一致（唯一差异 $INSTDIR 顶替占位）', () => {
+    // 安装目录由用户自选，配置包里的 exe 路径只能在安装那一刻写实（hooks.nsh POSTINSTALL）。
+    // 这里锁"安装器写的"与"仓库模板"逐行对应：任何一侧单独改动（措辞/顺序/漏行）都会红。
+    const yml = Object.values(bundle).find((v) => v.includes('serverName')) ?? '';
+    const want = yml
+      .replace(/\r/g, '')
+      .split('\n')
+      .filter((l) => l.length > 0)
+      .map((l) => l.replaceAll('<安装目录>', '$INSTDIR'));
+    const start = hooksNsh.indexOf('cordis.patch.yml" w');
+    expect(start, 'hooks.nsh 里找不到配置包重写段').toBeGreaterThan(-1);
+    const seg = hooksNsh.slice(start, hooksNsh.indexOf('FileClose', start));
+    // 注：匹配的是文件里的字面 "$\r$\n"（NSIS 换行常量），所以正则里反斜杠本身要再转义
+    const writes = [...seg.matchAll(/FileWrite \$0 "(.*)\$\\r\$\\n"/g)].map((m) => m[1]);
+    expect(writes).toEqual(want);
   });
 });
 

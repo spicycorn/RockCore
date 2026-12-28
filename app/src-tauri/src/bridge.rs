@@ -33,7 +33,7 @@ fn port_file() -> std::path::PathBuf {
     if let Some(p) = PORT_FILE.get() {
         return p.clone();
     }
-    // 口径唯一真源在 data.rs（ROCKCORE_DATA_DIR → C:\software\RockCore → AppData 兜底）
+    // 口径唯一真源在 data.rs（ROCKCORE_DATA_DIR → 安装目录 → AppData 兜底）
     let dir = crate::data::data_root();
     let p = dir.join("mcp-bridge.json");
     let _ = PORT_FILE.set(p.clone());

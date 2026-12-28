@@ -128,7 +128,7 @@ fn db_path() -> PathBuf {
 }
 
 fn data_dirs() -> Vec<PathBuf> {
-    // 搜索顺序＝新→旧：统一数据根（C:\software\RockCore，见 data.rs）→ 旧版 AppData 位（只读兼容）
+    // 搜索顺序＝新→旧：当前数据根（见 data.rs）→ 旧版 AppData 位（只读兼容）
     let mut out = vec![crate::data::data_root()];
     if let Ok(appdata) = std::env::var("APPDATA") {
         // 与 tauri 的 app_config_dir 对齐（identifier 见 tauri.conf.json）
