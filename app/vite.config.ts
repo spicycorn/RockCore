@@ -64,25 +64,20 @@ export default defineConfig({
     // 别把 30s 挪成全局值；也别因为"某条突然变慢"就上调这个默认——先量一遍全量耗时分布（最慢的和第
     // 四名差多少倍）再决定，多数时候慢的是个例，不是闸配错了。
     coverage: {
-      provider: 'v8',
+      // istanbul：静态插桩，分支/行计数由代码本身决定；v8 的块级采样连单 worker 都有
+      // ±2 行噪声（实测），做不了确定性地基。
+      provider: 'istanbul',
+      // all:true：没被任何测试碰过的文件也按 0% 进分母——配合 scripts/coverage-gate.mjs
+      // 的"全集必须齐全"检查，彻底消除"动态 import 加载时机改变分母"的漂移。
+      all: true,
+      // 阈值不在这里：test:coverage 走 scripts/coverage-gate.mjs（src 全集齐全性检查 + 门槛判定），
+      // 阈值值与推导都在那个脚本头部，改之前先读它的注释。
       // 分母只算 src 下的源码：测试自己、DOM 垫片、public 里那段跑在壳启动前的浏览器脚本
       // 都不该拉低或垫高覆盖率，否则这个数字就没有可比性
       include: ['src/**'],
       exclude: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**', 'src/test/**', 'src/types/**'],
       reporter: ['text-summary', 'html', 'json-summary'],
       reportsDirectory: 'coverage',
-      // 阈值的作用只有一个：挡住"删测试 / 覆盖被改小"这类倒退，不代表覆盖率已经够高——
-      // 视图里大量桌面壳才跑得起来的分支（打印、DXF、三维）至今没有真实运行覆盖，别把这个数字读成质量达标。
-      // 注意：v8 的计数会随并行度/运行方差浮动（本机默认多 worker 实测 74.08 / 84.87 / 64.49；
-      // 单 worker 曾测出函数 55.77~60.64；GitHub Actions 4 核 runner 实测语句 70.39 / 分支 83.15 / 函数 56.56）。
-      // 阈值按"观察到的最低值"再留一点余量定：语句/行 68（最低 70.39）、分支 82（最低 83.15）、函数 55（最低 55.77）。
-      // 函数阈值 62 曾把 CI 卡红过（2026-12-19），原因是计数浮动而不是用例变少——别再按某台机器的数字上调。
-      thresholds: {
-        lines: 68,
-        statements: 68,
-        branches: 82,
-        functions: 55,
-      },
     },
   },
 });
