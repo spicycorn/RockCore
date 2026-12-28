@@ -317,8 +317,10 @@ describe('设置页四分区（PLAN-my4zpslg）', () => {
     expect(count(sv, /<RegradePromptDialog\b/g)).toBe(1);
     const judgeOpen = sv.indexOf("{section === 'judge' && (");
     expect(judgeOpen).toBeGreaterThan(-1);
-    const judgeClose = sv.indexOf('</>\n          )}', judgeOpen);
-    expect(judgeClose).toBeGreaterThan(judgeOpen);
+    // 闭合定位必须行尾无关：Windows CI 检出 .tsx 为 CRLF，字面 '\n' 锚必炸（GitHub 红实证）。
+    const judgeTail = /<\/>\s*\)\s*\}/.exec(sv.slice(judgeOpen));
+    if (!judgeTail) throw new Error('找不到判定分区闭合——结构若变了，改这行但保持行尾无关');
+    const judgeClose = judgeOpen + judgeTail.index;
     const dialog = sv.indexOf('<RegradePromptDialog');
     expect(dialog).toBeGreaterThan(judgeClose); // 必须在判定分区的闭合之后
   });
