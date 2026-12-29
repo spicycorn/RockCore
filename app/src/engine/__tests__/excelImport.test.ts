@@ -284,6 +284,77 @@ describe('previewWorkbook：解析与拆段', () => {
     expect(row.recoveryPct).toBe(100);
   });
 
+  it('超长段提示（P1-02）：>20m 段带段内最劣值；正常段无提示（不误伤）', async () => {
+    const long = await previewWorkbook(
+      await buildWorkbook(
+        [
+          [1, 15],
+          [2, 15],
+        ],
+        [
+          [1, C, 12],
+          [1, C, 2],
+          [2, C, 1],
+          [2, C, 3],
+        ],
+      ),
+      config,
+    );
+    expect(long.segments.length).toBeGreaterThan(0);
+    const note = long.dataQualityNotes.find((n) => n.includes('超过 20m'));
+    expect(note).toBeTruthy();
+    expect(note).toContain('段内最小回次 RQD');
+    const seg = long.segments[0];
+    expect(seg.minRqd).toBeLessThan(seg.rqd); // 最劣回次确实被段均值抹平
+    const short = await previewWorkbook(
+      await buildWorkbook(
+        [
+          [1, 3],
+          [2, 3],
+        ],
+        [
+          [1, C, 3],
+          [2, C, 3],
+        ],
+      ),
+      config,
+    );
+    expect(short.dataQualityNotes.some((n) => n.includes('超过 20m'))).toBe(false);
+  });
+
+  it('孔级质量提示（P1-01）：整表无 <10cm 短段必出、有短段必不出（不误伤）', async () => {
+    const onlyLong = await previewWorkbook(
+      await buildWorkbook(
+        [
+          [1, 1.0],
+          [2, 0.8],
+        ],
+        [
+          [1, C, 0.5],
+          [1, C, 0.3],
+          [2, C, 0.8],
+        ],
+      ),
+      config,
+    );
+    expect(onlyLong.dataQualityNotes.some((n) => n.includes('<10cm'))).toBe(true);
+    const withFrag = await previewWorkbook(
+      await buildWorkbook(
+        [
+          [1, 1.0],
+          [2, 0.8],
+        ],
+        [
+          [1, C, 0.5],
+          [1, C, 0.03],
+          [2, C, 0.8],
+        ],
+      ),
+      config,
+    );
+    expect(withFrag.dataQualityNotes).toHaveLength(0);
+  });
+
   it('≤10cm 间距档按短段平均块径分档：<3.3cm→较破碎，≥3.3cm→完整性差', async () => {
     // 30 段 ×1cm：S=1cm，均值 1cm < 3.3 → >3 组 → 较破碎
     const fine = await previewWorkbook(

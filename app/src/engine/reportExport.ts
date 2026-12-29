@@ -345,6 +345,10 @@ export async function buildReportWorkbook(model: ReportModel): Promise<Uint8Arra
   buildShareSheet(wb, model);
   buildNotesSheet(wb, model);
   const buffer = await wb.xlsx.writeBuffer();
-  const bytes = buffer as unknown as ArrayBuffer | Uint8Array;
-  return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  // 浏览器打包下 exceljs 可能给 {type:'Buffer',data:[...]} 形态——对它做
+  // new Uint8Array(obj) 会得到全零字节（Tauri 侧报 invalid type: map），必须取 data
+  const poly = buffer as unknown as { type?: string; data?: number[] };
+  if (poly != null && poly.type === 'Buffer' && Array.isArray(poly.data)) return new Uint8Array(poly.data);
+  if (buffer instanceof Uint8Array) return buffer;
+  return new Uint8Array(buffer as ArrayBuffer);
 }

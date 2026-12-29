@@ -15,7 +15,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 pub const SERVER_NAME: &str = "rockcore";
-pub const SERVER_VERSION: &str = "0.0.1";
+pub const SERVER_VERSION: &str = "0.1.0";
 /// 服务端支持的 MCP 协议版本（客户端请求别的值时按它自己传的回去）。
 const PROTOCOL: &str = "2024-11-05";
 
@@ -74,6 +74,18 @@ pub fn load_policy() -> Policy {
         require_backup: default_require_backup(),
         path: None,
     }
+}
+
+/// 策略找不到时的可操作提示：把找过的路径全列出来。
+fn policy_search_note() -> String {
+    let mut tries: Vec<String> = Vec::new();
+    if let Ok(p) = std::env::var("ROCKCORE_MCP_POLICY") {
+        tries.push(p);
+    }
+    for d in data_dirs() {
+        tries.push(d.join("mcp-policy.json").display().to_string());
+    }
+    format!("未找到策略文件，按最安全的 read 档运行。已尝试：{}", tries.join(" ; "))
 }
 
 fn parse_policy(text: &str, path: Option<PathBuf>) -> Option<Policy> {
@@ -247,17 +259,22 @@ fn call_tool(name: &str, args: &Value, policy: &Policy, session: &mut Session) -
         return r;
     }
     match name {
+        // 与 tools/list 同源（含前端注册表）；档位/备份口径与闸门实际行为一致
         "capability_list" => Ok(json!({
             "mode": policy.mode,
-            "tools": tool_specs().iter().map(|t| json!({
-                "name": t["name"],
-                "requiresMode": required_mode(t["name"].as_str().unwrap_or("")),
-                "requiresBackup": policy.require_backup.iter().any(|r| r == t["name"].as_str().unwrap_or("")),
-            })).collect::<Vec<_>>()
+            "tools": crate::control::merge_tools(tool_specs()).iter().map(|t| {
+                let name = t["name"].as_str().unwrap_or("");
+                let declared_backup = t.get("requiresBackup").and_then(|b| b.as_bool()).unwrap_or(false);
+                json!({
+                    "name": name,
+                    "requiresMode": t.get("requiredMode").and_then(|m| m.as_str()).unwrap_or(if required_mode(name) >= 1 { "data" } else { "read" }),
+                    "requiresBackup": policy.require_backup.iter().any(|r| r == name) || declared_backup,
+                })
+            }).collect::<Vec<_>>()
         })),
         "mode_get" => Ok(json!({
             "mode": policy.mode,
-            "policyPath": policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "<未找到策略文件，按 read 运行>".to_string()),
+            "policyPath": policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(policy_search_note),
             "requireBackup": policy.require_backup,
             "backupDoneThisSession": session.backup_ok,
             "note": "权限档只能由人在软件侧或 mcp-policy.json 里修改；本服务不提供任何改档工具"
@@ -413,9 +430,9 @@ fn gate(name: &str, args: &Value, policy: &Policy, session: &Session) -> Result<
     if rank(&policy.mode) < required_mode(name) {
         let need = if required_mode(name) >= 2 { "code" } else { "data" };
         return Err(format!(
-            "E_MODE｜当前权限档为 {}，`{name}` 需要 {need} 档。权限档只能由用户在 RockCore「设置 → 对外接口（MCP）」或 {} 里修改，AI 无法自行提权。",
+            "E_MODE｜当前权限档为 {}，`{name}` 需要 {need} 档。权限档只能由用户在 RockCore「设置 → 接入 AI」或 {} 里修改（改完立即生效，无需重连），AI 无法自行提权。",
             policy.mode,
-            policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "mcp-policy.json".to_string())
+            policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(policy_search_note)
         ));
     }
     if policy.require_backup.iter().any(|r| r == name) && !session.backup_ok {
@@ -509,14 +526,14 @@ fn handle_call(id: &Value, params: &Value, policy: &Policy, session: &mut Sessio
     }
 }
 
-/// 入口：由 `main()` 在检测到 `mcp` 参数时调用，返回进程退出码。
 pub fn serve() -> i32 {
-    let policy = load_policy();
+    // 只为启动日志读一次；每次 tools/call 都重读策略（文件小），切档即生效无需重连
+    let boot_policy = load_policy();
     eprintln!(
         "[mcp] RockCore MCP 启动｜权限档={}｜库={}｜策略={}",
-        policy.mode,
+        boot_policy.mode,
         db_path().display(),
-        policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "<默认 read>".to_string())
+        boot_policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "<默认 read>".to_string())
     );
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -556,7 +573,7 @@ pub fn serve() -> i32 {
             "ping" => ok(&id, &json!({})),
             // 控制类工具由前端注册表在运行时提供；软件没开时只列数据类（描述里会写明）
             "tools/list" => ok(&id, &json!({ "tools": crate::control::merge_tools(tool_specs()) })),
-            "tools/call" => handle_call(&id, &params, &policy, &mut session),
+            "tools/call" => handle_call(&id, &params, &load_policy(), &mut session),
             "" => rpc_err(&id, -32600, "E_PARAM｜缺少 method"),
             other => rpc_err(&id, -32601, &format!("E_METHOD｜不支持的方法：{other}")),
         };
@@ -607,5 +624,47 @@ mod tool_table_tests {
         for b in banned {
             assert!(!names.iter().any(|n| n == b), "占位工具 `{b}` 不得回到 Rust 工具表");
         }
+    }
+}
+
+#[cfg(test)]
+mod policy_hotreload_tests {
+    use super::*;
+
+    #[test]
+    fn policy_file_change_visible_on_next_load() {
+        let dir = std::env::temp_dir().join("rc-policy-hot-test");
+        let _ = std::fs::create_dir_all(&dir);
+        let f = dir.join("p.json");
+        std::env::set_var("ROCKCORE_MCP_POLICY", &f);
+        // 连切 10 次：load_policy 无缓存，每次都是文件现状
+        for i in 0..10u32 {
+            let want = if i % 2 == 0 { "data" } else { "code" };
+            std::fs::write(&f, format!(r#"{{"mode":"{want}","requireBackup":[]}}"#)).unwrap();
+            assert_eq!(load_policy().mode, want, "第 {i} 次切档没读到新值");
+        }
+        std::fs::remove_file(&f).ok();
+        std::env::remove_var("ROCKCORE_MCP_POLICY");
+    }
+
+    #[test]
+    fn serve_loop_passes_fresh_policy_per_call() {
+        // 文本锁：曾经 serve 在循环外读一次 policy 造成"切档要重连"（测评 P0-01）。
+        // 这里钉住 tools/call 每次现读，防止改回缓存形态。
+        let src = include_str!("mcp.rs");
+        assert!(src.contains("handle_call(&id, &params, &load_policy()"), "tools/call 必须每次现读策略（P0-01 回归锁）");
+    }
+
+    #[test]
+    fn capability_list_same_source_as_tools_list() {
+        let mut session = Session::default();
+        let pol = load_policy();
+        let caps = call_tool("capability_list", &json!({}), &pol, &mut session).unwrap();
+        let mut a: Vec<String> = caps["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+        let mut b: Vec<String> = crate::control::merge_tools(tool_specs()).iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+        a.sort();
+        b.sort();
+        assert_eq!(a, b, "capability_list 与 tools/list 工具集不一致（测评 P2-01 回归锁）");
+        assert!(!a.is_empty());
     }
 }

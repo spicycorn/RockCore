@@ -10,6 +10,7 @@
  */
 import { columnChartPageFileName, paperPixelSize } from '../engine/columnModel';
 import { writeFileBytes } from './tauri';
+import { svgToPngBytes } from './exports';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -39,39 +40,12 @@ export function assembleSvg(pages: readonly SVGSVGElement[], wMm: number, hMm: n
   return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(root)}`;
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = (): void => resolve(img);
-    img.onerror = (): void => reject(new Error('图面转位图失败'));
-    img.src = src;
-  });
-}
-
-/** 单页转位图：先把 SVG 当图片解码，再按目标像素尺寸铺满画布（画布底色先刷白） */
+/** 单页转位图：共用出口 svgToPngBytes（data URL，绕开 CSP 对 blob: 的拦截） */
 export async function rasterizePage(el: SVGSVGElement, wMm: number, hMm: number, dpi: number): Promise<Uint8Array> {
   const px = paperPixelSize(wMm, hMm, dpi);
   const one = clonePage(el, String(px.w), String(px.h));
   const xml = new XMLSerializer().serializeToString(one);
-  const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
-  try {
-    const img = await loadImage(url);
-    const canvas = document.createElement('canvas');
-    canvas.width = px.w;
-    canvas.height = px.h;
-    const ctx = canvas.getContext('2d');
-    if (ctx == null) throw new Error('浏览器没有提供 2D 画布');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, px.w, px.h);
-    ctx.drawImage(img, 0, 0, px.w, px.h);
-    const blob = await new Promise<Blob | null>((resolve): void => {
-      canvas.toBlob(resolve, 'image/png');
-    });
-    if (blob == null) throw new Error('PNG 编码失败');
-    return new Uint8Array(await blob.arrayBuffer());
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  return svgToPngBytes(xml, px.w, px.h);
 }
 
 /** 写成一张多页 SVG，返回页数与字节数（界面与 MCP 都用它） */

@@ -84,16 +84,15 @@ fn write_line(stream: &mut TcpStream, v: &Value) -> Result<(), String> {
 
 fn handle_conn(mut stream: TcpStream, token: String, app: tauri::AppHandle) {
     let _ = stream.set_nonblocking(true);
-    // 首帧必须是 {token,...}
-    let mut buf = String::new();
-    if !read_one_line(&mut stream, &mut buf, Duration::from_secs(10)) {
-        let _ = write_line(
-            &mut stream,
-            &json!({"ok": false, "error": {"code": "E_BRIDGE_TIMEOUT", "message": "握手超时"}}),
-        );
-        return;
-    }
-    let first: Value = match serde_json::from_str(buf.trim()) {
+    let first = match read_frame_line(&mut stream, Duration::from_secs(10)) {
+        Ok(Some(s)) => s,
+        Ok(None) => return,
+        Err(m) => {
+            let _ = write_line(&mut stream, &json!({ "ok": false, "error": { "code": "E_BRIDGE_FRAME", "message": m } }));
+            return;
+        }
+    };
+    let first: Value = match serde_json::from_str(first.trim()) {
         Ok(v) => v,
         Err(_) => return,
     };
@@ -104,12 +103,18 @@ fn handle_conn(mut stream: TcpStream, token: String, app: tauri::AppHandle) {
         );
         return;
     }
-    // 之后按帧处理：{id, tool, args}
     loop {
-        let mut line = String::new();
-        if !read_one_line(&mut stream, &mut line, TIMEOUT) {
-            break;
-        }
+        let line = match read_frame_line(&mut stream, TIMEOUT) {
+            Ok(Some(s)) => s,
+            Ok(None) => break,
+            Err(m) => {
+                let _ = write_line(
+                    &mut stream,
+                    &json!({ "id": 0, "ok": false, "error": { "code": "E_BRIDGE_FRAME", "message": m } }),
+                );
+                break;
+            }
+        };
         let req: Value = match serde_json::from_str(line.trim()) {
             Ok(v) => v,
             Err(_) => continue,
@@ -149,33 +154,105 @@ fn handle_conn(mut stream: TcpStream, token: String, app: tauri::AppHandle) {
     }
 }
 
-/// 非阻塞读一行（轮询式，够用了）
-fn read_one_line(stream: &mut TcpStream, out: &mut String, timeout: Duration) -> bool {
+/// 读一行帧：按字节累积到换行再整体按 UTF-8 解码。
+/// 绝不能逐字节 `as char`——多字节中文会被拆坏（测评 P0-02 的根因）。
+/// Ok(None)＝对端关闭；Err＝超时或非 UTF-8。
+fn read_frame_line(stream: &mut TcpStream, timeout: Duration) -> Result<Option<String>, String> {
     let deadline = Instant::now() + timeout;
+    let mut buf: Vec<u8> = Vec::new();
     let mut tmp = [0u8; 1];
     loop {
         match stream.read(&mut tmp) {
-            Ok(0) => return false,
+            Ok(0) => return Ok(None),
             Ok(_) => {
-                let c = tmp[0] as char;
-                out.push(c);
-                if c == '\n' {
-                    return true;
+                buf.push(tmp[0]);
+                if tmp[0] == b'\n' {
+                    return match String::from_utf8(buf) {
+                        Ok(s) => Ok(Some(s)),
+                        Err(e) => Err(format!(
+                            "帧不是合法 UTF-8（{} 字节，第 {} 字节起非法）",
+                            e.as_bytes().len(),
+                            e.utf8_error().valid_up_to()
+                        )),
+                    };
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() > deadline {
-                    return false;
+                    return Err("读对端超时".into());
                 }
                 std::thread::sleep(Duration::from_millis(3));
             }
-            Err(_) => return false,
+            Err(_) => return Ok(None),
         }
     }
 }
 
 use std::io::Read;
 use tauri::Emitter;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    // 返回一个已连好的 (server_side, client_side)
+    fn tcp_pair() -> (TcpStream, TcpStream) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let client = TcpStream::connect(addr).unwrap();
+        let (server, _) = l.accept().unwrap();
+        let _ = server.set_nonblocking(true); // 与 handle_conn 的真实路径一致
+        (server, client)
+    }
+
+    #[test]
+    fn chinese_frame_survives_roundtrip() {
+        let (mut server, mut client) = tcp_pair();
+        std::thread::spawn(move || {
+            client.write_all("{\"args\":{\"name\":\"测试项目※（全角）\"}}\n".as_bytes()).unwrap();
+        });
+        let got = read_frame_line(&mut server, Duration::from_secs(2)).unwrap().unwrap();
+        let v: serde_json::Value = serde_json::from_str(got.trim()).unwrap();
+        assert_eq!(v["args"]["name"].as_str().unwrap(), "测试项目※（全角）");
+    }
+
+    #[test]
+    fn multi_byte_char_split_across_tcp_reads_is_fine() {
+        let (mut server, mut client) = tcp_pair();
+        std::thread::spawn(move || {
+            let bytes = "{\"a\":\"中文\"}\n".as_bytes();
+            let cut = 9; // 刻意从「中」的三字节中间断开
+            client.write_all(&bytes[..cut]).unwrap();
+            std::thread::sleep(Duration::from_millis(40));
+            client.write_all(&bytes[cut..]).unwrap();
+        });
+        let got = read_frame_line(&mut server, Duration::from_secs(2)).unwrap().unwrap();
+        assert!(got.contains("中文"));
+    }
+
+    #[test]
+    fn invalid_utf8_frame_is_structured_error_not_mojibake() {
+        let (mut server, mut client) = tcp_pair();
+        std::thread::spawn(move || {
+            client.write_all(&[0x7B, 0xFF, 0xFE, 0x7D, b'\n']).unwrap();
+        });
+        let err = read_frame_line(&mut server, Duration::from_secs(2)).unwrap_err();
+        assert!(err.contains("UTF-8"), "实际：{err}");
+    }
+
+    #[test]
+    fn half_frame_without_newline_times_out() {
+        let (mut server, mut client) = tcp_pair();
+        std::thread::spawn(move || {
+            client.write_all(b"{\"unclosed").unwrap();
+            // 不发送换行并保活，逼 server 端走超时分支
+            std::thread::sleep(Duration::from_millis(900));
+        });
+        let err = read_frame_line(&mut server, Duration::from_millis(300)).unwrap_err();
+        assert!(err.contains("超时"), "实际：{err}");
+    }
+}
 
 /// 启动回环桥。只应被 GUI 启动时调用一次。
 pub fn start(app: tauri::AppHandle) {

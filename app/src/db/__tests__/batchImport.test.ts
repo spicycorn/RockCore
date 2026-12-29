@@ -54,6 +54,7 @@ function mkPreview(boreholeNo: string, rows: ImportRow[]): ImportPreview {
     boreholeNo,
     holeParams: {},
     holeParamIssues: [],
+    dataQualityNotes: [],
   };
 }
 

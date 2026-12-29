@@ -130,6 +130,14 @@ const hooksNsh =
       eager: true,
     }) as Record<string, string>,
   )[0] ?? '';
+const dataRs =
+  Object.values(
+    import.meta.glob('../../../src-tauri/src/data.rs', {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    }) as Record<string, string>,
+  )[0] ?? '';
 
 describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
   it('tauri.conf 的 resources 带着 bundle 目录，且三个文件都在仓库里', () => {
@@ -160,6 +168,22 @@ describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
     // 注：匹配的是文件里的字面 "$\r$\n"（NSIS 换行常量），所以正则里反斜杠本身要再转义
     const writes = [...seg.matchAll(/FileWrite \$0 "(.*)\$\\r\$\\n"/g)].map((m) => m[1]);
     expect(writes).toEqual(want);
+  });
+  it('卸载清单覆盖全部运行期目录（data.rs 白名单目录项+code-snapshots+evolve-runtime，任一侧漂移必红）', () => {
+    // 用户实测卸载有残留：热更工作副本 evolve-runtime 不在卸载清单=删不净。
+    // 这里把"自家运行期会造的目录"钉成一个口径：数据根白名单（data.rs）∪ 热更专属目录，
+    // hooks.nsh 的 POSTUNINSTALL 必须每一项都 RMDir；新增产物目录漏登记立刻红。
+    const dirs = new Set(['code-snapshots', 'evolve-runtime']);
+    const block = dataRs.slice(dataRs.indexOf('MIGRATE_WHITELIST'), dataRs.indexOf('];'));
+    for (const m of block.matchAll(/"([A-Za-z0-9-]+)"/g)) if (!m[1].includes('.')) dirs.add(m[1]);
+    expect(dirs.size).toBeGreaterThanOrEqual(7); // 防空转：白名单被动过少到离谱也算红
+    const post = hooksNsh.slice(hooksNsh.indexOf('NSIS_HOOK_POSTUNINSTALL'));
+    for (const d of dirs) {
+      expect(post, `卸载清单缺 $INSTDIR\\${d}——新增产物目录必须同步登记`).toContain(`"$INSTDIR\\${d}"`);
+    }
+    // 卸载前必须先停自家进程（mcp 子进程占文件导致删失败也是残留根因之一）
+    const pre = hooksNsh.slice(hooksNsh.indexOf('NSIS_HOOK_PREUNINSTALL'));
+    expect(pre).toMatch(/taskkill \/IM RockCore\.exe/);
   });
 });
 

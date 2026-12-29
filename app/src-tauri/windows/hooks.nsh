@@ -39,6 +39,10 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; 先结束所有自家镜像进程（GUI + DSH 等客户端拉起的 mcp --stdio 子进程都会
+  ; 占住 exe/db，不停进程删不干净——用户实测的卸载残留与"正在运行"提示的根因）
+  nsExec::ExecToLog 'taskkill /IM RockCore.exe /F'
+  Sleep 800
   ${If} $UpdateMode <> 1
     MessageBox MB_YESNO|MB_ICONEXCLAMATION "卸载前请先备份数据：打开 RockCore → 菜单「文件 → 备份数据库…」另存一份。$\r$\n$\r$\n继续卸载会删除本软件安装目录（$INSTDIR）内本软件的全部程序与数据，删除后无法恢复。$\r$\n$\r$\n确定继续卸载吗？" /SD IDYES IDYES rockcore_uninstall_go IDNO rockcore_uninstall_stop
     rockcore_uninstall_stop:
@@ -62,6 +66,7 @@
     RMDir /r "$INSTDIR\code-snapshots"
     RMDir /r "$INSTDIR\mcp-backups"
     RMDir /r "$INSTDIR\mcp-snapshots"
+    RMDir /r "$INSTDIR\evolve-runtime"
     RMDir "$INSTDIR"
 
     ; (b) 开发态/兜底数据与 WebView2 缓存（%APPDATA% 系自家目录）

@@ -131,6 +131,10 @@ export interface ImportSegment {
   rockType: RockType;
   structureType: RockStructureType;
   hardness: RockHardnessLevel;
+  /** 展示用：段内最小回次 RQD%（识别被段均值抹平的软弱带）；不进判定 */
+  minRqd: number;
+  /** 展示用：段内最小回次平均间距 cm（破碎段行不计入）；不进判定 */
+  minSpacingCm: number;
 }
 
 export interface ImportPreview {
@@ -146,6 +150,8 @@ export interface ImportPreview {
   holeParams: TemplateHoleParams;
   /** 参数区里填了但读不出数值的格：原样报给对话框，不猜、不当 0 用 */
   holeParamIssues: string[];
+  /** 孔级数据质量提示（非阻断）：整表特征异常时在此说明，对话框与 MCP 预览共用 */
+  dataQualityNotes: string[];
 }
 
 /** 模板第 1 行参数区可读到的孔参数（全部选填，单位：坐标/高程/长度=米，角度=度） */
@@ -480,6 +486,7 @@ export async function previewWorkbook(buffer: ArrayBuffer, config: RockSpecifica
     boreholeNo: null,
     holeParams: {},
     holeParamIssues: [],
+    dataQualityNotes: [],
   };
 
   // 读表时才把 exceljs 拉下来（首次导入会多一个按需加载的网络请求，界面已有进度反馈）
@@ -599,12 +606,33 @@ export async function previewWorkbook(buffer: ArrayBuffer, config: RockSpecifica
     return preview;
   }
 
+  // 整表没有 <10cm 段是"从 RQD 表回填"的典型特征：间距偏大→完整性判级系统性偏乐观
+  // （测评 P1-01）。只警告不拦截——真有短段的表不会触发，判级口径本身不动。
+  const parsedRows = preview.rows.filter((r) => r.status !== 'blocked');
+  if (parsedRows.length > 0 && parsedRows.every((r) => (r.fragCount ?? 0) === 0)) {
+    preview.dataQualityNotes.push(
+      '整表未见任何 <10cm 岩心短段记录：平均间距会偏大、完整性判级偏乐观（常见于用 RQD 表回填的旧数据）。如现场确有碎屑记录请补录后重新导入；确认本孔确无短段可忽略本提示',
+    );
+  }
+
   // 归并成完整性分段（预览默认锚点 0；导入时会按实际锚点重算）
   rebuildSegments(
     preview,
     preview.rows.filter((r) => r.status !== 'blocked'),
     config,
   );
+
+  // 超长段（>20m）常把断层/软弱带平均掉（测评 P1-02）：给出段内最劣值让人看见，
+  // 是否拆段由人判断——默认归并口径不动。
+  for (const s of preview.segments) {
+    if (s.thicknessM > 20) {
+      preview.dataQualityNotes.push(
+        `第 ${s.no} 段（${s.depthStart}~${s.depthEnd}m，厚 ${s.thicknessM}m）超过 20m：` +
+          `段内最小回次 RQD ${s.minRqd}%、最小间距 ${s.minSpacingCm}cm——局部破碎带可能被段均值抹平，` +
+          `可在分段视图核对后人工拆分`,
+      );
+    }
+  }
   return preview;
 }
 
@@ -890,6 +918,14 @@ export function rebuildSegments(
       structureType:
         srcRows.find((r) => r.structureType !== RockStructureType.NotSet)?.structureType ?? RockStructureType.NotSet,
       hardness: srcRows.find((r) => r.hardness !== RockHardnessLevel.NotSet)?.hardness ?? RockHardnessLevel.NotSet,
+      minRqd: (() => {
+        const rs = srcRows.map((r) => r.rqd).filter((v): v is number => v != null);
+        return rs.length > 0 ? Math.min(...rs) : seg.rqd;
+      })(),
+      minSpacingCm: (() => {
+        const normal = srcRows.filter((r) => !r.broken && r.avgSpacingCm != null).map((r) => r.avgSpacingCm as number);
+        return normal.length > 0 ? Math.min(...normal) : seg.spacingCm;
+      })(),
     };
     for (const run of seg.runs) {
       const src = byKey.get(run.key);

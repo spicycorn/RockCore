@@ -222,7 +222,7 @@ export default function App() {
       {
         label: '关于 RockCore',
         action: () =>
-          toast('info', 'RockCore 0.0.1 — 岩心回次自动分析：RQD · 完整性（表 F.0.4）· 围岩分类（表 F.0.2）'),
+          toast('info', 'RockCore 0.1.0 — 岩心回次自动分析：RQD · 完整性（表 F.0.4）· 围岩分类（表 F.0.2）'),
       },
     ]);
   };

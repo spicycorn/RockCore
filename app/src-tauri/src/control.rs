@@ -72,8 +72,12 @@ fn rpc(tool: &str, args: &Value) -> Option<Value> {
             Err(_) => return None,
         }
     }
-    let line = String::from_utf8_lossy(&buf).lines().next().unwrap_or("").to_string();
-    serde_json::from_str(&line).ok()
+    // 严格 UTF-8：坏帧返回 None 走 E_APP_NOT_RUNNING 兜底，绝不 lossy 吞掉编码问题
+    let line = match String::from_utf8(buf) {
+        Ok(s) => s,
+        Err(_) => return None,
+    };
+    serde_json::from_str(line.lines().next().unwrap_or("")).ok()
 }
 
 /// 前端注册表里的控制类工具清单（同一次进程内缓存一次，避免 tools/list 反复往返）

@@ -146,17 +146,19 @@ npm run tauri:dev     # 完整桌面开发模式
 ## ☁️ GitHub Actions
 
 - 推送到 `main` → 自动跑 静态检查（lint + 格式）+ 覆盖率门禁 + 黄金哈希基线 + 测试与前端构建 + 账实一致 + 模板校验 + Rust 编译检查，然后**打包**并把单个安装包 exe 上传为 **Artifacts**（保留 30 天；不创建标签、不创建 Release）。提 PR → 只跑门禁（不打包）。
-- **手动触发（Actions → Build & Release → Run workflow，保持勾选 `build_installer`）** → 跑完门禁后打包，**单个安装包 exe** 作为 **Artifacts** 上传（保留 30 天；解压即 `RockCore_0.0.1_x64-setup.exe`，没有目录嵌套）；**不创建标签、不创建 Release**。
+- **手动触发（Actions → Build & Release → Run workflow，保持勾选 `build_installer`）** → 跑完门禁后打包，**单个安装包 exe** 作为 **Artifacts** 上传（保留 30 天；解压即 `RockCore_0.1.0_x64-setup.exe`，没有目录嵌套）；**不创建标签、不创建 Release**。
 - 标签与 Release 由维护者在 GitHub 网页上手动操作，工作流不参与。
 
 ## 🔖 版本与发布约定
 
-- 当前版本统一固定为 **0.0.1**（`app/package.json`、`app/src-tauri/tauri.conf.json`、`app/src-tauri/Cargo.toml`、界面关于文案与文档一致）。
+- 当前版本统一固定为 **0.1.0**（`app/package.json`、`app/package-lock.json`、`app/src-tauri/tauri.conf.json`、
+  `app/src-tauri/Cargo.toml`、`Cargo.lock`、`mcp.rs` 的 `SERVER_VERSION`、随包 DSH 配置包清单、界面关于文案与文档一致，
+  由账实一致门禁逐处校验；未经维护者同意不再改动）。
 - **未经维护者明确指示，不升版本号、不创建标签、不触发发布**。标签与 Release 由维护者在 GitHub 网页上手动创建。
 
 ## 📥 取安装包
 
-推送到 `main` 会自动打包；也可以在仓库 **Actions → Build & Release → Run workflow**（保持勾选 `build_installer`）手动跑一次。从那次运行的 **Artifacts** 下载；解压后就是单个 `RockCore_0.0.1_x64-setup.exe`。
+推送到 `main` 会自动打包；也可以在仓库 **Actions → Build & Release → Run workflow**（保持勾选 `build_installer`）手动跑一次。从那次运行的 **Artifacts** 下载；解压后就是单个 `RockCore_0.1.0_x64-setup.exe`。
 
 - 安装向导里**可以选安装位置**（默认装到当前用户目录，免管理员）。
 - 安装包**自带 WebView2 离线安装器**（安装包约 130 MB），缺运行时会自动装，**不需要联网**。

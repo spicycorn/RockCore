@@ -11,6 +11,7 @@
 import { buildSectionDxf, sectionBandLayer, type DxfSectionHole } from '../engine/dxfExport';
 import { buildSectionModel } from '../engine/sectionModel';
 import { writeFileBytes } from './tauri';
+import { svgToPngBytes } from './exports';
 
 /** 剖面模型（口径全在 engine/sectionModel，这里只借用它的产物类型，不重新算任何东西） */
 export type SectionModel = ReturnType<typeof buildSectionModel>;
@@ -65,31 +66,8 @@ export function serializeSectionSvg(root: SVGSVGElement | null): string | null {
 
 /** SVG 文本按 dpi 栅格化成 PNG 字节（CSS 像素尺寸 × dpi/96） */
 export async function rasterizeSvg(svgText: string, cssW: number, cssH: number, dpi: number): Promise<Uint8Array> {
-  const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }));
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = (): void => resolve(el);
-      el.onerror = (): void => reject(new Error('SVG 转位图失败'));
-      el.src = url;
-    });
-    const k = Math.max(1, dpi) / 96;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(cssW * k));
-    canvas.height = Math.max(1, Math.round(cssH * k));
-    const ctx = canvas.getContext('2d');
-    if (ctx == null) throw new Error('画布上下文不可用');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve): void => {
-      canvas.toBlob(resolve, 'image/png');
-    });
-    if (blob == null) throw new Error('PNG 编码失败');
-    return new Uint8Array(await blob.arrayBuffer());
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const k = Math.max(1, dpi) / 96;
+  return svgToPngBytes(svgText, Math.max(1, Math.round(cssW * k)), Math.max(1, Math.round(cssH * k)));
 }
 
 /** 写成剖面 SVG（取屏幕上那个节点） */

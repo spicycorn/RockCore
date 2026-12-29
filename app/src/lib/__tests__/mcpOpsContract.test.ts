@@ -52,7 +52,16 @@ function freshState() {
     saveSegmentEdits: fn(),
     regradeSegments: vi.fn(async () => ({ auto: 3 })),
     regradeImpact: vi.fn(async () => ({ hole: { auto: 3 } })),
-    previewFile: vi.fn(async () => ({ rows: 4, issues: 0 })),
+    previewFile: vi.fn(async () => ({
+      error: null,
+      rows: [],
+      segments: [],
+      segmentNote: '',
+      boreholeNo: null,
+      holeParams: {},
+      holeParamIssues: [],
+      dataQualityNotes: [],
+    })),
     commitImport: fn(),
     commitBatch: fn(),
     refreshProfileLines: fn(),
@@ -783,4 +792,93 @@ it('batch_attach_commit 对不上孔号的文件一律跳过，绝不猜孔挂�
   expect(res.attached).toBe(0);
   expect(res.skippedUnmatched).toBe(1);
   expect(vi.mocked(addAttachments).mock.calls.length).toBe(before);
+});
+
+describe('写工具入参归一（测评 P1-03/P1-06 回归锁）', () => {
+  it('borehole_save：顶角自动换算倾角；直传倾角原样；双传与拼错字段明确报错', async () => {
+    const { normalizeBoreholeInput } = await import('../mcpOps');
+    const viaZen = normalizeBoreholeInput({ number: 'DXK01', zenith_angle: 47.7 }) as Record<string, unknown>;
+    expect(viaZen.inclination_angle).toBeCloseTo(42.3, 1);
+    const viaInc = normalizeBoreholeInput({ number: 'DXK01', inclination_angle: 42.3 }) as Record<string, unknown>;
+    expect(viaInc.inclination_angle).toBeCloseTo(42.3, 1);
+    expect(() => normalizeBoreholeInput({ number: 'A', zenith_angle: 47.7, inclination_angle: 42.3 })).toThrow(
+      /二选一/,
+    );
+    expect(() => normalizeBoreholeInput({ number: 'A', zenith_angel: 47.7 })).toThrow(/不认识字段/);
+    expect(() => normalizeBoreholeInput({ zenith_angle: 10 })).toThrow(/number/);
+    expect(() => normalizeBoreholeInput({ number: 'A', inclination_angle: 'abc' })).toThrow(/必须是数字/);
+  });
+
+  it('project_save：只传 name 可建（其余补默认）；空名与未知字段明确报错', async () => {
+    const { normalizeProjectInput } = await import('../mcpOps');
+    const p = normalizeProjectInput({ name: '  测试项目  ' }) as Record<string, unknown>;
+    expect(p.name).toBe('测试项目');
+    expect(p.project_number).toBe('');
+    expect(p.cave_axis_azimuth).toBeNull();
+    expect(() => normalizeProjectInput({ name: '   ' })).toThrow(/name/);
+    expect(() => normalizeProjectInput({ name: 'A', locaion: 'x' })).toThrow(/不认识字段/);
+  });
+
+  it('import_preview 摘要（P2-02）：阻断全文在、full 保原样、体积显著更小', async () => {
+    const { summarizeImportPreview } = await import('../mcpOps');
+    const rows = Array.from({ length: 105 }, (_, i) => ({
+      runNo: i + 1,
+      depthStart: i * 3,
+      depthEnd: i * 3 + 3,
+      status: i === 0 ? 'blocked' : i < 8 ? 'warning' : 'ok',
+      messages: ['m'.repeat(40)],
+      pieces: Array.from({ length: 8 }, () => 30),
+    }));
+    const segments = Array.from({ length: 11 }, (_, i) => ({
+      no: i + 1,
+      depthStart: i * 28,
+      depthEnd: i * 28 + 28,
+      thicknessM: 28,
+      runCount: 9,
+      totalPieces: 60,
+      spacingCm: 46,
+      rqd: 74,
+      minRqd: 55,
+      minSpacingCm: 20,
+      level: 2,
+      rockType: 1,
+      structureType: 2,
+      hardness: 1,
+    }));
+    const pv = {
+      error: null,
+      rows,
+      segments,
+      segmentNote: 'x',
+      boreholeNo: 'DXK01',
+      holeParams: {},
+      holeParamIssues: [],
+      dataQualityNotes: ['n'],
+    };
+    const fullSize = JSON.stringify({ detail: 'full', ...pv }).length;
+    const sum = summarizeImportPreview(pv, undefined) as any;
+    const sumSize = JSON.stringify(sum).length;
+    expect(sum.detail).toBe('summary');
+    expect(sum.counts).toEqual({ rows: 105, blocked: 1, warning: 7, ok: 97, segments: 11 });
+    expect(sum.blockedRows[0].messages).toBeTruthy(); // 阻断行必须全文在
+    expect(sum.segments).toHaveLength(11); // 分段决策表不缩水
+    expect(sum.segments[0].integrity).toBeTruthy(); // 中文标签替代裸数字
+    expect(sumSize * 5).toBeLessThan(fullSize); // 至少省 80%
+    const full = summarizeImportPreview(pv, 'full') as any;
+    expect(full.rows).toHaveLength(105); // full 保原样（老流程不破坏）
+  });
+
+  it('写工具 schema 不许是自由 object：project_save/borehole_save 必须带字段级 properties+required', async () => {
+    for (const name of ['project_save', 'borehole_save']) {
+      const op = CONTROL_OPS.find((o) => o.name === name);
+      const input = ((op?.inputSchema as Record<string, unknown>)?.properties as Record<string, unknown>)
+        ?.input as Record<string, unknown>;
+      expect(input, `${name} 缺 input 定义`).toBeTruthy();
+      expect(Object.keys((input.properties ?? {}) as object).length, `${name} input.properties 为空`).toBeGreaterThan(
+        3,
+      );
+      expect((input.required as string[]) ?? []).toContain(name === 'project_save' ? 'name' : 'number');
+      expect(input.additionalProperties).toBe(false);
+    }
+  });
 });

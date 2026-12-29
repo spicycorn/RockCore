@@ -181,6 +181,9 @@ export function ImportFlowHost() {
         wide
         footer={
           <>
+            {preview?.dataQualityNotes?.length ? (
+              <div className="mb-1 text-xs text-amber-700">{preview.dataQualityNotes.join(' ')}</div>
+            ) : null}
             <span className="mr-auto text-xs text-slate-500">
               {preview?.error != null ? (
                 <span className="text-red-600">{preview.error}</span>

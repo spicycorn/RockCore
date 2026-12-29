@@ -45,6 +45,26 @@ const colLetter = (n) => {
 const wb = new ExcelJS.Workbook();
 await wb.xlsx.readFile(tplPath);
 
+// OOXML 原始字节校验（测评 P2-03）：dataValidation 的 errorStyle 只许 stop/warning/information，
+// 非法值 Excel 容忍但 openpyxl 等自动化工具直接拒载整册——必须钉在 XML 层而不是解析后的对象层。
+{
+  const { readFile } = await import('node:fs/promises');
+  const JSZip = (await import('jszip')).default;
+  const zip = await JSZip.loadAsync(await readFile(tplPath));
+  let dvSeen = 0;
+  for (const name of Object.keys(zip.files).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))) {
+    const xml = await zip.files[name].async('string');
+    for (const m of xml.matchAll(/<dataValidation\b[^>]*?errorStyle="([^"]+)"/g)) {
+      dvSeen += 1;
+      need(
+        ['stop', 'warning', 'information'].includes(m[1]),
+        `${name} 的 dataValidation errorStyle="${m[1]}" 不是 OOXML 合法值（openpyxl 会整册拒载；合法：stop/warning/information）`,
+      );
+    }
+  }
+  need(dvSeen > 0, '模板里一个带 errorStyle 的数据验证都没有——下拉校验疑似丢失');
+}
+
 // 参数标签同源校验：引擎 TEMPLATE_PARAM_FIELDS 的标签必须与模板 PARAM_FIELDS 一模一样。
 // 模板改了标签而引擎没跟上 → 参数区会**静默读不到**（比报错更糟：用户以为填了坐标，库里还是空）。
 {

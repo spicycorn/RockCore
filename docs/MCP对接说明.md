@@ -15,13 +15,14 @@ rockcore.exe mcp --stdio
 - 随安装包自带，**零额外运行时**（与主程序同一个二进制、同一套 rusqlite）。
 - 传输：**stdio**。stdout **只写 JSON-RPC 帧**（一行一帧），诊断与日志只写 stderr 与日志文件——第三方客户端若报协议解析失败，先确认没有人往 stdout 写日志。
 - 帧格式：换行分隔的 JSON-RPC 2.0（无 `Content-Length` 头）。
-- 生命周期：`initialize` →（客户端）`notifications/initialized` → `tools/list` → `tools/call`。`initialize` 响应含 `protocolVersion`（按客户端请求版本回退）、`capabilities.tools`、`serverInfo{name:"rockcore", version:"0.0.1"}`。
+- 生命周期：`initialize` →（客户端）`notifications/initialized` → `tools/list` → `tools/call`。`initialize` 响应含 `protocolVersion`（按客户端请求版本回退）、`capabilities.tools`、`serverInfo{name:"rockcore", version:"0.1.0"}`。
 - 进程无状态：每次调用独立开库；**只读工具用 `SQLITE_OPEN_READ_ONLY` 打开**，不锁主程序。
 - 未实现的方法返回 JSON-RPC error `-32601`；未知工具、参数不合 schema、库打不开一律返回 `tools/call` 的 `isError:true` 结果，**进程不 panic**。
 
 ## 2. 权限档（人配，agent 不可自改）
 
 策略文件 `mcp-policy.json`，查找顺序：环境变量 `ROCKCORE_MCP_POLICY` 指向的路径 → 软件数据目录下的 `mcp-policy.json`。**文件不存在时按最保守的 `read` 档运行**。
+**服务端每次调用都重读该文件**：人在软件里或文件里改档，对已建立的 MCP 连接**立即生效，无需重连客户端**。
 
 > **软件数据根 = 安装目录（用户自选位置）**（Rust `data::data_root()` 是唯一真源：装机版 exe 认安装目录里的
 > `.rc-installed` 标记，数据与软件同目录；环境变量 `ROCKCORE_DATA_DIR` 可重定向——仅供测试；未装标记的
@@ -41,17 +42,17 @@ rockcore.exe mcp --stdio
 > 「按工具细粒度 allow/deny」是后续项，目前**未实现**，不要照着它配。
 
 - 三档：`read`（默认，只读 + 备份）→ `data`（可改工程数据）→ `code`（可改工作副本源码，且仍走四步门禁）。
-- **不提供任何 `mode_set` 之类的工具**：agent 只能 `mode_get` 读到当前档；改档的唯一途径是**人在软件「设置 → 对外接口（MCP）」里操作**（或直接编辑该 JSON）。
-- 被拒时结果文案必须包含：**当前档名、缺什么前置、该由谁在哪里改成什么**。例：`当前权限档为 read，segment_update 需要 data 档；请由用户在 RockCore「设置 → 对外接口（MCP）」中调整，或编辑 mcp-policy.json。`
+- **不提供任何 `mode_set` 之类的工具**：agent 只能 `mode_get` 读到当前档；改档的唯一途径是**人在软件「设置 → 接入 AI」里操作**（或直接编辑该 JSON）。
+- 被拒时结果文案必须包含：**当前档名、缺什么前置、该由谁在哪里改成什么**。例：`E_MODE｜当前权限档为 read，project_save 需要 data 档。权限档只能由用户在 RockCore「设置 → 接入 AI」或 mcp-policy.json 里修改（改完立即生效，无需重连），AI 无法自行提权。`
 - **写类前置**：`requireBackup` 里的工具在**本进程未见成功备份记录**时一律拒绝，先调 `backup_now`。
 
 ## 3. 工具总表
 
-Rust 数据层的 11 条（软件关着也在；控制桥 63 条见第 6 章，运行时全量用 `capability_list`）。
+Rust 数据层的 11 条（软件关着也在；控制桥 63 条见第 6 章）。`capability_list` 返回**数据类+已连接的控制类全量**，逐条标 `requiresMode` / `requiresBackup`，与 `tools/list` 同源一致。
 
 | 工具 | 作用 | 关键入参 | 返回 | 常见错误码 | 需要档 | 需先备份 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `capability_list` | 列工具与所需档（自描述） | — | `{tools:[{name,mode,requiresBackup}]}` | — | read | 否 |
+| `capability_list` | 列全部工具与所需档（自描述，与 tools/list 同源） | — | `{mode,tools:[{name,requiresMode,requiresBackup}]}` | — | read | 否 |
 | `mode_get` | 读当前权限档与策略文件路径 | — | `{mode,policyPath,requireBackup}` | — | read | 否 |
 | `version_get` | 软件/模板/引擎版本 | — | `{app,template,engine}` | — | read | 否 |
 | `project_list` | 项目列表 | `{limit?,offset?}` | `{items:[{id,name,holeCount,updatedAt}]}` | `E_DB_OPEN` | read | 否 |
@@ -139,6 +140,7 @@ extensions:
 | 必须开着软件 | 软件没运行时调用控制类工具返回 `E_APP_NOT_RUNNING`，并附人话说明；**不会挂死、不会假成功** |
 | 通道 | 软件启动后在本机开一个 **只绑 127.0.0.1 的随机端口**回环服务；令牌与端口写在数据目录 `mcp-bridge.json` |
 | 校验 | 每个连接的第一帧必须带对令牌，否则直接断开；不监听外部地址 |
+| 编码 | 帧一律按 **UTF-8 严格解码**（字节流到换行为止整体解码，非法字节返回 `E_BRIDGE_FRAME` 结构化错误并断连）——绝不逐字节转字符，中文参数/路径零损耗 |
 | 超时 | 单次调用 120 秒未回，返回 `E_FRONTEND_TIMEOUT`（界面卡住时 agent 能拿到明确错误） |
 | 工具清单 | 控制类清单**由前端注册表动态提供**（`tools/list` 会合并进来），不在 Rust 里抄名字，避免两边漂 |
 | 授权 | `requiredMode` 与备份前置在 **MCP 服务端**判定，不信前端返回值；审计照常落 JSONL |
@@ -150,7 +152,8 @@ extensions:
 项目与钻孔：`project_select`、`project_save`、`borehole_select`、`borehole_save`、
 `borehole_create_from_template`、`borehole_apply_template_params`；
 分段：`segment_split`、`segment_merge`、`segment_save_edits`、`recompute`、`recompute_impact`；
-导入：`import_preview`、`import_commit`、`import_batch_commit`；
+导入：`import_preview`（默认返回**摘要**：分段总表含段内最劣值+中文枚举、阻断行全文、警告抽样、
+完整性厚度分布；`detail:"full"` 返回逐行全量）、`import_commit`、`import_batch_commit`；
 模板与体检输出：`template_download`（取内置导入模板写到指定路径）、
 `import_issues_export`（把一个表的解析结果——孔号匹配、问题行、阻断项——导成 JSON，不写库）；
 附件：`attachment_list`（只回元信息，不把二进制塞进对话）、`attachment_read`（把附件写到指定路径）、

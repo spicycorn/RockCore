@@ -233,7 +233,7 @@ export function BoreholeDialog({
         <Field label="孔向方位角 (°)" hint="用于平面布置图与洞轴线关系">
           <TextInput type="number" value={draft.azimuth} onChange={set('azimuth')} />
         </Field>
-        <Field label="天顶角 (°)" hint="钻探口径：0=竖直向下，90=水平，>90=仰孔（0–180）；柱状图按真实孔轴绘制">
+        <Field label="天顶角 (°)" hint="0=竖直向下，90=水平；模板参数列的「倾角」= 90°−此值，软件自动换算">
           <TextInput type="number" value={draft.zenith_angle} onChange={set('zenith_angle')} />
         </Field>
         <Field label="地下水位埋深 (m)">

@@ -82,6 +82,7 @@ function preview(over: Partial<ImportPreview> = {}): ImportPreview {
     rows: [row('ok'), row('ok')],
     segments: [],
     segmentNote: '归并 2 段',
+    dataQualityNotes: [],
     boreholeNo: null,
     holeParams: {},
     holeParamIssues: [],

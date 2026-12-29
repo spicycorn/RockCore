@@ -36,6 +36,8 @@ import {
 import { parseSectionRadius, SECTION_RADIUS_KEY } from '../engine/sectionModel';
 import { parseHintHoles, STATS_HINT_HOLES_KEY } from '../engine/statsModel';
 import { matchHoleByFileName } from '../engine/attachmentMatch';
+import { zenithToInclination } from '../engine/boreholeGeometry';
+import { rockHardnessLabel, rockStructureLabel, rockTypeLabel, integrityLevelLabel } from '../engine/enums';
 import { buildIssueList, buildIssueWorkbook, type IssueExportRow } from '../engine/excelImport';
 import { ATTACH_WRITE_BATCH, readAttachment } from './attachments';
 import { getEvolveRuntime } from './evolveRuntime';
@@ -373,14 +375,155 @@ function invalidateHotupdateGates(): void {
   lastBuildOk = false;
 }
 
+// ───────────────────────── 写工具入参归一（测评 P1-03/P1-06） ─────────────────────────
+// 契约规则：必填给准、未知字段拒绝（静默忽略=静默写错）、顶角/倾角二选一并换算、
+// 可选字符串缺省补空串——与界面表单同一落库口径，AI 与人的写入结果一致。
+const PROJECT_KEYS = ['project_number', 'name', 'phase', 'cave_axis_azimuth', 'survey_unit', 'compiler', 'reviewer'];
+const BOREHOLE_KEYS = [
+  'number',
+  'orifice_elevation',
+  'total_depth',
+  'measured_depth',
+  'groundwater_depth',
+  'azimuth',
+  'inclination_angle',
+  'orifice_x',
+  'orifice_y',
+  'orifice_z',
+];
+
+function asRecord(raw: unknown): Record<string, unknown> {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('E_PARAM｜input 必须是对象');
+  return raw as Record<string, unknown>;
+}
+
+function rejectUnknown(i: Record<string, unknown>, allowed: readonly string[], tool: string): void {
+  const bad = Object.keys(i).filter((k) => i[k] !== undefined && !allowed.includes(k));
+  if (bad.length > 0) {
+    throw new Error(
+      `E_PARAM｜${tool} 不认识字段 ${bad.join('、')}；可用字段：${allowed.join('、')}。拼错的字段不会被静默忽略`,
+    );
+  }
+}
+
+function toNum(v: unknown, field: string): number | null {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error(`E_PARAM｜${field} 必须是数字，收到：${JSON.stringify(v)}`);
+  return n;
+}
+
+export function normalizeProjectInput(raw: unknown): Record<string, unknown> {
+  const i = asRecord(raw);
+  rejectUnknown(i, PROJECT_KEYS, 'project_save');
+  const name = typeof i.name === 'string' ? i.name.trim() : '';
+  if (!name) throw new Error('E_PARAM｜project_save 必填 name（非空项目名）');
+  const str = (k: string): string => (typeof i[k] === 'string' ? (i[k] as string) : '');
+  return {
+    name,
+    project_number: str('project_number'),
+    phase: str('phase'),
+    survey_unit: str('survey_unit'),
+    compiler: str('compiler'),
+    reviewer: str('reviewer'),
+    cave_axis_azimuth: toNum(i.cave_axis_azimuth, 'cave_axis_azimuth'),
+  };
+}
+
+export function normalizeBoreholeInput(raw: unknown): Record<string, unknown> {
+  const i = asRecord(raw);
+  rejectUnknown(i, [...BOREHOLE_KEYS, 'zenith_angle'], 'borehole_save');
+  const number = typeof i.number === 'string' ? i.number.trim() : '';
+  if (!number) throw new Error('E_PARAM｜borehole_save 必填 number（孔号）');
+  if (i.zenith_angle != null && i.inclination_angle != null) {
+    throw new Error(
+      'E_PARAM｜zenith_angle（顶角，与垂直方向夹角）与 inclination_angle（倾角，与水平方向夹角）二选一，不要同时传',
+    );
+  }
+  let inclination: number | null = toNum(i.inclination_angle, 'inclination_angle');
+  if (inclination == null && i.zenith_angle != null)
+    inclination = zenithToInclination(toNum(i.zenith_angle, 'zenith_angle') as number);
+  const num = (k: string): number | null => toNum(i[k], k);
+  return {
+    number,
+    orifice_elevation: num('orifice_elevation'),
+    total_depth: num('total_depth'),
+    measured_depth: num('measured_depth'),
+    groundwater_depth: num('groundwater_depth'),
+    azimuth: num('azimuth'),
+    inclination_angle: inclination,
+    orifice_x: num('orifice_x'),
+    orifice_y: num('orifice_y'),
+    orifice_z: num('orifice_z'),
+  };
+}
+
+// 测评 P2-02：全量行级明细在长孔上过占上下文（105 行曾到 88KB）。
+// 摘要默认给全"能做决策"的信息：分段总表（含段内最劣值+中文标签）、阻断行全文、
+// 警告行抽样、完整性厚度分布；行级全量用 detail:'full' 或 import_issues_export 落盘。
+const lbl = (table: Record<number, string>, v: unknown): unknown => table[Number(v)] ?? v;
+
+export function summarizeImportPreview(pv: Record<string, any>, detail: unknown): unknown {
+  if (detail === 'full') return { detail: 'full', ...pv };
+  const rows: any[] = pv.rows ?? [];
+  const segs: any[] = pv.segments ?? [];
+  const blocked = rows.filter((r) => r.status === 'blocked');
+  const warning = rows.filter((r) => r.status === 'warning');
+  const acc: Record<string, number> = {};
+  for (const s of segs) {
+    const k = String(lbl(integrityLevelLabel, s.level));
+    acc[k] = (acc[k] ?? 0) + s.thicknessM;
+  }
+  return {
+    detail: 'summary',
+    error: pv.error,
+    boreholeNo: pv.boreholeNo,
+    holeParams: pv.holeParams,
+    holeParamIssues: pv.holeParamIssues,
+    dataQualityNotes: pv.dataQualityNotes,
+    segmentNote: pv.segmentNote,
+    counts: {
+      rows: rows.length,
+      blocked: blocked.length,
+      warning: warning.length,
+      ok: rows.length - blocked.length - warning.length,
+      segments: segs.length,
+    },
+    blockedRows: blocked.map((r) => ({ runNo: r.runNo, depth: `${r.depthStart}~${r.depthEnd}`, messages: r.messages })),
+    warningSample: warning
+      .slice(0, 10)
+      .map((r) => ({ runNo: r.runNo, depth: `${r.depthStart}~${r.depthEnd}`, messages: r.messages })),
+    thicknessByIntegrityM: Object.fromEntries(Object.entries(acc).map(([k, v]) => [k, Math.round(v * 100) / 100])),
+    segments: segs.map((s) => ({
+      no: s.no,
+      depth: `${s.depthStart}~${s.depthEnd}`,
+      thicknessM: s.thicknessM,
+      runCount: s.runCount,
+      pieces: s.totalPieces,
+      spacingCm: s.spacingCm,
+      rqd: s.rqd,
+      minRqd: s.minRqd,
+      minSpacingCm: s.minSpacingCm,
+      integrity: lbl(integrityLevelLabel, s.level),
+      rockType: lbl(rockTypeLabel, s.rockType),
+      structure: lbl(rockStructureLabel, s.structureType),
+      hardness: lbl(rockHardnessLabel, s.hardness),
+    })),
+    hint: '需要逐行全量明细：detail 传 "full"，或用 import_issues_export 落盘',
+  };
+}
+
 export const CONTROL_OPS: ControlOp[] = [
   {
     name: 'ui_state',
     description:
-      '读取界面当前状态：在哪个页签、当前项目/钻孔/剖面线、是否忙碌、库与备份概况。控制类调用后用它的回读证明生效。说法：「现在界面上停在哪个孔」「刚才那步生效了吗」',
+      '读取界面当前状态：权限档、页签、当前项目/钻孔/剖面线、是否忙碌、库与备份概况。控制类调用后用它的回读证明生效。说法：「现在界面上停在哪个孔」「刚才那步生效了吗」',
     inputSchema: obj({}),
     requiredMode: 'read',
-    run: async () => snapshot(),
+    run: async () => {
+      const pol = (await invoke('policy_get')) as { mode?: string } | undefined;
+      return { ...snapshot(), mode: pol?.mode ?? 'read' };
+    },
   },
   {
     name: 'ui_navigate',
@@ -424,15 +567,31 @@ export const CONTROL_OPS: ControlOp[] = [
   {
     name: 'project_save',
     description:
-      '新建或修改项目（名称、编号、地点、施工单位、洞轴线方位等）。projectId 省略＝新建。说法：「新建一个叫某某工点的项目」',
+      '新建或修改项目。projectId 省略＝新建。说法：「新建一个叫某某工点的项目」。未知字段会报错，不会静默忽略',
     inputSchema: obj(
-      { projectId: int('省略＝新建'), input: { type: 'object', description: '与界面项目表单同结构（name 必填）' } },
+      {
+        projectId: int('省略＝新建'),
+        input: {
+          type: 'object',
+          properties: {
+            name: str('项目名称（必填，非空）'),
+            project_number: str('项目编号（选填，默认空串）'),
+            phase: str('设计阶段（选填，默认空串）'),
+            survey_unit: str('勘测单位（选填，默认空串）'),
+            compiler: str('编制人（选填，默认空串）'),
+            reviewer: str('审核人（选填，默认空串）'),
+            cave_axis_azimuth: num('洞轴线方位角 °（选填，0-360，缺省 null）'),
+          },
+          required: ['name'],
+          additionalProperties: false,
+        },
+      },
       ['input'],
     ),
     requiredMode: 'data',
     requiresBackup: true,
     run: async ({ projectId, input }) => {
-      const id = await useApp.getState().saveProject(projectId ?? null, input);
+      const id = await useApp.getState().saveProject(projectId ?? null, normalizeProjectInput(input) as never);
       await useApp.getState().refreshProjects();
       return { projectId: id };
     },
@@ -460,15 +619,36 @@ export const CONTROL_OPS: ControlOp[] = [
   {
     name: 'borehole_save',
     description:
-      '新建或修改钻孔（孔号、孔口高程、坐标、方位/倾角、孔径等）。boreholeId 省略＝新建。说法：「新建孔号 ZK12，孔口高程 358.6」',
+      '新建或修改钻孔。boreholeId 省略＝新建。说法：「新建孔号 ZK12，孔口高程 358.6」。' +
+      '角度口径：inclination_angle＝倾角（与水平方向夹角，库与计算用它）；zenith_angle＝顶角（与垂直方向夹角，钻井报表常用），传顶角自动换算 90°−顶角；两者只许传一个。未知字段会报错，不会静默忽略',
     inputSchema: obj(
-      { boreholeId: int('省略＝新建'), input: { type: 'object', description: '与界面钻孔表单同结构（number 必填）' } },
+      {
+        boreholeId: int('省略＝新建'),
+        input: {
+          type: 'object',
+          properties: {
+            number: str('孔号（必填）'),
+            inclination_angle: num('倾角 °（与水平方向夹角；与 zenith_angle 二选一）'),
+            zenith_angle: num('顶角 °（与垂直方向夹角＝90−倾角；与 inclination_angle 二选一）'),
+            orifice_elevation: num('孔口高程 m'),
+            total_depth: num('设计孔深 m'),
+            measured_depth: num('测量孔深 m'),
+            groundwater_depth: num('地下水埋深 m'),
+            azimuth: num('方位角 °'),
+            orifice_x: num('孔口 X 坐标'),
+            orifice_y: num('孔口 Y 坐标'),
+            orifice_z: num('孔口 Z 坐标'),
+          },
+          required: ['number'],
+          additionalProperties: false,
+        },
+      },
       ['input'],
     ),
     requiredMode: 'data',
     requiresBackup: true,
     run: async ({ boreholeId, input }) => {
-      const id = await useApp.getState().saveBorehole(boreholeId ?? null, input);
+      const id = await useApp.getState().saveBorehole(boreholeId ?? null, normalizeBoreholeInput(input) as never);
       await useApp.getState().refreshBoreholes();
       return { boreholeId: id };
     },
@@ -567,11 +747,23 @@ export const CONTROL_OPS: ControlOp[] = [
   },
   {
     name: 'import_preview',
-    description: '解析一个 Excel 成导入预览（孔号匹配、问题行、阻断项），不写库。说法：「先解析这个表看看有没有问题」',
-    inputSchema: obj({ filePath: str('xlsx 绝对路径'), startDepth: num('起始深度 m，默认 0') }, ['filePath']),
+    description:
+      '解析一个 Excel 成导入预览（孔号匹配、问题行、阻断项），不写库。' +
+      '默认返回摘要（分段总表+阻断全文+警告抽样+完整性厚度分布，枚举为中文）；detail:"full" 返回逐行全量。说法：「先解析这个表看看有没有问题」',
+    inputSchema: obj(
+      {
+        filePath: str('xlsx 绝对路径'),
+        startDepth: num('起始深度 m，默认 0'),
+        detail: { type: 'string', enum: ['summary', 'full'], description: '返回粒度，默认 summary' },
+      },
+      ['filePath'],
+    ),
     requiredMode: 'read',
-    run: async ({ filePath, startDepth }) => ({
-      preview: await useApp.getState().previewFile(filePath, Number(startDepth) || 0),
+    run: async ({ filePath, startDepth, detail }) => ({
+      preview: summarizeImportPreview(
+        (await useApp.getState().previewFile(filePath, Number(startDepth) || 0)) as never,
+        detail,
+      ),
     }),
   },
   {

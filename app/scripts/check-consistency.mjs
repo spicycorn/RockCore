@@ -26,7 +26,7 @@ const repoRoot = path.resolve(appRoot, '..');
  * 未经维护者明确指示不得改动；真要升版本，必须连这里一起改——
  * 目的是让"升版本"成为一次显式的、留痕的决定，而不是某次顺手改动的副产品。
  */
-const PINNED_VERSION = '0.0.1';
+const PINNED_VERSION = '0.1.0';
 
 /** 模板里已废弃的旧口径关键词：文档再出现即视为跑偏（会把命中行号打出来）。 */
 const LEGACY_DOC_PHRASES = ['长度,块数', '基本信息', '黄底', '岩心段1'];
@@ -87,6 +87,9 @@ const versionFiles = {
   },
   'app/src-tauri/tauri.conf.json': (t, f) => parseJson(f, t)?.version,
   'app/src-tauri/Cargo.toml': (t) => /^version\s*=\s*"([^"]+)"/m.exec(t)?.[1] ?? null,
+  'app/src-tauri/Cargo.lock': (t) => /name\s*=\s*"rockcore"\r?\nversion\s*=\s*"([^"]+)"/.exec(t)?.[1] ?? null,
+  'app/src-tauri/src/mcp.rs': (t) => /SERVER_VERSION[^"]*"([^"]+)"/.exec(t)?.[1] ?? null,
+  'app/src-tauri/resources/mcp-dsh-bundle/package.json': (t, f) => parseJson(f, t)?.version,
 };
 
 for (const [file, pick] of Object.entries(versionFiles)) {
@@ -234,6 +237,6 @@ if (problems.length > 0) {
 }
 
 console.log(
-  `账实一致检查通过：版本 ${PINNED_VERSION} 四处同步；文档口径对齐模板 ${templateVersion}；` +
+  `账实一致检查通过：版本 ${PINNED_VERSION} ${Object.keys(versionFiles).length} 处同步；文档口径对齐模板 ${templateVersion}；` +
     `无废弃依赖与旧口径残留；界面令牌与 rem 字号约定齐备；.gitignore 编码正常。`,
 );
