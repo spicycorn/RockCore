@@ -77,7 +77,7 @@ describe('guard 纯逻辑', () => {
     expect(isProtectedPath('scripts/perfBaseline.hash.json')).toBe(true);
     expect(isProtectedPath('evolve/src/tools.ts')).toBe(true);
     expect(isProtectedPath('app/src/lib/foo.ts')).toBe(false);
-    expect(isProtectedPath('src/views/ImportView.tsx')).toBe(false);
+    expect(isProtectedPath('src/views/RunsView.tsx')).toBe(false);
     // 硬拦截的口径文件：逐个必须拦住，app/ 前缀写法也要拦住
     for (const f of [
       'src/engine/integrity.ts',

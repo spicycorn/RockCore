@@ -60,7 +60,7 @@ describe('store 的按需取数', () => {
       runStatsCount: 0,
       dataLoading: false,
       boreholeId: null,
-      activeTab: 'import',
+      activeTab: 'settings',
     });
   });
 

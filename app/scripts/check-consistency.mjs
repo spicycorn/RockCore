@@ -125,8 +125,8 @@ if (genScript != null) {
   }
 }
 
-// ── ④ 两份对外文档必须与模板版本一致，且不含旧口径词 ──────────────────
-for (const doc of ['README.md', 'docs/使用说明.txt']) {
+// ── ④ 对外口径载体（README + 软件内置说明书）与模板版本一致、不含旧口径词 ──
+for (const doc of ['README.md', 'app/src/manual/manual.ts']) {
   const text = readText(doc);
   if (text == null) continue;
   if (templateVersion && !text.includes(templateVersion)) {
@@ -138,6 +138,16 @@ for (const doc of ['README.md', 'docs/使用说明.txt']) {
       report(doc, `出现已废弃的旧口径「${phrase}」`, lineOf(text, idx));
       idx = text.indexOf(phrase, idx + phrase.length);
     }
+  }
+}
+// 说明书首启标记必须跟着版本走：升版后用户才会再被自动带到说明书页一次
+const manualTs = readText('app/src/manual/manual.ts');
+if (manualTs != null) {
+  const mm = /MANUAL_SEEN_MARK = '([^']+)'/.exec(manualTs);
+  if (mm == null) {
+    report('app/src/manual/manual.ts', '找不到 MANUAL_SEEN_MARK 定义（首启自动打开会失效）');
+  } else if (mm[1] !== PINNED_VERSION) {
+    report('app/src/manual/manual.ts', `MANUAL_SEEN_MARK=${mm[1]}，应为当前版本 ${PINNED_VERSION}`);
   }
 }
 

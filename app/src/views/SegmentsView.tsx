@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startImport } from '../components/ImportFlow';
 import {
   AppDialog,
   Banner,
@@ -59,7 +60,6 @@ export function SegmentsView() {
   const project = useApp((s) => s.projects.find((p) => p.id === s.projectId) ?? null);
   const saveSegmentEdits = useApp((s) => s.saveSegmentEdits);
   const toast = useApp((s) => s.toast);
-  const setTab = useApp((s) => s.setTab);
   const previewSegmentSplit = useApp((s) => s.previewSegmentSplit);
   const splitSegmentAt = useApp((s) => s.splitSegmentAt);
   const mergeSegmentsAt = useApp((s) => s.mergeSegmentsAt);
@@ -396,7 +396,7 @@ export function SegmentsView() {
   if (segments.length === 0) {
     return (
       <EmptyState title="该钻孔还没有分段数据" hint="先导入 Excel 回次数据，软件会自动归并出完整性分段。">
-        <Button variant="primary" onClick={() => setTab('import')}>
+        <Button variant="primary" onClick={() => startImport()}>
           去导入
         </Button>
       </EmptyState>

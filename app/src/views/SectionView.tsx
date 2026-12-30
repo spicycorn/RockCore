@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/app';
+import { startImport } from '../components/ImportFlow';
 import { getSetting, listProjectSegments, setSetting, type ProfilePoint, type SegmentRow } from '../db/repos';
 import { saveFileAs } from '../lib/dialogs';
 import {
@@ -71,7 +72,6 @@ export function SectionView() {
   const profileLines = useApp((s) => s.profileLines);
   const profileLineId = useApp((s) => s.profileLineId);
   const profileBoundaries = useApp((s) => s.profileBoundaries);
-  const setTab = useApp((s) => s.setTab);
   const toast = useApp((s) => s.toast);
   const progressStart = useApp((s) => s.progressStart);
   const progressStep = useApp((s) => s.progressStep);
@@ -428,8 +428,8 @@ export function SectionView() {
   if (project == null) {
     return (
       <div className="rc-view">
-        <EmptyState title="还没有选择项目" hint="剖面图按项目出：先在左侧选择或新建一个项目，并在导入页把台账读进来。">
-          <Button variant="primary" onClick={() => setTab('import')}>
+        <EmptyState title="还没有选择项目" hint="剖面图按项目出：先在左侧选择或新建一个项目，并导入台账。">
+          <Button variant="primary" onClick={() => startImport()}>
             去导入
           </Button>
         </EmptyState>
@@ -675,7 +675,7 @@ export function SectionView() {
           </EmptyState>
         ) : boreholes.length === 0 ? (
           <EmptyState title="这个项目还没有钻孔" hint="剖面是把已有钻孔铺开的图：先建孔并导入台账。">
-            <Button onClick={() => setTab('import')}>去导入</Button>
+            <Button onClick={() => startImport()}>去导入</Button>
           </EmptyState>
         ) : (
           <div className="mt-3 flex items-start gap-4">

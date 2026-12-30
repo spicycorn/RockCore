@@ -435,6 +435,13 @@ describe('mergeSegments：人工合并', () => {
   function setup(): FakeDb {
     const f = new FakeDb();
     f.hole = hole();
+    // run_stats 与段字段口径一致：合并现算值必须等于旧断言（4 段 40 块 RQD 44）
+    f.runs = [
+      run({ run_no: 1, depth_start: 0, depth_end: 1.5, total_pieces: 5, rqd: 0 }),
+      run({ run_no: 2, depth_start: 1.5, depth_end: 3, total_pieces: 5, rqd: 40 }),
+      run({ run_no: 3, depth_start: 3, depth_end: 4, total_pieces: 15, rqd: 60 }),
+      run({ run_no: 4, depth_start: 4, depth_end: 5, total_pieces: 15, rqd: 100 }),
+    ];
     f.segments = [
       seg({ id: 21, seq: 1, depth_start: 0, depth_end: 3, thickness_m: 3, total_pieces: 10, run_count: 2, rqd: 20 }),
       seg({ id: 22, seq: 2, depth_start: 3, depth_end: 5, thickness_m: 2, total_pieces: 30, run_count: 2, rqd: 80 }),
@@ -487,6 +494,32 @@ describe('mergeSegments：人工合并', () => {
     f.segments[1].integrity_override = IntegrityLevel.Broken;
     await expect(mergeSegments(f.sql, [21, 22])).rejects.toThrow(/人工覆盖等级不一致/);
     expect(f.writes).toEqual([]);
+  });
+
+  it('基线（重测 R-02）：6 回次段拆 7.5m 得 4+3 再合回，回次数必须回 6', async () => {
+    const f = new FakeDb();
+    f.hole = hole();
+    f.runs = [
+      run({ run_no: 1, depth_start: 0, depth_end: 2, total_pieces: 10 }),
+      run({ run_no: 2, depth_start: 2, depth_end: 4, total_pieces: 12 }),
+      run({ run_no: 3, depth_start: 4, depth_end: 6, total_pieces: 8 }),
+      run({ run_no: 4, depth_start: 6, depth_end: 8.5, total_pieces: 15 }), // 跨 7.5m 拆分点
+      run({ run_no: 5, depth_start: 8.5, depth_end: 11, total_pieces: 9 }),
+      run({ run_no: 6, depth_start: 11, depth_end: 15, total_pieces: 11 }),
+    ];
+    f.segments = [
+      seg({ id: 41, seq: 1, depth_start: 0, depth_end: 15, thickness_m: 15, total_pieces: 65, run_count: 6 }),
+    ];
+
+    const split = await splitSegment(f.sql, 41, 7.5);
+    expect(split.first.run_count).toBe(4); // 旧病：这里 4，后段 3，合回去变 7
+    expect(split.second.run_count).toBe(3);
+
+    const merged = await mergeSegments(f.sql, [split.first.id, split.second.id]);
+    expect(merged.run_count).toBe(6);
+    expect(merged.total_pieces).toBe(65);
+    expect(merged.depth_end).toBe(15);
+    expect(merged.thickness_m).toBe(15);
   });
 });
 

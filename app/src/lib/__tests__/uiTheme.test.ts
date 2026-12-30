@@ -187,12 +187,11 @@ describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
   });
 });
 
-describe('九个视图只有一份定义', () => {
-  it('九个视图、顺序稳定、分组齐全且菜单不缺页', () => {
+describe('视图页签只有一份定义（导入改按钮后：八个视图）', () => {
+  it('视图、顺序稳定、分组齐全且菜单不缺页', () => {
     // 柱状图（chart）排在三维模型（column）之后：两个都是"查看"，顺序即 Ctrl+数字 的顺序
     expect(VIEW_TABS).toHaveLength(9);
     expect(VIEW_ORDER).toEqual([
-      'import',
       'runs',
       'segments',
       'column',
@@ -201,9 +200,10 @@ describe('九个视图只有一份定义', () => {
       'report',
       'section',
       'settings',
+      'manual',
     ]);
     expect(VIEW_TABS.map((v) => viewMeta(v.key).key)).toEqual(VIEW_ORDER);
-    expect(VIEW_MENU_GROUPS.map((g) => g.group)).toEqual(['录入', '查看', '配置']);
+    expect(VIEW_MENU_GROUPS.map((g) => g.group)).toEqual(['查看', '配置']);
     expect(VIEW_MENU_GROUPS.reduce((n, g) => n + g.items.length, 0)).toBe(9);
   });
 
@@ -217,12 +217,12 @@ describe('九个视图只有一份定义', () => {
     expect(hasIcon('不存在的图标' as never)).toBe(false);
   });
 
-  it('页签 9→5 合并：九键各有唯一归属，五组齐全组组有默认页，子视图总数一个不少', () => {
-    // 顶部五组（顺序即顶部页签顺序）
-    expect(TOP_TABS.map((t) => t.key)).toEqual(['import', 'data', 'graphics', 'deliverables', 'settings']);
-    // 九个视图键 → 组归属：全部有、恰好 5 组
+  it('组页签合并：每个键有唯一归属、组组有默认页、视图一个不丢（导入改按钮不丢功能——见 mcpOpsContract 的 import 映射用例）', () => {
+    // 顶部四组（顺序即顶部页签顺序）
+    expect(TOP_TABS.map((t) => t.key)).toEqual(['data', 'graphics', 'deliverables', 'settings']);
+    // 视图键 → 组归属：全部有、恰好 4 组
     for (const v of VIEW_TABS) expect(TOP_OF[v.key]).toBeTruthy();
-    expect(new Set(VIEW_TABS.map((v) => v.topGroup)).size).toBe(5);
+    expect(new Set(VIEW_TABS.map((v) => v.topGroup)).size).toBe(4);
     // 每组非空、默认子视图=组内第一个；组内成员的归属必须真的指向本组
     for (const t of TOP_TABS) {
       const subs = subViews(t.key);
@@ -230,7 +230,7 @@ describe('九个视图只有一份定义', () => {
       expect(defaultViewOf(t.key)).toBe(subs[0].key);
       for (const s of subs) expect(s.topGroup).toBe(t.key);
     }
-    // 九键在组并集里一个都不能丢（合并≠删除）
+    // 键在组并集里一个都不能丢（合并≠删除）
     expect(TOP_TABS.reduce((n, t) => n + subViews(t.key).length, 0)).toBe(9);
     // 顶层组的图标/名称/说明也得齐（顶部页签是给人看的，不是内部占位）
     for (const t of TOP_TABS) {

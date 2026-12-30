@@ -558,9 +558,69 @@ describe('previewWorkbook：格校验', () => {
 });
 
 describe('previewWorkbook：版本拒收', () => {
-  it('v9 宽表（数据录入 sheet）整表拒收', async () => {
+  /** v9 现场表按「一回次三行 × L1..L30」契约自建（重测 R-05 适配器fixture） */
+  async function buildV9(
+    rows: Array<{ no: number; adv: number | string; pieces: (number | string)[] }>,
+  ): Promise<ArrayBuffer> {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('数据录入');
+    ws.getCell(1, 1).value = '某某电站 DXK01 岩心回次统计表';
+    let r = 3; // 标题占 2 行
+    for (const x of rows) {
+      ws.getCell(r, 1).value = x.no;
+      ws.getCell(r, 2).value = x.adv;
+      x.pieces.forEach((piece, i) => {
+        ws.getCell(r + 1, 2 + i).value = piece;
+      });
+      ws.getCell(r + 2, 1).value = '碎屑';
+      r += 3;
+    }
+    return toAB(await wb.xlsx.writeBuffer());
+  }
+
+  it('v9 纯宽表：内存转 v14 后与 v14 等价输入逐值一致（短段/破碎段保留）', async () => {
+    const v9 = await previewWorkbook(
+      await buildV9([
+        { no: 1, adv: 2.0, pieces: [1.2, 0.08, '0.5，破碎'] },
+        { no: 2, adv: '1.5m', pieces: [1.5] },
+      ]),
+      config,
+    );
+    expect(v9.error).toBeNull();
+    expect(v9.boreholeNo).toContain('DXK01');
+    const v14 = await previewWorkbook(
+      await buildWorkbook(
+        [
+          [1, 2.0],
+          [2, 1.5],
+        ],
+        [
+          [1, C, 1.2],
+          [1, C, 0.08],
+          [1, F, 0.5],
+          [2, C, 1.5],
+        ],
+      ),
+      config,
+    );
+    const shape = (rows: typeof v9.rows) =>
+      rows.map((r) => [r.runNo, r.depthStart, r.depthEnd, r.broken, r.pieces.length]);
+    expect(shape(v9.rows)).toEqual(shape(v14.rows));
+    expect(v9.rows.some((r) => r.broken)).toBe(true); // 破碎段标记必须活过转换（等价断言已逐行比对 broken 列）
+    expect(v9.segments.map((s) => [s.depthStart, s.depthEnd])).toEqual(
+      v14.segments.map((s) => [s.depthStart, s.depthEnd]),
+    );
+  });
+
+  it('v9 与契约不符的格：报「工作表+行+列」原文中止，不静默丢段', async () => {
+    const p = await previewWorkbook(await buildV9([{ no: 1, adv: 2.0, pieces: ['不知道'] }]), config);
+    expect(p.error).toContain('数据录入');
+    expect(p.error).toContain('不知道');
+  });
+
+  it('「数据录入」与「岩心记录」同文件混表：拒收（以哪张为准说不清）', async () => {
     const p = await previewWorkbook(await buildWorkbook([[1, 2.0]], [[1, C, 2.0]], { legacy: true }), config);
-    expect(p.error).toContain('旧版模板（v9');
+    expect(p.error).toContain('无法确定哪张是准的');
   });
 
   it('v10/v11 长表（回次表/岩心表 sheet）整表拒收', async () => {

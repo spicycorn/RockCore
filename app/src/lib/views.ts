@@ -4,9 +4,8 @@
  * 不再各处手写一遍六元组——以前 App.tsx 里 Tabs 与「视图」菜单各有一份，
  * 加一个视图要改两处，漏一处就出现"菜单里有、标签页没有"。
  *
- * PLAN-my4f8lpv（页签 9→5）：九个视图**一个不少**，只是顶部一排改按"同类合并"显示五个组，
- * 组内用子标签条切换。三条铁律：
- * ① VIEW_TABS 的九键与顺序**一字不动**——它是 Ctrl+1..9 与 MCP switch_view 的契约真源；
+ * 顶部一排按"同类合并"显示，组内用子标签条切换。三条铁律：
+ * ① VIEW_TABS 的键与顺序是 Ctrl+数字 与 MCP ui_navigate 的契约真源，改动必须同步演练 KEYS 与守卫；
  * ② 每个视图必须归属唯一 topGroup（漏一个键，功能就从子条上消失了——uiTheme 守卫盯这条）；
  * ③ 组的默认子视图=组内第一个，点顶层签必落有内容的页。
  */
@@ -29,7 +28,7 @@ export interface ViewMeta {
 }
 
 /** 顶层五组的键（顺序即顶部页签顺序） */
-export type TopGroupKey = 'import' | 'data' | 'graphics' | 'deliverables' | 'settings';
+export type TopGroupKey = 'data' | 'graphics' | 'deliverables' | 'settings';
 
 export interface TopTabMeta {
   key: TopGroupKey;
@@ -38,9 +37,8 @@ export interface TopTabMeta {
   hint: string;
 }
 
-/** 顶部一排：导入｜数据｜图件｜统计与成果｜设置 */
+/** 顶部一排：数据｜图件｜统计与成果｜设置（导入改左栏按钮，重测 Q1=A） */
 export const TOP_TABS: TopTabMeta[] = [
-  { key: 'import', label: '导入', icon: 'import', hint: '读入 v14 台账：逐行校验、红阻断黄警告，确认后入库' },
   { key: 'data', label: '数据', icon: 'runs', hint: '回次明细（只读追数）与分段围岩分类（编辑重算）' },
   { key: 'graphics', label: '图件', icon: 'chart', hint: '标准柱状图 / 多孔剖面图 / 三维模型与平面布置图' },
   {
@@ -59,14 +57,6 @@ export const TOP_TABS: TopTabMeta[] = [
 
 /** 顺序即标签页顺序 = Ctrl+1..9 的顺序 */
 export const VIEW_TABS: ViewMeta[] = [
-  {
-    key: 'import',
-    label: '导入',
-    icon: 'import',
-    group: '录入',
-    topGroup: 'import',
-    hint: '读入 v14 台账：逐行校验、红阻断黄警告，确认后入库',
-  },
   {
     key: 'runs',
     label: '回次明细',
@@ -130,6 +120,14 @@ export const VIEW_TABS: ViewMeta[] = [
     group: '配置',
     topGroup: 'settings',
     hint: '判据阈值与表 F.0.4 判定表、字号档位、附件与备份相关阈值',
+  },
+  {
+    key: 'manual',
+    label: '说明书',
+    icon: 'manual',
+    group: '配置',
+    topGroup: 'settings',
+    hint: '内置使用说明书：快速上手、现场导入、判定、图件、备份、AI 接入与常见问题',
   },
 ];
 

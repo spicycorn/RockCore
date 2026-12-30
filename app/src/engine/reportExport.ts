@@ -349,6 +349,8 @@ export async function buildReportWorkbook(model: ReportModel): Promise<Uint8Arra
   // new Uint8Array(obj) 会得到全零字节（Tauri 侧报 invalid type: map），必须取 data
   const poly = buffer as unknown as { type?: string; data?: number[] };
   if (poly != null && poly.type === 'Buffer' && Array.isArray(poly.data)) return new Uint8Array(poly.data);
-  if (buffer instanceof Uint8Array) return buffer;
+  // Node Buffer 是 Uint8Array 子类但带对象池引用，原样进 Tauri IPC 会被序列化成 map——
+  // 一律 new 一遍拷成独立纯视图（重测 R-01）
+  if (buffer instanceof Uint8Array) return new Uint8Array(buffer);
   return new Uint8Array(buffer as ArrayBuffer);
 }

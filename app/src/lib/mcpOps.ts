@@ -39,7 +39,7 @@ import { matchHoleByFileName } from '../engine/attachmentMatch';
 import { zenithToInclination } from '../engine/boreholeGeometry';
 import { rockHardnessLabel, rockStructureLabel, rockTypeLabel, integrityLevelLabel } from '../engine/enums';
 import { buildIssueList, buildIssueWorkbook, type IssueExportRow } from '../engine/excelImport';
-import { ATTACH_WRITE_BATCH, readAttachment } from './attachments';
+import { ATTACH_WRITE_BATCH, attachmentMime, readAttachment } from './attachments';
 import { getEvolveRuntime } from './evolveRuntime';
 import {
   applyUniquePatch,
@@ -344,13 +344,26 @@ async function scanAttachRows(dir: string, depth: number, maxFiles: number) {
   if (s.boreholes.length === 0) throw new Error('当前项目还没有钻孔，先建孔再挂附件');
   const numbers = s.boreholes.map((b) => b.number);
   const listing = await listFilesInDir(dir, depth, maxFiles);
-  const files =
-    (listing as unknown as { files?: Array<{ path: string; name?: string; size_bytes?: number }> }).files ?? [];
-  const rows = files.map((f) => {
-    const fileName = f.name ?? f.path.split(/[\\/]/).pop() ?? f.path;
-    return { path: f.path, fileName, sizeBytes: f.size_bytes ?? null, matched: matchHoleByFileName(fileName, numbers) };
-  });
+  const rows = listing.files.map((f) => ({
+    path: f.path,
+    fileName: f.name,
+    sizeBytes: f.size,
+    mtimeMs: f.mtime_ms,
+    matched: matchHoleByFileName(f.name, numbers),
+  }));
   return { db: s.db, rows, numbers };
+}
+
+/** 批量挂接的目录快照指纹：路径+大小+修改时间，预览与提交各算一次比对（重测 R-08） */
+async function attachSnapshotDigest(
+  rows: ReadonlyArray<{ path: string; sizeBytes: number; mtimeMs: number }>,
+): Promise<string> {
+  const joined = rows
+    .map((r) => `${r.path}\u0000${r.sizeBytes}\u0000${r.mtimeMs}`)
+    .sort()
+    .join('\n');
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(joined));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** 源码快照根：<库文件同级>/code-snapshots/<批次戳> —— 不新增 IPC，数据目录从库路径推 */
@@ -528,13 +541,20 @@ export const CONTROL_OPS: ControlOp[] = [
   {
     name: 'ui_navigate',
     description:
-      '切换主视图。说法：「切到分段界面」「打开三维」「跳到报表」。view 取值（与页签一一对应）：' +
-      'import＝导入、runs＝回次、segments＝分段、column＝三维模型/平面、chart＝柱状图、stats＝统计、' +
-      'report＝成果报表、section＝剖面图、settings＝设置。注意 column 是三维、chart 才是柱状图，别搞反',
+      '切换主视图。说法：「切到分段界面」「打开三维」「跳到报表」。view 取值：' +
+      'runs＝回次、segments＝分段、column＝三维模型/平面、chart＝柱状图、stats＝统计、' +
+      'report＝成果报表、section＝剖面图、settings＝设置、manual＝内置说明书。' +
+      '注意 column 是三维、chart 才是柱状图，别搞反；import 保留为兼容别名＝直接打开导入文件选择',
     inputSchema: obj({ view: str('目标视图名') }, ['view']),
     requiredMode: 'read',
     run: async ({ view }) => {
       const key = String(view);
+      if (key === 'import') {
+        // 导入已不是页签（重测 Q1=A）：老调用方语义保留——直接开导入流程的文件选择
+        const { startImport } = await import('../components/ImportFlow');
+        startImport();
+        return { opened: 'import-flow', note: '导入不再是页签：已直接打开导入流程（选文件窗口），不是切换视图' };
+      }
       // 取值必须校验：写错视图名时 setTab 不会报错，只会安静地什么都不切，
       // 于是 agent 以为切过去了、后面导出的却是别的视图
       if (!(VIEW_ORDER as readonly string[]).includes(key)) {
@@ -748,7 +768,7 @@ export const CONTROL_OPS: ControlOp[] = [
   {
     name: 'import_preview',
     description:
-      '解析一个 Excel 成导入预览（孔号匹配、问题行、阻断项），不写库。' +
+      '解析一个 Excel 成导入预览（孔号匹配、问题行、阻断项），不写库。支持 v13/v14 与 v9 宽表（自动内存转换）。' +
       '默认返回摘要（分段总表+阻断全文+警告抽样+完整性厚度分布，枚举为中文）；detail:"full" 返回逐行全量。说法：「先解析这个表看看有没有问题」',
     inputSchema: obj(
       {
@@ -845,7 +865,11 @@ export const CONTROL_OPS: ControlOp[] = [
         kind: { type: 'string', enum: ['line', 'boundary'] },
         id: int('省略＝新建'),
         name: str('剖面线名（kind=line 用）'),
-        boundaryKind: { type: 'string', description: '界线类型（kind=boundary 用，取值与界面一致）' },
+        boundaryKind: {
+          type: 'string',
+          enum: ['polyline', 'polygon'],
+          description: '界线形状（kind=boundary 用，与外层 kind 无关）：polyline 折线 / polygon 闭合多边形',
+        },
         points: { type: 'array', items: { type: 'object' }, description: '折点序列 [{x,y}…]' },
         note: str('备注'),
       },
@@ -856,13 +880,15 @@ export const CONTROL_OPS: ControlOp[] = [
     run: async ({ kind, id, name, boundaryKind, points, note }) => {
       const s = useApp.getState();
       if (kind === 'line') {
-        await s.saveProfileLine(id ?? null, name ?? '', points, note ?? '');
+        const savedId = await s.saveProfileLine(id ?? null, name ?? '', points, note ?? '');
+        if (savedId == null) throw new Error('剖面线没存进去：折点少于 2 个或写库失败（返回里没拿到新 id 就是没落库）');
         await s.refreshProfileLines();
-        return { kind, profileLineId: s.profileLineId };
+        return { kind, profileLineId: savedId };
       }
-      await s.saveProfileBoundary(id ?? null, boundaryKind, points, note ?? '');
+      const savedId = await s.saveProfileBoundary(id ?? null, boundaryKind as never, points, note ?? '');
+      if (savedId == null) throw new Error('界线没存进去：形状类型只认 polyline/polygon，或折点不足、写库失败');
       await s.refreshProfileBoundaries();
-      return { kind, profileBoundaries: s.profileBoundaries.length };
+      return { kind, profileBoundaryId: savedId };
     },
   },
   {
@@ -1057,7 +1083,18 @@ export const CONTROL_OPS: ControlOp[] = [
       if (!isTauri()) throw new Error('列出备份要桌面版：浏览器开发模式访问不了本机文件');
       const d = dir == null ? await mcpBackupDir() : String(dir);
       const n = Math.max(1, Math.min(2000, Math.round(Number(maxFiles) || 200)));
-      const listing = await listFilesInDir(d, 0, n);
+      let listing: Awaited<ReturnType<typeof listFilesInDir>>;
+      try {
+        listing = await listFilesInDir(d, 0, n);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        // 默认目录在首次备份前本就不存在：列空不算错（重测 R-06）。
+        // 显式传的目录、以及「不可读」类错误照抛——静默吞权限错误更误导
+        if (dir == null && msg.includes('目录不存在')) {
+          return { dir: d, count: 0, files: [], note: '尚无备份：backup_now 成功后这里才会有文件' };
+        }
+        throw e;
+      }
       const files = (listing as unknown as { files?: unknown[] }).files;
       return { dir: d, count: Array.isArray(files) ? files.length : null, listing };
     },
@@ -1310,28 +1347,36 @@ export const CONTROL_OPS: ControlOp[] = [
     name: 'batch_attach_preview',
     description:
       '扫一个目录，按文件名里的孔号**预览**批量挂接结果（匹配到哪个孔、哪些没匹配、各多大），**一个字节都不写**。' +
-      '先预览再提交，避免把上千个文件挂错孔。说法：「这个目录里的照片能对上哪些孔」',
+      '先预览再提交，避免把上千个文件挂错孔。返回的 snapshotDigest 要在 batch_attach_commit 原样带回：' +
+      '提交时目录有任何增删改会被拒绝。说法：「这个目录里的照片能对上哪些孔」',
     inputSchema: obj(
       {
         dir: str('目录绝对路径'),
         depth: num('递归深度，默认 3'),
         maxFiles: num('最多扫描文件数，默认 5000'),
+        maxMb: num(`单文件大小上限 MB，默认 ${BATCH_ATTACH_MAX_MB}（只影响 willAttach 计数）`),
       },
       ['dir'],
     ),
     requiredMode: 'read',
-    run: async ({ dir, depth, maxFiles }) => {
+    run: async ({ dir, depth, maxFiles, maxMb }) => {
       const { rows } = await scanAttachRows(
         String(dir),
         Math.round(Number(depth) || 3),
         Math.round(Number(maxFiles) || 5000),
       );
       const matched = rows.filter((r) => r.matched != null);
+      const maxBytes = (Number(maxMb) || BATCH_ATTACH_MAX_MB) * 1024 * 1024;
+      const typed = matched.filter((r) => attachmentMime(r.fileName) != null);
       return {
         dir: String(dir),
         total: rows.length,
         matched: matched.length,
         unmatched: rows.length - matched.length,
+        willAttach: typed.filter((r) => r.sizeBytes <= maxBytes).length,
+        unsupportedType: matched.length - typed.length,
+        overSizeLimit: typed.length - typed.filter((r) => r.sizeBytes <= maxBytes).length,
+        snapshotDigest: await attachSnapshotDigest(rows),
         byHole: matched.reduce<Record<string, number>>((acc, r) => {
           acc[String(r.matched)] = (acc[String(r.matched)] ?? 0) + 1;
           return acc;
@@ -1348,24 +1393,38 @@ export const CONTROL_OPS: ControlOp[] = [
     name: 'batch_attach_commit',
     description:
       '按文件名里的孔号把一批文件**实际挂接**到对应钻孔（与界面「批量挂接」同一匹配器、同一读取校验、同一分批写库）。' +
-      '只挂能匹配上孔的文件，匹配不上的**一律跳过并回报名单**，绝不猜孔。需 data 档 + 已成功备份。说法：「把这个目录的岩心照片按孔号自动挂上去」',
+      '只挂能匹配上孔的文件，匹配不上的**一律跳过并回报名单**，绝不猜孔。' +
+      '**务必带回 batch_attach_preview 的 snapshotDigest**：预览之后目录有任何增删改会整批拒绝，防止挂到一半文件已换。' +
+      '需 data 档 + 已成功备份。说法：「把这个目录的岩心照片按孔号自动挂上去」',
     inputSchema: obj(
       {
         dir: str('目录绝对路径'),
         depth: num('递归深度，默认 3'),
         maxFiles: num('最多扫描文件数，默认 5000'),
         maxMb: num(`单文件大小上限 MB，默认 ${BATCH_ATTACH_MAX_MB}（与界面默认一致）`),
+        snapshotDigest: str('batch_attach_preview 返回的 snapshotDigest，原样带回'),
       },
       ['dir'],
     ),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ dir, depth, maxFiles, maxMb }) => {
+    run: async ({ dir, depth, maxFiles, maxMb, snapshotDigest }) => {
       const { db, rows } = await scanAttachRows(
         String(dir),
         Math.round(Number(depth) || 3),
         Math.round(Number(maxFiles) || 5000),
       );
+      let staleWarning: string | undefined;
+      if (snapshotDigest != null) {
+        const nowDigest = await attachSnapshotDigest(rows);
+        if (nowDigest !== String(snapshotDigest)) {
+          throw new Error(
+            `预览之后目录有变化（文件增删、改名或内容改动），已中止挂接：请重新 batch_attach_preview，用新 snapshotDigest 再提交。当前扫到 ${rows.length} 个文件`,
+          );
+        }
+      } else {
+        staleWarning = '未带 snapshotDigest：跳过了「预览后目录未变」校验，建议先 preview 再原样带回提交';
+      }
       const s = useApp.getState();
       const maxBytes = (Number(maxMb) || BATCH_ATTACH_MAX_MB) * 1024 * 1024;
       const matched = rows.filter((r) => r.matched != null);
@@ -1406,6 +1465,7 @@ export const CONTROL_OPS: ControlOp[] = [
         failedSample: failed.slice(0, 50),
         skippedUnmatched: skipped.length,
         skippedSample: skipped.slice(0, 50),
+        warning: staleWarning,
       };
     },
   },

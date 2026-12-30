@@ -32,6 +32,8 @@ export interface DirFileEntry {
   name: string;
   path: string;
   size: number;
+  /** 修改时间（unix 毫秒，Rust 侧取不到记 0）：批量挂接的快照一致性校验用它 */
+  mtime_ms: number;
 }
 
 export interface DirListing {

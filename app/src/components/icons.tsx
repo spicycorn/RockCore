@@ -15,6 +15,7 @@ export type IconName =
   | 'report'
   | 'section'
   | 'settings'
+  | 'manual'
   | 'project'
   | 'borehole'
   | 'folder'
@@ -44,6 +45,9 @@ const PATHS: Record<IconName, ReactNode> = {
   stats: <path d="M4 20V10M9 20V4M14 20v-7M19 20v-4M2 20h20" />,
   settings: (
     <path d="M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" />
+  ),
+  manual: (
+    <path d="M12 5.5A3.5 3.5 0 008.5 2H3v17h5.5A3.5 3.5 0 0112 21.5 3.5 3.5 0 0115.5 19H21V2h-5.5A3.5 3.5 0 0012 5.5zM12 5.5V21" />
   ),
   project: <path d="M3 6h6l2 2h10v11H3z" />,
   borehole: <path d="M12 3v14M8 17h8M12 21h.01M9 6h6M9 10h6" />,

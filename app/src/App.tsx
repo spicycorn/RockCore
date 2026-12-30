@@ -36,7 +36,6 @@ import { ImportFlowHost, startImport, useGlobalDrop } from './components/ImportF
 // 重组件切到那个视图才拉；配合 vite.config.ts 的 manualChunks，浏览器缓存也才有效
 // （改业务代码不会让用户重下一遍 three）。
 // fallback 必须是骨架屏：懒加载边界没有兜底就会整片白屏，用户以为软件卡死。
-const ImportView = lazy(() => import('./views/ImportView').then((m) => ({ default: m.ImportView })));
 const RunStatsView = lazy(() => import('./views/RunStatsView').then((m) => ({ default: m.RunStatsView })));
 const SegmentsView = lazy(() => import('./views/SegmentsView').then((m) => ({ default: m.SegmentsView })));
 const Borehole3DView = lazy(() => import('./views/Borehole3DView').then((m) => ({ default: m.Borehole3DView })));
@@ -45,6 +44,7 @@ const StatsView = lazy(() => import('./views/StatsView').then((m) => ({ default:
 const ReportView = lazy(() => import('./views/ReportView').then((m) => ({ default: m.ReportView })));
 const SectionView = lazy(() => import('./views/SectionView').then((m) => ({ default: m.SectionView })));
 const SettingsView = lazy(() => import('./views/SettingsView').then((m) => ({ default: m.SettingsView })));
+const ManualView = lazy(() => import('./views/ManualView').then((m) => ({ default: m.ManualView })));
 
 /** 视图首次加载期间的占位（切到已缓存的视图时几乎看不到，属正常） */
 function ViewSkeleton() {
@@ -212,12 +212,9 @@ export default function App() {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     showContextMenu(rect.left, rect.bottom, [
       {
-        label: '使用说明',
-        action: () =>
-          toast(
-            'info',
-            '流程：新建项目 → 新建钻孔 → 导入 v14 模板 Excel → 分段编辑里补齐围岩参数 → 查看三维模型与统计。任何操作都有右键/菜单/快捷键入口。',
-          ),
+        label: '打开使用说明书',
+        hint: '首次启动自动打开',
+        action: () => setTab('manual'),
       },
       {
         label: '关于 RockCore',
@@ -345,7 +342,6 @@ export default function App() {
             })()}
             <div className="flex-1 min-h-0">
               <Suspense fallback={<ViewSkeleton />}>
-                {activeTab === 'import' && <ImportView />}
                 {activeTab === 'runs' && <RunStatsView />}
                 {activeTab === 'segments' && <SegmentsView />}
                 {activeTab === 'column' && <Borehole3DView />}
@@ -354,6 +350,7 @@ export default function App() {
                 {activeTab === 'report' && <ReportView />}
                 {activeTab === 'section' && <SectionView />}
                 {activeTab === 'settings' && <SettingsView />}
+                {activeTab === 'manual' && <ManualView />}
               </Suspense>
             </div>
           </main>

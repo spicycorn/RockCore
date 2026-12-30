@@ -125,6 +125,17 @@ export function Sidebar() {
           ＋ 项目
         </Button>
       </div>
+      {/* 导入是高频入口：页签去掉后在这里放主按钮（重测 Q1=A），菜单与 Ctrl+I 原样保留 */}
+      <div className="px-2 pt-2">
+        <Button
+          variant="primary"
+          className="w-full"
+          title="读入 v14 台账：逐行校验、红阻断黄警告，确认后入库（Ctrl+I）"
+          onClick={() => startImport()}
+        >
+          导入 Excel 数据
+        </Button>
+      </div>
 
       <div className="flex-1 overflow-y-auto py-1">
         {projects.length === 0 && (

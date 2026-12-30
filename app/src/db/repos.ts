@@ -716,7 +716,7 @@ const RUN_STAT_COLUMNS = [
 ].join(', ');
 
 /**
- * 记录段条数（计划 11·S4）：导入页只显示一个数字，
+ * 记录段条数（计划 11·S4）：导入流程只显示一个数字，
  * 不该为它把上千行（含 pieces JSON）拉进内存，所以单独一条 COUNT。
  */
 export async function countRunStats(db: Sql, boreholeId: number): Promise<number> {
@@ -1131,13 +1131,17 @@ export async function mergeSegments(db: Sql, ids: readonly number[]): Promise<Se
     rows.reduce((s, r) => s + r.thickness_m, 0),
     4,
   );
-  const pieces = rows.reduce((s, r) => s + r.total_pieces, 0);
-  const runCount = rows.reduce((s, r) => s + r.run_count, 0);
-  // RQD 必须按厚度加权（直接平均会把薄段和厚段等权，等于丢掉样本量）
-  const lengthCm = round(
-    rows.reduce((s, r) => s + (r.rqd / 100) * r.thickness_m * 100, 0),
-    2,
+  // 聚合值从回次原始现算（与拆分共用 aggregateRange），不对旧段字段求和——
+  // 拆过的两段共享跨拆分点的回次，求和会把它数两遍（重测 R-02）
+  const runs = await listRunAggs(db, kept.borehole_id);
+  const agg = aggregateRange(
+    runs.filter((r) => r.batch_id === kept.batch_id),
+    kept.depth_start,
+    end,
   );
+  const pieces = agg.totalPieces;
+  const runCount = agg.runCount;
+  const lengthCm = agg.totalLengthCm;
   const note = appendNote(kept.adjust_note, `${stampText()} 人工合并段 ${rows.map((r) => `#${r.id}`).join('、')}`);
   const now = new Date().toISOString();
 

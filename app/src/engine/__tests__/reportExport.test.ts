@@ -6,7 +6,7 @@
  * 只会在打印那天变成"表头没重复、纸是 Letter、类别没颜色"——所以必须解析验证。
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import ExcelJS from 'exceljs';
 import { REPORT_TABLE_COLUMNS, buildReportWorkbook, reportFileName } from '../reportExport';
 import { DEFAULT_REPORT_HEADER_PREFS, buildReportModel, type ReportModel, type ReportSource } from '../reportModel';
@@ -210,6 +210,30 @@ describe('成果表文件名', () => {
       // 工程名里有「/」也必须被换掉：否则 Windows 上保存直接失败
       expect(stem(name).includes(bad)).toBe(false);
       expect(stem(single).includes(bad)).toBe(false);
+    }
+  });
+});
+
+describe('buildReportWorkbook 字节形态（重测 R-01 回归锁）', () => {
+  // Tauri IPC 只认纯 Uint8Array：Node Buffer 子类（带对象池）原样递过去会被序列化成 map；
+  // {type:'Buffer',data} 形态若被 new Uint8Array(obj) 直接喂会得到全零字节。三种都得归一成纯视图。
+  const xlsxProto = Object.getPrototypeOf(new ExcelJS.Workbook().xlsx) as { writeBuffer: () => Promise<unknown> };
+  // 前端 tsconfig 没有 node types：运行环境是 vitest(node)，从 globalThis 取真 Buffer 类型不变
+  const nodeBuf = (globalThis as Record<string, unknown>)['Buffer'] as {
+    from: (u: Uint8Array) => Uint8Array;
+    isBuffer: (v: unknown) => boolean;
+  };
+
+  it('三形态输入都返回内容无损的纯 Uint8Array（不是 Buffer 子类）', async () => {
+    const model = buildReportModel(source());
+    const raw = new Uint8Array([0, 1, 127, 250, 255]);
+    for (const shape of [raw, nodeBuf.from(raw), { type: 'Buffer', data: [...raw] }]) {
+      const spy = vi.spyOn(xlsxProto, 'writeBuffer').mockResolvedValue(shape as never);
+      const bytes = await buildReportWorkbook(model);
+      spy.mockRestore();
+      expect([...bytes]).toEqual([...raw]);
+      expect(nodeBuf.isBuffer(bytes)).toBe(false);
+      expect(Object.getPrototypeOf(bytes)).toBe(Uint8Array.prototype);
     }
   });
 });

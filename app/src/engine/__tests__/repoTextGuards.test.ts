@@ -239,3 +239,56 @@ describe('随包前端的版本记账不能被悄悄改掉（PLAN-my0ullwn：旧
     );
   });
 });
+
+describe('写动作统一刷新库级计数（重测 R-07 回归锁）', () => {
+  let appTs = '';
+  beforeAll(async () => {
+    const fsMod = (await import('node:' + 'fs')) as unknown as NodeFsLike;
+    const urlMod = (await import('node:' + 'url')) as unknown as NodeUrlLike;
+    appTs = fsMod.readFileSync(urlMod.fileURLToPath(new URL('../../store/app.ts', import.meta.url)), 'utf8');
+  });
+
+  it('afterWrite 单点包装 refreshDbStatus；每个改库计数的写动作成功路径必须走它', () => {
+    expect(appTs).toMatch(/const afterWrite = async[\s\S]{0,150}refreshDbStatus\(\)/);
+    const writeActions = [
+      'saveProject',
+      'removeProject',
+      'saveProfileLine',
+      'removeProfileLine',
+      'saveProfileBoundary',
+      'removeProfileBoundary',
+      'saveBorehole',
+      'applyTemplateParams',
+      'createBoreholeFromTemplate',
+      'removeBorehole',
+      'commitImport',
+      'commitBatch',
+      'saveSegmentEdits',
+      'splitSegmentAt',
+      'mergeSegmentsAt',
+      'regradeSegments',
+    ];
+    // 按 "async name(" 行首边界切出每个 action 的函数体（缩进跟随 prettier，不限层数）
+    const marks = [...appTs.matchAll(/^ {2,}async (\w+)\(/gm)].map((m) => ({ name: m[1], idx: m.index ?? 0 }));
+    const bodies = new Map<string, string>();
+    marks.forEach((mk, i) => {
+      const end = i + 1 < marks.length ? marks[i + 1].idx : appTs.length;
+      bodies.set(mk.name, appTs.slice(mk.idx, end));
+    });
+    for (const fn of writeActions) {
+      expect(bodies.has(fn), `store 里已没有名为 ${fn} 的 action——改名了就把守卫名单一起改，否则它形同虚设`).toBe(true);
+      expect(bodies.get(fn), `${fn} 的成功路径没走 afterWrite：dbStatus 滞后会复发`).toContain('await afterWrite()');
+    }
+  });
+});
+
+describe('说明书首启自动打开（重测需求 4 回归锁）', () => {
+  it('store init 比对版本标记后只自动开一次，并写回标记', async () => {
+    const fsMod = (await import('node:' + 'fs')) as unknown as NodeFsLike;
+    const urlMod = (await import('node:' + 'url')) as unknown as NodeUrlLike;
+    const storeTs = fsMod.readFileSync(urlMod.fileURLToPath(new URL('../../store/app.ts', import.meta.url)), 'utf8');
+    expect(storeTs).toContain('getSetting(db, MANUAL_SEEN_KEY)) !== MANUAL_SEEN_MARK');
+    expect(storeTs).toContain('setSetting(db, MANUAL_SEEN_KEY, MANUAL_SEEN_MARK)');
+    expect(storeTs).toContain("set({ activeTab: 'manual' })");
+  });
+});

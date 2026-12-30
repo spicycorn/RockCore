@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/app';
+import { startImport } from '../components/ImportFlow';
 import { getSetting, setSetting, type SegmentRow } from '../db/repos';
 import {
   buildColumnChartModel,
@@ -498,7 +499,6 @@ export function ColumnChartView() {
   const borehole = useApp((s) => s.boreholes.find((b) => b.id === s.boreholeId) ?? null);
   const project = useApp((s) => s.projects.find((p) => p.id === s.projectId) ?? null);
   const segments = useApp((s) => s.segments);
-  const setTab = useApp((s) => s.setTab);
   const db = useApp((s) => s.db);
   const toast = useApp((s) => s.toast);
   const progressStart = useApp((s) => s.progressStart);
@@ -698,11 +698,8 @@ export function ColumnChartView() {
   if (borehole == null) {
     return (
       <div className="rc-view">
-        <EmptyState
-          title="还没有选中钻孔"
-          hint="柱状图按单个钻孔出图：先在左侧选择或新建一个钻孔，并在导入页把台账读进来。"
-        >
-          <Button variant="primary" onClick={() => setTab('import')}>
+        <EmptyState title="还没有选中钻孔" hint="柱状图按单个钻孔出图：先在左侧选择或新建一个钻孔，并导入台账。">
+          <Button variant="primary" onClick={() => startImport()}>
             去导入
           </Button>
         </EmptyState>

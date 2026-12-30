@@ -66,8 +66,8 @@ function freshState() {
     commitBatch: fn(),
     refreshProfileLines: fn(),
     selectProfileLine: fn(),
-    saveProfileLine: fn(),
-    saveProfileBoundary: fn(),
+    saveProfileLine: vi.fn(async () => 77),
+    saveProfileBoundary: vi.fn(async () => 78),
     refreshProfileBoundaries: fn(),
     setFontScale: fn(),
     removeProject: fn(),
@@ -77,6 +77,16 @@ function freshState() {
   });
 }
 freshState();
+
+// 读 Rust 源码原文用 Vite ?raw（本项目没装 @types/node，别用 node:fs）
+const MAIN_RS =
+  Object.values(
+    import.meta.glob('../../../src-tauri/src/main.rs', {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    }) as Record<string, string>,
+  )[0] ?? '';
 
 vi.mock('../../store/app', () => ({ useApp: { getState: () => state } }));
 // 注意 mock 的路径是**相对本测试文件**解析的：本文件在 lib/__tests__ 下，
@@ -129,6 +139,11 @@ vi.mock('../backup', () => ({
   backupStamp: vi.fn(() => '20261222-213700'),
   healthBlocker: vi.fn(() => null),
   healthSummary: vi.fn(() => '12 张表 · 完整性 ok'),
+}));
+// 导入流程宿主（UI 组件链）：ui_navigate 的 import 兼容别名只调它的 startImport。
+// mock 路径相对本文件解析：lib/__tests__ 下要到 src/components 得写 ../../
+vi.mock('../../components/ImportFlow', () => ({
+  startImport: vi.fn(),
 }));
 // 报表口径装配在 engine/reportModel，工作簿写在 engine/reportExport——两个都要 mock 掉副作用，
 // 但断言仍然检查「确实调用了它们」，以此证明 MCP 走的是界面同一条路径而不是另起一套。
@@ -421,6 +436,49 @@ describe('控制类注册表逐条可行性', () => {
     expect(listProjectSegments).not.toHaveBeenCalled();
     await csv.run({ destPath: 'C:/o/b.csv', scope: 'project' });
     expect(listProjectSegments).toHaveBeenCalledTimes(1);
+  });
+
+  it('section_save 回传刚保存的 id；没存进库不许报成功（重测 R-03/R-04）', async () => {
+    const op = CONTROL_OPS.find((o) => o.name === 'section_save')!;
+    const bk = (op.inputSchema as { properties: Record<string, { enum?: string[] }> }).properties.boundaryKind;
+    expect(bk.enum).toEqual(['polyline', 'polygon']); // 与 DB CHECK 同源，非法值到不了 run()
+    const pts = [
+      { x: 0, y: 1 },
+      { x: 5, y: 2 },
+    ];
+    expect(await op.run({ kind: 'line', name: 'K1', points: pts })).toEqual({ kind: 'line', profileLineId: 77 });
+    expect(await op.run({ kind: 'boundary', boundaryKind: 'polygon', points: pts })).toEqual({
+      kind: 'boundary',
+      profileBoundaryId: 78,
+    });
+    state.saveProfileLine = vi.fn(async () => null) as never;
+    await expect(op.run({ kind: 'line', name: 'K2', points: pts })).rejects.toThrow(/没存进去/);
+  });
+
+  it('ui_navigate import＝打开导入流程而不是页签（重测 Q1=A 兼容别名）', async () => {
+    const { startImport } = await import('../../components/ImportFlow');
+    const nav = CONTROL_OPS.find((o) => o.name === 'ui_navigate')!;
+    const res = (await nav.run({ view: 'import' })) as { opened: string };
+    expect(res.opened).toBe('import-flow');
+    expect(vi.mocked(startImport)).toHaveBeenCalledTimes(1);
+    expect(state.setTab).not.toHaveBeenCalled(); // 它不是切页签
+  });
+
+  it('backup_list：默认目录不存在→空列表；权限错误与显式目录照报（重测 R-06）', async () => {
+    const op = CONTROL_OPS.find((o) => o.name === 'backup_list')!;
+    vi.mocked(listFilesInDir).mockRejectedValueOnce(new Error('目录不存在: C:/data/mcp-backups'));
+    expect(await op.run({})).toMatchObject({ count: 0, files: [] });
+    vi.mocked(listFilesInDir).mockRejectedValueOnce(new Error('目录不可读（权限不足？）: C:/data/mcp-backups'));
+    await expect(op.run({})).rejects.toThrow(/不可读/);
+    vi.mocked(listFilesInDir).mockRejectedValueOnce(new Error('目录不存在: C:/别的目录'));
+    await expect(op.run({ dir: 'C:/别的目录' })).rejects.toThrow(/不存在/); // 显式路径静默空会误导
+  });
+
+  it('Rust list_files_in_dir 报错分类文本锁（前端 R-06 映射与它同源）', () => {
+    for (const phrase of ['目录不存在', '目录不可读', '这不是一个目录']) {
+      expect(MAIN_RS, `Rust 报错文案漂移，前端映射会落空：缺「${phrase}」`).toContain(phrase);
+    }
+    expect(MAIN_RS).toContain('if level == 0'); // 根目录不可读必须硬报错，不能静默枚举成空
   });
 
   it('路径后缀写错必须抛错（不能默默写出错文件）', async () => {
@@ -776,6 +834,8 @@ vi.mock('../../engine/excelImport', () => ({
 }));
 vi.mock('../attachments', () => ({
   ATTACH_WRITE_BATCH: 5,
+  // 真源同款判定口径的替身：图片/pdf 收，其余不收
+  attachmentMime: (name: string) => (/\.(jpe?g|png|gif|webp|bmp|pdf)$/i.test(name) ? 'image/jpeg' : null),
   readAttachment: vi.fn(async () => ({
     ok: true as const,
     item: { fileName: 'ZK3-1.jpg', mime: 'image/jpeg', sizeBytes: 3, dataB64: 'YWJj' },
@@ -792,6 +852,51 @@ it('batch_attach_commit 对不上孔号的文件一律跳过，绝不猜孔挂�
   expect(res.attached).toBe(0);
   expect(res.skippedUnmatched).toBe(1);
   expect(vi.mocked(addAttachments).mock.calls.length).toBe(before);
+});
+
+describe('批量挂接快照一致性（重测 R-08 回归锁）', () => {
+  const twoFiles = {
+    files: [
+      { path: 'C:/o/ZK3-1.jpg', name: 'ZK3-1.jpg', size: 3, mtime_ms: 1700000000000 },
+      { path: 'C:/o/ZK3-2.jpg', name: 'ZK3-2.jpg', size: 4, mtime_ms: 1700000000001 },
+    ],
+    truncated: false,
+  };
+
+  it('preview 给 willAttach/unsupportedType 计数与 snapshotDigest', async () => {
+    const op = CONTROL_OPS.find((o) => o.name === 'batch_attach_preview')!;
+    vi.mocked(listFilesInDir).mockResolvedValueOnce({
+      files: [...twoFiles.files, { path: 'C:/o/ZK3-说明.txt', name: 'ZK3-说明.txt', size: 9, mtime_ms: 1 }],
+      truncated: false,
+    } as never);
+    const res = (await op.run({ dir: 'C:/o/照片' })) as Record<string, unknown>;
+    expect(res.matched).toBe(3);
+    expect(res.willAttach).toBe(2);
+    expect(res.unsupportedType).toBe(1);
+    expect(res.overSizeLimit).toBe(0);
+    expect(String(res.snapshotDigest)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('commit：digest 不一致拒绝；一致放行；不带只给 warning', async () => {
+    const preview = CONTROL_OPS.find((o) => o.name === 'batch_attach_preview')!;
+    const commit = CONTROL_OPS.find((o) => o.name === 'batch_attach_commit')!;
+    vi.mocked(listFilesInDir).mockResolvedValueOnce(twoFiles as never);
+    const pv = (await preview.run({ dir: 'C:/o/照片' })) as { snapshotDigest: string };
+    // 预览后多了一张图：必须整批拒绝，而不是把新文件混挂或漏挂
+    vi.mocked(listFilesInDir).mockResolvedValueOnce({
+      files: [...twoFiles.files, { path: 'C:/o/ZK3-3.jpg', name: 'C:/o/ZK3-3.jpg', size: 5, mtime_ms: 2 }],
+      truncated: false,
+    } as never);
+    await expect(commit.run({ dir: 'C:/o/照片', snapshotDigest: pv.snapshotDigest })).rejects.toThrow(
+      /预览之后目录有变化/,
+    );
+    vi.mocked(listFilesInDir).mockResolvedValueOnce(twoFiles as never);
+    expect(
+      ((await commit.run({ dir: 'C:/o/照片', snapshotDigest: pv.snapshotDigest })) as { attached: number }).attached,
+    ).toBe(2);
+    vi.mocked(listFilesInDir).mockResolvedValueOnce(twoFiles as never);
+    expect(((await commit.run({ dir: 'C:/o/照片' })) as { warning?: string }).warning).toMatch(/snapshotDigest/);
+  });
 });
 
 describe('写工具入参归一（测评 P1-03/P1-06 回归锁）', () => {

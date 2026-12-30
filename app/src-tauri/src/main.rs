@@ -286,6 +286,8 @@ struct FileEntry {
     name: String,
     path: String,
     size: u64,
+    /// 修改时间（unix 毫秒）；取不到记 0。批量挂接用它做「预览后目录没变」校验（重测 R-08）
+    mtime_ms: i64,
 }
 
 /// 列目录结果。truncated 明确告诉界面"还有没列出来的"，绝不静默丢文件。
@@ -303,6 +305,11 @@ struct DirListing {
 /// 不跟随符号链接目录（避免环），无权限的子目录直接跳过而不中断整次枚举。
 #[tauri::command]
 fn list_files_in_dir(dir: PathBuf, max_depth: i64, max_files: i64) -> Result<DirListing, String> {
+    // 不存在与不可读要分开报：前端备份列表把「默认目录还不存在」映射为空清单（重测 R-06），
+    // 权限问题绝不能被当成「没有备份」吞掉
+    if !dir.exists() {
+        return Err(format!("目录不存在：{}", dir.display()));
+    }
     if !dir.is_dir() {
         return Err(format!("这不是一个目录：{}", dir.display()));
     }
@@ -316,7 +323,13 @@ fn list_files_in_dir(dir: PathBuf, max_depth: i64, max_files: i64) -> Result<Dir
     while let Some((current, level)) = stack.pop() {
         let entries = match fs::read_dir(&current) {
             Ok(e) => e,
-            Err(_) => continue, // 权限不足/正在被占用：跳过这一层，不影响其余目录
+            Err(err) => {
+                // 根目录读不了是硬错误；子目录读不了只跳过这一层，不影响其余枚举
+                if level == 0 {
+                    return Err(format!("目录不可读（权限不足？）：{}：{err}", current.display()));
+                }
+                continue;
+            }
         };
         for entry in entries.flatten() {
             let path = entry.path();
@@ -346,6 +359,12 @@ fn list_files_in_dir(dir: PathBuf, max_depth: i64, max_files: i64) -> Result<Dir
                 name,
                 path: path.to_string_lossy().to_string(),
                 size: meta.len(),
+                mtime_ms: meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0),
             });
             if out.len() >= cap {
                 truncated = true;
