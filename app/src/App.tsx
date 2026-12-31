@@ -56,7 +56,7 @@ function ViewSkeleton() {
   );
 }
 import { useApp, type TabKey } from './store/app';
-import { mountMcpBridge } from './lib/mcpOps';
+import { mountMcpBridge } from './lib/mcp';
 import { saveFileAs } from './lib/dialogs';
 import { bundledTemplate, isTauri, writeFileBytes } from './lib/tauri';
 import { installFrontDiagnostics } from './lib/frontDiagnostics';

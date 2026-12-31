@@ -15,3 +15,6 @@ package-lock.json
 # 判定数值的黄金哈希基线：perfBaseline.mjs 机器写出、账实门禁读取的产物，
 # 不做人工重排（它的值由脚本比对，格式化只会让 diff 多出无意义噪音）
 scripts/perfBaseline.hash.json
+
+# 机器对账基准：判据按行解析表格，重排列宽会让它读不到条目（序号列会被右对齐补空格）
+scripts/MCP控制类清单.md

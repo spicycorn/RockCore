@@ -218,7 +218,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: (ev: string, h: InvokeCb) => listenMock(ev, h),
 }));
 
-import { CONTROL_OPS, controlToolList, handleControlInvoke, mountMcpBridge } from '../mcpOps';
+import { CONTROL_OPS, controlToolList, handleControlInvoke, mountMcpBridge } from '../mcp';
 
 // 改软件类工具必须走 evolveRuntime 那一份真源（读写、门禁、热更、回滚）；整体替身化后逐条断言被调到
 const rtMock = vi.hoisted(() => ({
@@ -901,7 +901,7 @@ describe('批量挂接快照一致性（重测 R-08 回归锁）', () => {
 
 describe('写工具入参归一（测评 P1-03/P1-06 回归锁）', () => {
   it('borehole_save：顶角自动换算倾角；直传倾角原样；双传与拼错字段明确报错', async () => {
-    const { normalizeBoreholeInput } = await import('../mcpOps');
+    const { normalizeBoreholeInput } = await import('../mcp/input');
     const viaZen = normalizeBoreholeInput({ number: 'DXK01', zenith_angle: 47.7 });
     expect(viaZen.inclination_angle).toBeCloseTo(42.3, 1);
     const viaInc = normalizeBoreholeInput({ number: 'DXK01', inclination_angle: 42.3 });
@@ -915,7 +915,7 @@ describe('写工具入参归一（测评 P1-03/P1-06 回归锁）', () => {
   });
 
   it('project_save：只传 name 可建（其余补默认）；空名与未知字段明确报错', async () => {
-    const { normalizeProjectInput } = await import('../mcpOps');
+    const { normalizeProjectInput } = await import('../mcp/input');
     const p = normalizeProjectInput({ name: '  测试项目  ' });
     expect(p.name).toBe('测试项目');
     expect(p.project_number).toBe('');
@@ -925,7 +925,7 @@ describe('写工具入参归一（测评 P1-03/P1-06 回归锁）', () => {
   });
 
   it('import_preview 摘要（P2-02）：阻断全文在、full 保原样、体积显著更小', async () => {
-    const { summarizeImportPreview } = await import('../mcpOps');
+    const { summarizeImportPreview } = await import('../mcp/input');
     const rows = Array.from({ length: 105 }, (_, i) => ({
       runNo: i + 1,
       depthStart: i * 3,

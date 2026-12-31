@@ -217,7 +217,7 @@ describe('视图页签只有一份定义（导入改按钮后：八个视图）'
     expect(hasIcon('不存在的图标' as never)).toBe(false);
   });
 
-  it('组页签合并：每个键有唯一归属、组组有默认页、视图一个不丢（导入改按钮不丢功能——见 mcpOpsContract 的 import 映射用例）', () => {
+  it('组页签合并：每个键有唯一归属、组组有默认页、视图一个不丢（导入改按钮不丢功能——见 mcpContract 的 import 映射用例）', () => {
     // 顶部四组（顺序即顶部页签顺序）
     expect(TOP_TABS.map((t) => t.key)).toEqual(['data', 'graphics', 'deliverables', 'settings']);
     // 视图键 → 组归属：全部有、恰好 4 组

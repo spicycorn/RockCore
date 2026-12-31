@@ -622,7 +622,7 @@ export const useApp = create<AppState>((set, get) => {
       const db = get().db;
       if (!db) return;
       // 确认框只对"人正在界面上点"这条路径生效；MCP 侧由权限档 + 备份前置 + 审计 + 名称核对兜底，
-      // 不会因为免弹窗就降低门槛（见 lib/mcpOps.ts 的 section_line_delete）
+      // 不会因为免弹窗就降低门槛（见 lib/mcp/opsData.ts 的 section_line_delete）
       const ok =
         skipConfirm ||
         (await askConfirmAsync({

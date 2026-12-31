@@ -57,6 +57,12 @@ jobs:
         working-directory: app
         run: node scripts/validate-template.mjs
 
+      # 界面动作与对外控制类工具必须对得上账：清单缺一条就红（清单与判据脚本都在 app/scripts/ 里，
+      # 所以这条在 CI 与本机跑的是同一份，不存在"只有本机有"的缝隙）
+      - name: 账外文本守卫（界面动作全部登记为控制类工具）
+        working-directory: app
+        run: npm run check:inventory
+
       # 自进化运行时必须在**任何 cargo 调用之前**就位：tauri 的 build script（cargo check 也会跑它）
       # 会校验 bundle.resources 里每条 glob 至少命中一个文件，而 tauri.conf.json 声明了
       #   "evolve-runtime/**/*": "evolve-runtime/"
@@ -87,6 +93,12 @@ jobs:
       - name: Rust 代码检查
         working-directory: app/src-tauri
         run: cargo check
+
+      # 编译过不等于行为对：Rust 侧的路径落点、MCP 策略热更、桥分帧等判定只有单测能证。
+      # 本机跑的是同一批用例，PR 与 push 都跑。
+      - name: Rust 单元与集成测试
+        working-directory: app/src-tauri
+        run: cargo test
 
       # 推 main 与手动勾选打包时出安装包；PR 不打包（只跑门禁）。
       # 产物只进 Actions 的 Artifacts；**不创建标签、不创建 Release**，那两件事由维护者在网页上自己做。

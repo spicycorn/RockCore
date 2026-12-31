@@ -2,13 +2,15 @@
 // 覆盖率引擎只统计"被加载过"的文件，而本项目 9 个视图全靠动态 import——同一提交
 // 每次运行恰好加载哪些文件会变，分母随之漂（实测分支 2562~2726），阈值架在漂的数上必然随机红。
 // 本脚本把语义钉死成两条确定规则：
-//   ① src 全集聚合：src 下每个源码文件必须至少被加载一次。缺席=红，点名文件——
+//   ① src 全集聚合：src 下每个**有运行时语句**的源码文件必须至少被加载一次。缺席=红，点名文件——
 //      新文件没测试会红、运行漂移也会红，红是确定的，修法是给那个文件写会碰到它的测试。
+//      唯一豁免：整份文件只有类型声明（编译后不剩任何语句），按 AST 判定，不看文件名。
 //   ② 全集就位后，四项指标对阈值做门槛：只防倒退（阈值=实测稳定值留缓冲），不代表质量达标。
 // 路径：app/scripts/coverage-gate.mjs；vitest 的 include/exclude 口径与此保持一致。
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import ts from 'typescript';
 
 const APP = resolve(import.meta.dirname, '..');
 const SRC = join(APP, 'src');
@@ -70,7 +72,29 @@ const walk = (d) => {
 };
 walk(SRC);
 
-const missing = srcFiles.filter((f) => !covered.has(resolve(f).replaceAll('\\', '/').toLowerCase()));
+// 纯类型声明文件（编译后一条运行时语句都不剩）在运行时根本"加载不到"，①对它没有意义。
+// 判定走 AST 而不是看文件名：只要文件里出现任何可执行语句，就照样要求它被测试加载。
+const typeOnly = (f) => {
+  const sf = ts.createSourceFile(
+    f,
+    readFileSync(f, 'utf8'),
+    ts.ScriptTarget.Latest,
+    false,
+    f.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  return sf.statements.every(
+    (st) =>
+      ts.isTypeAliasDeclaration(st) ||
+      ts.isInterfaceDeclaration(st) ||
+      ts.isImportDeclaration(st) ||
+      ts.isImportEqualsDeclaration(st) ||
+      (ts.isExportDeclaration(st) && st.isTypeOnly),
+  );
+};
+const exempt = srcFiles.filter(typeOnly);
+const required = srcFiles.filter((f) => !exempt.includes(f));
+
+const missing = required.filter((f) => !covered.has(resolve(f).replaceAll('\\', '/').toLowerCase()));
 if (missing.length) {
   console.error('RED: 以下 src 文件没有被任何测试运行加载（新文件要测试；漂移也会走到这）：');
   for (const f of missing) console.error('  - ' + relative(APP, f));
@@ -85,7 +109,9 @@ const rows = [
   ['branches', t.branches.pct],
   ['functions', t.functions.pct],
 ];
-console.log('覆盖率（src 全集 ' + srcFiles.length + ' 个文件全部加载）：');
+console.log(
+  '覆盖率（src 需加载的 ' + required.length + ' 个文件全部就位；另有 ' + exempt.length + ' 个纯类型声明文件不参与）：',
+);
 let bad = 0;
 for (const [k, v] of rows) {
   const ok = v >= THRESHOLDS[k];
