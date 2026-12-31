@@ -155,7 +155,3 @@ export async function readAttachment(path: string, maxBytes: number): Promise<Re
   if (bytes.byteLength === 0) return { ok: false, reason: '文件是空的' };
   return { ok: true, item: { fileName, mime, sizeBytes: bytes.byteLength, dataB64: bytesToB64(bytes) } };
 }
-
-export function fmtBytes(n: number): string {
-  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
-}

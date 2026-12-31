@@ -350,7 +350,7 @@ export async function buildReportWorkbook(model: ReportModel): Promise<Uint8Arra
   const poly = buffer as unknown as { type?: string; data?: number[] };
   if (poly != null && poly.type === 'Buffer' && Array.isArray(poly.data)) return new Uint8Array(poly.data);
   // Node Buffer 是 Uint8Array 子类但带对象池引用，原样进 Tauri IPC 会被序列化成 map——
-  // 一律 new 一遍拷成独立纯视图（重测 R-01）
+  // 一律 new 一遍拷成独立纯视图：不让调用方拿到能回写的活对象
   if (buffer instanceof Uint8Array) return new Uint8Array(buffer);
   return new Uint8Array(buffer as ArrayBuffer);
 }

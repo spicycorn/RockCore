@@ -290,7 +290,7 @@ let toastSeq = 1;
 
 export const useApp = create<AppState>((set, get) => {
   // 写动作成功后统一走这里：dbStatus 是库级汇总（孔/回次/段/附件计数），
-  // 过去只有 init 与备份两个刷新点，界面状态栏与 MCP ui_state 会滞后于库（重测 R-07）
+  // 每个写动作成功都要刷：否则界面状态栏与 MCP ui_state 会滞后于库
   const afterWrite = async (): Promise<void> => {
     await get().refreshDbStatus();
   };

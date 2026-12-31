@@ -1,11 +1,8 @@
 /**
- * 仓库文本守卫（计划 14 验收后补挂，用户 2026-12-18 指定）。
+ * 仓库文本守卫：把「某些文本必须出现 / 绝不允许出现」钉成长期断言。
  *
- * 这三条断言原本登记为计划里的 pwsh grep 判据（C8/C9/C10），但插件的检跑环境起不了
- * 嵌套 pwsh——审计日志里三条都在 27~39 ms 内以退出码 1 结束，而 pwsh 真启动要 600 ms
- * 以上，所以是 spawn 被挡，不是代码退步。判据本身没法在插件里改（没有这个动作，
- * 也不该去手改插件账本），于是把同样的断言搬进测试：跑在 `npm test` 与 CI 里，
- * 比一次性 grep 更长期。
+ * 盯的都是只在干净检出或装机上才暴露的事——文档口径、产物落点、CI 构建顺序。
+ * 一次性 grep 拦不住，所以全部跑在 `npm test` 与 CI 里。
  *
  * 读文件优先走 Vite 的 `?raw`：本项目 tsconfig 的 types 只开了 `vite/client`
  * （没装 @types/node），写 `import 'node:fs'` 会直接把 `tsc -b` 弄红。
@@ -108,19 +105,18 @@ describe('打包与发布：手动出单个安装包，标签与 Release 由人�
     expect(at).toBeGreaterThan(-1);
     const block = workflow.slice(at, at + 700);
     // 产物落点由仓库根 .cargo/config.toml 的 target-dir 定义，本地与 CI 共用同一条规则；
-    // 这里锁新落点，并额外禁止再出现入库前的旧路径——否则 CI 与本地会各自漂移（2026-12-21 就是这么红的）。
+    // 同时禁止入库前的旧路径：CI 与本地各用一套落点就会各自漂移。
     expect(block).toMatch(/path:\s*\.build\/rust-target\/release\/bundle\/nsis\/\*\.exe/);
     expect(block).not.toMatch(/src-tauri[/\\]target[/\\]release[/\\]bundle/);
     expect(block).not.toMatch(/xlsx/);
     expect(block).not.toMatch(/使用说明/);
   });
 
-  // 下面三条锁的是 2026-12-19 CI 那次红的现场：tauri 的 build script（cargo check 也会跑它）会校验
-  // bundle.resources 里**每条** glob 至少命中一个文件，而 tauri.conf.json 声明了 "evolve-runtime/**/*"。
-  // 那个目录是 gitignore 的构建产物：本机一直有、CI 干净检出没有，所以错只在 CI 出现，报的是
+  // 下面三条锁住 CI 的构建顺序。tauri 的 build script（cargo check 也会跑它）会校验
+  // bundle.resources 里**每条** glob 至少命中一个文件，而 evolve-runtime/ 是 gitignore 的
+  // 构建产物：干净检出时没有，所以必须先 prepare 再碰 cargo，否则 CI 报
   //   glob pattern evolve-runtime/**/* path not found or didn't match any files.
-  // 当时 prepare 步骤既排在 cargo check 之后、又只在 push / 手动触发时跑。修法是「先备好运行时再碰 cargo」；
-  // 这三条里任何一条被改掉，那个红就会回来——而且本地跑 tauri build 完全看不出来。
+  // 这三条里任何一条被改掉，那个红就会回来——而且本机 tauri build 完全看不出来。
 
   it('自进化运行时在任何 cargo 调用之前生成（build script 会校验 resources 的 glob）', () => {
     const lines = workflow.split(/\r?\n/);

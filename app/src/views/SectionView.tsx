@@ -13,7 +13,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/app';
 import { startImport } from '../components/ImportFlow';
-import { getSetting, listProjectSegments, setSetting, type ProfilePoint, type SegmentRow } from '../db/repos';
+import {
+  getSetting,
+  listProjectSegments,
+  parseProfilePoints,
+  setSetting,
+  type ProfilePoint,
+  type SegmentRow,
+} from '../db/repos';
 import { saveFileAs } from '../lib/dialogs';
 import {
   registerSectionScene,
@@ -170,7 +177,7 @@ export function SectionView() {
     if (draft.length >= 2 && mode === 'line') return draft;
     if (line == null) return [];
     try {
-      return JSON.parse(line.polyline_json) as ProfilePoint[];
+      return parseProfilePoints(line.polyline_json);
     } catch {
       return [];
     }
@@ -183,9 +190,11 @@ export function SectionView() {
       holes: boreholes,
       segments,
       boundaries: profileBoundaries.map((b) => {
+        // 点列只走 repos 那份严格解析：坏 JSON、非数字点、点数不足一律当"画不出来"，
+        // 不让 NaN 点混进剖面模型（画不出线是看得出来的问题，画错线不是）。
         let pts: ProfilePoint[] = [];
         try {
-          pts = JSON.parse(b.points_json) as ProfilePoint[];
+          pts = parseProfilePoints(b.points_json);
         } catch {
           pts = [];
         }

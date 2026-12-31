@@ -7,7 +7,7 @@ import { buildIssueWorkbook, type IssueExportRow } from '../engine/excelImport';
 import { saveFileAs } from './dialogs';
 import { writeFileBytes } from './tauri';
 
-/** 体检清单默认文件名：RockCore体检清单_2026-12-13.xlsx */
+/** 体检清单默认文件名：`RockCore体检清单_<YYYY-MM-DD>.xlsx` */
 export function issueExportName(date = new Date()): string {
   return `RockCore体检清单_${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}.xlsx`;
 }

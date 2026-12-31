@@ -1132,7 +1132,7 @@ export async function mergeSegments(db: Sql, ids: readonly number[]): Promise<Se
     4,
   );
   // 聚合值从回次原始现算（与拆分共用 aggregateRange），不对旧段字段求和——
-  // 拆过的两段共享跨拆分点的回次，求和会把它数两遍（重测 R-02）
+  // 拆过的两段共享跨拆分点的回次，直接求和会把同一个回次数两遍，所以按回次去重
   const runs = await listRunAggs(db, kept.borehole_id);
   const agg = aggregateRange(
     runs.filter((r) => r.batch_id === kept.batch_id),

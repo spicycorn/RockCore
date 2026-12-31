@@ -2,11 +2,10 @@
  * 回归：装机上 `evolve_env` 返回的是 `\\?\C:\...` 这种**逐字（verbatim）路径**。
  * Windows 对逐字路径**不再规范化其中的 `/`**，而我们的 `joinWin()` 会拼出
  * `\\?\...\source\evolve/src` —— 目录因此打不开，`listDirSafe()` 把异常吞成 `[]`，
- * 结果：`source_list` / `source_diff` 在装机上是瞎的，守卫还把仍存在的 `evolve/src/**`
- * 报成「被删除」，`guard_run` 第一步恒红（2026-12-23 真机实测：`source_list` 只回 8 条顶层文件，
- * `src/**` 与 `evolve/**` 一条都没有）。
+ * 结果：`source_list` / `source_diff` 在装机上是瞎的，守卫还会把仍存在的 `evolve/src/**`
+ * 报成「被删除」，`guard_run` 第一步恒红。
  *
- * 这几条用例复刻的是**装机同款输入**，所以先跑必须红；修好（`envOf()` 里一次性规范化路径）才转绿。
+ * 这几条用例复刻的是**装机同款输入**：路径没在 `envOf()` 里规范化就跑不绿。
  */
 import { describe, expect, it, vi } from 'vitest';
 

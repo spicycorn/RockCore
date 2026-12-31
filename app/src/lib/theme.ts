@@ -36,15 +36,6 @@ export function parseFontScale(raw: string | null | undefined): number {
   return Math.round(n * 100) / 100;
 }
 
-/** 离用户填的值最近的档位（只用于高亮按钮，不改变实际值） */
-export function nearestFontScalePreset(ratio: number): string {
-  let best = FONT_SCALE_PRESETS[0];
-  for (const p of FONT_SCALE_PRESETS) {
-    if (Math.abs(p.ratio - ratio) < Math.abs(best.ratio - ratio)) best = p;
-  }
-  return best.label;
-}
-
 /** 状态栏/设置页显示用 */
 export function fontScaleLabel(ratio: number): string {
   const preset = FONT_SCALE_PRESETS.find((p) => p.ratio === ratio);

@@ -34,7 +34,7 @@ jobs:
           npm run lint
           npm run format:check
 
-      - name: 覆盖率门禁（阈值见 app/vite.config.ts 的 coverage.thresholds）
+      - name: 覆盖率门禁（阈值见 app/scripts/coverage-gate.mjs 的 THRESHOLDS）
         working-directory: app
         run: npm run test:coverage
 

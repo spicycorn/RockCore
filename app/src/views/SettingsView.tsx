@@ -1,5 +1,5 @@
 /**
- * 设置页：四个分区（显示｜数据｜AI 接入｜判定），左侧导航一次看一组（PLAN-my4zpslg）。
+ * 设置页：四个分区（显示｜数据｜AI 接入｜判定），左侧导航一次看一组。
  * 「判定」= 判定阈值 + 表 F.0.4 判级表（渲染层在 settings/JudgmentSections）+ 判定方案 + 保存/重算条。
  * 注意：保存链（draft/save/Ctrl+S/右键恢复默认）与 RegradePromptDialog 都留在本文件顶层——
  * 弹窗绝不能放进分区的条件渲染里（切分区会把弹窗连根卸掉，重算流程就断了）。
@@ -449,7 +449,7 @@ export function SettingsView() {
   }, [config]);
   /** 保存后（或手动点重算时）弹出的影响面确认；null = 不显示 */
   const [prompt, setPrompt] = useState<RegradeImpact | null>(null);
-  /** 设置页四分区（PLAN-my4zpslg）：只影响本页显示哪组卡片；不入 store、与 MCP 视图键无关 */
+  /** 设置页四分区：只影响本页显示哪组卡片；不入 store、与 MCP 视图键无关 */
   const [section, setSection] = useState<'display' | 'data' | 'ai' | 'judge'>('display');
 
   /** 判定方案清单（内置第一位由代码生成 + 自定义从 settings 读）；profilesDirty 标记需要落库的改动 */

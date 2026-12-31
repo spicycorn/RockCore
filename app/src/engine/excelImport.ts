@@ -477,7 +477,7 @@ type XlsWorksheet = XlsWorkbook['worksheets'][number];
  * v9 宽表（「数据录入」）→ v14 形内存工作簿。按「一回次三行」契约读：
  * 第 1 行 A=回次号、B=回次进尺(m)；第 2 行 B 列起 L1..L30 岩心段长度一段一格
  * （破碎段「长度，破碎」原样搬运）；第 3 行碎屑/标记行不参与计算。
- * 与契约不符的单元格报「工作表+行+列」原文，不静默丢段（重测 R-05）。
+ * 与契约不符的单元格报「工作表+行+列」原文，绝不静默丢段。
  * 产出直接进 v14 既有解析链：判定、归并、短段/破碎质检零复制。
  */
 function convertV9ToV14(
@@ -571,7 +571,7 @@ export async function previewWorkbook(buffer: ArrayBuffer, config: RockSpecifica
   }
 
   // v9 宽表（「数据录入」，一回次三行 × L1..L30）先在内存重组为 v14 行形再走下面的既有解析——
-  // 判定、归并、质检、短段/破碎处理与 v14 完全同一套（重测 R-05），不复制第二份口径
+  // 判定、归并、质检、短段/破碎处理与 v14 完全同一套，不复制第二份口径
   const legacySheet = workbook.worksheets.find((ws) => ws.name.trim() === SHEET_LEGACY);
   const mainSheet = workbook.worksheets.find((ws) => ws.name.trim() === SHEET_MAIN);
   if (legacySheet != null && mainSheet != null) {

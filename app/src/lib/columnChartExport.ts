@@ -1,7 +1,7 @@
 /**
  * 柱状图的「取页 → 成图 → 写盘」共用出口。
  *
- * 为什么存在：`assembleSvg` / `rasterizePage` 原先长在 `ColumnChartView.tsx` 里，
+ * 为什么存在：`assembleSvg` / `rasterizePage` 只要长在 `ColumnChartView.tsx` 里，
  * 界面能用、外部（MCP）用不了，只能另写一份——那会出现"屏幕上一套图、导出去另一套图"。
  * 现在两边都调这里，**只有这里一份**绘制后处理代码。
  *

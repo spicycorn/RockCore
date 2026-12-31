@@ -292,7 +292,7 @@ export default function App() {
             <Sidebar />
           )}
           <main className="flex-1 flex flex-col min-w-0 bg-surface-alt">
-            {/* 顶部五个组页签（PLAN-my4f8lpv：9→5 同类合并）。active 用 TOP_OF 映射，
+            {/* 顶部五个组页签（九个子视图按同类合并成五组）。active 用 TOP_OF 映射，
                 点组落该组默认视图；Ctrl+1..9 仍按九个键（VIEW_TABS 顺序），一个快捷键都不丢。 */}
             <Tabs<string>
               active={TOP_OF[activeTab]}

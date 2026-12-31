@@ -23,7 +23,7 @@ export interface ViewMeta {
   hint: string;
   /** 分组：菜单按组分隔，也用于面包屑 */
   group: '录入' | '查看' | '配置';
-  /** 顶层页签归属（PLAN-my4f8lpv）：9→5 的"同类合并"分组；每个 key 恰好属于一组 */
+  /** 顶层页签归属：九个子视图按"同类合并"分到五组；每个 key 恰好属于一组 */
   topGroup: TopGroupKey;
 }
 

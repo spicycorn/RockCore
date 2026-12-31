@@ -49,7 +49,7 @@ const SEED_B = 0x9e3779b9;
 
 const hex = (v: number): string => (v >>> 0).toString(16).padStart(8, '0');
 
-/** 快照基线：2026-12-18 由 classify() 当前实现穷举记录，S3 改造前后必须相同 */
+/** 快照基线：由 classify() 穷举输入记录；判定逻辑改动后它必须不变，除非判定被有意改掉 */
 const BASELINE = {
   /** 3 岩质 × 15 结构 × 7 完整程度 × 4 地下水 × 5 坚硬程度 × 3 均一性 × 3 洞轴夹角（含未定） */
   combos: 56700,
@@ -59,7 +59,7 @@ const BASELINE = {
    */
   succeeded: 1923,
   failed: 54777,
-  /** 全部四元组串起来的指纹（2026-12-18 由改造前的 classify() 记录） */
+  /** 全部四元组串起来的指纹：判定结果一变就对不上 */
   hash: '636aaa2f708a6e1b',
 };
 

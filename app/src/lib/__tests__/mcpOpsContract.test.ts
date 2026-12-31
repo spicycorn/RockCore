@@ -7,8 +7,7 @@
  *
  * 结尾把逐条结果写成 `.build/tmp/mcp-control/report.json`，供 `control-report-check.mjs` 判红/判绿。
  */
-// 本文件**不写任何文件**：C2 的证据由判据脚本直接解析 vitest 结果生成。
-// （原先在这里自己写 report.json 并记 pass:true，等于测试给自己发合格证——那是假证据。）
+// 本文件**不写任何文件**：契约取证由判据脚本直接解析 vitest 结果生成，测试不许给自己发合格证。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fn = () => vi.fn(async (..._a: unknown[]) => undefined);
@@ -740,7 +739,7 @@ it('source_read 的只读校验不是敞口：.. 穿越仍必须 E_PARAM 拒掉�
 
 it('web_apply 重载失败必须自动回滚到刚才那份备份', async () => {
   const apply = CONTROL_OPS.find((o) => o.name === 'web_apply')!;
-  // 前置（D-8 批准补的两行）：换前端现在必须先过门禁与构建，否则走不到 deploy。
+  // 前置：换前端必须先过门禁与构建，否则走不到 deploy。
   // 下面断言的契约——"重载失败必须自动回滚到刚才那份备份"——没有任何改变。
   rtMock.guard.mockResolvedValueOnce({ report: { ok: true, steps: [] }, env: {} } as never);
   await CONTROL_OPS.find((o) => o.name === 'guard_run')!.run({});

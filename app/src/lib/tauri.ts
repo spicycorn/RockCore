@@ -50,10 +50,9 @@ export interface DirListing {
 export function listFilesInDir(dir: string, maxDepth: number, maxFiles: number): Promise<DirListing> {
   // Tauri v2 的 invoke 参数默认按 **camelCase** 映射到 Rust 的 snake_case 形参
   // （Rust：`fn list_files_in_dir(dir, max_depth, max_files)`）。
-  // 之前这里传 `max_depth`/`max_files`，命令因缺参直接失败；`evolveRuntime.listDirSafe()` 又把异常
-  // 吞成 `[]`，于是装机上任何目录扫描都静默返回空——`source_list` 只剩 8 条不需要列目录的顶层文件，
-  // 守卫把仍存在的 `evolve/src/**` 报成「被删除」，`guard_run` 第一步恒红（2026-12-23 真机复现）。
-  // 这一行是本文件唯一的多参数 invoke，所以这个错误此前从没被别的调用暴露过。
+  // 形参名必须写 camelCase：写成 `max_depth`/`max_files` 会让命令因缺参直接失败，而调用方
+  // `listDirSafe()` 把异常吞成 `[]`，装机上任何目录扫描就静默返回空——守卫还会把仍存在的
+  // `evolve/src/**` 报成「被删除」。本文件只有这一处多参数 invoke，这类错误不会被别的调用顺带暴露。
   return invoke<DirListing>('list_files_in_dir', { dir, maxDepth, maxFiles });
 }
 

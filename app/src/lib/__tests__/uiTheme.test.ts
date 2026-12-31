@@ -243,7 +243,7 @@ describe('视图页签只有一份定义（导入改按钮后：八个视图）'
   it('App 从这份元数据渲染标签页与菜单，不再各处内联六元组', () => {
     const app = pick('App.tsx');
     expect(app).toContain("from './lib/views'");
-    // 页签合并后（PLAN-my4f8lpv）：顶层必须渲染 TOP_TABS 五组，且存在组内子条（subViews 渲染）——
+    // 顶层必须渲染 TOP_TABS 五组，且存在组内子条（subViews 渲染）——
     // 少任何一层都红：回退成九签（合并丢失）或子条没了（视图不可达）都钉得住
     expect(app).toMatch(/items=\{TOP_TABS\.map/);
     expect(app).toMatch(/subViews\(/);

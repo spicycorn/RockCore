@@ -284,7 +284,7 @@ function config(): RockSpecificationConfig {
 describe('splitSegment：人工拆段', () => {
   function setup(): FakeDb {
     const f = new FakeDb();
-    // 段的聚合量全部从 run_stats 现算，没挂上孔就查不到回次（曾经静默算出 0）
+    // 段的聚合量全部从 run_stats 现算：段没挂上孔就查不到回次，必须报错而不是算出 0
     f.hole = hole();
     f.segments = [seg({ id: 11, seq: 1, depth_start: 0, depth_end: 6, total_pieces: 30, run_count: 3, rqd: 60 })];
     f.runs = [

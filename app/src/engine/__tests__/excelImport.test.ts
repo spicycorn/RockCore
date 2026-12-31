@@ -558,7 +558,7 @@ describe('previewWorkbook：格校验', () => {
 });
 
 describe('previewWorkbook：版本拒收', () => {
-  /** v9 现场表按「一回次三行 × L1..L30」契约自建（重测 R-05 适配器fixture） */
+  /** v9 现场表 fixture：按「一回次三行 × L1..L30」契约自建 */
   async function buildV9(
     rows: Array<{ no: number; adv: number | string; pieces: (number | string)[] }>,
   ): Promise<ArrayBuffer> {

@@ -106,7 +106,7 @@ export function joinWin(dir: string, rel: string): string {
  * 我们下游一律用 `joinWin()` 拼路径，它会留下 `/`（如 `\\?\...\source\evolve/src`），
  * 于是目录打不开：`evolve_list` 失败 → `listDirSafe()` 把异常吞成 `[]` →
  * `source_list` / `source_diff` 在装机上什么都看不见，守卫还把仍存在的 `evolve/src/**`
- * 报成「被删除」、`guard_run` 第一步恒红（2026-12-23 真机复现：`source_list` 只回 8 条顶层文件）。
+ * 报成「被删除」、`guard_run` 第一步恒红。
  * 这里只做**表示层**规范化（去逐字前缀、统一分隔符、去尾部分隔符），不改任何判定逻辑与清单。
  */
 export function normalizeWinPath(p: string): string {
@@ -333,9 +333,4 @@ let runtime: EvolveRuntime | null = null;
 export function getEvolveRuntime(): EvolveRuntime {
   runtime ??= createEvolveRuntime();
   return runtime;
-}
-
-/** 用例用：清掉单例 */
-export function resetEvolveRuntimeForTest(): void {
-  runtime = null;
 }

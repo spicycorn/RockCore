@@ -22,7 +22,6 @@
  *   node scripts/prepare-evolve-runtime.mjs --node-version v24.18.0 --out .tmp-runtime
  */
 
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -573,19 +572,16 @@ async function main() {
       const bytes = await download(zipUrl, zipPath);
       console.log(`  ✓ 下载完成 ${mb(bytes)}（缓存 ${zipPath}）`);
     }
-    const tmp = join(args.cache, `node-v${version}-x64-extract`);
-    rmSync(tmp, { recursive: true, force: true });
-    mkdirSync(tmp, { recursive: true });
-    execFileSync('tar', ['-xf', zipPath, '-C', tmp], { stdio: 'inherit' });
-    const inner = join(tmp, `node-v${version}-win-x64`);
-    const exe = join(inner, 'node.exe');
-    if (!existsSync(exe)) throw new Error(`zip 里没找到 node.exe：${exe}`);
-    cpSync(exe, join(outNode, 'node.exe'));
-    for (const extra of ['LICENSE']) {
-      const p = join(inner, extra);
-      if (existsSync(p)) cpSync(p, join(outNode, extra));
-    }
-    rmSync(tmp, { recursive: true, force: true });
+    // 便携 node 从官方 zip 里取：只认 zip 结构，不调外部解压命令。
+    // （原先用 `tar -xf`：Windows 的 bsdtar 认 zip、Linux 的 GNU tar 不认，等于把准备步骤绑死在 Windows。）
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(readFileSync(zipPath));
+    const prefix = `node-v${version}-win-x64/`;
+    const exe = zip.file(`${prefix}node.exe`);
+    if (exe == null) throw new Error(`zip 里没找到 ${prefix}node.exe`);
+    writeFileSync(join(outNode, 'node.exe'), await exe.async('nodebuffer'));
+    const license = zip.file(`${prefix}LICENSE`);
+    if (license != null) writeFileSync(join(outNode, 'LICENSE'), await license.async('nodebuffer'));
     console.log(`  ✓ 便携 node（解压 node.exe，${mb(dirSize(join(outNode, 'node.exe')))}）`);
   }
 

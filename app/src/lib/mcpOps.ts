@@ -265,8 +265,8 @@ async function updatePref(key: string, value: unknown) {
 }
 
 /** 库路径的唯一真源在 Rust（`resolve_db_path`）。
- *  界面 store 里那份 `dbStatus.dbPath` 只是缓存：没人打开过库、或本轮还没刷新过，它就是空串。
- *  快照与备份的落点不能建立在"界面恰好显示过"之上（D-4=A），所以缓存为空就直接问 Rust 一次。 */
+ *  界面 store 里那份 `dbStatus.dbPath` 只是缓存：没人打开过库、或还没刷新过，它就是空串。
+ *  快照与备份的落点不能建立在"界面恰好显示过"之上，所以缓存为空就直接问 Rust 一次。 */
 async function currentDbPath(): Promise<string> {
   const cached = useApp.getState().dbStatus?.dbPath ?? '';
   if (cached !== '') return cached;
@@ -360,7 +360,7 @@ async function scanAttachRows(dir: string, depth: number, maxFiles: number) {
   return { db: s.db, rows, numbers };
 }
 
-/** 批量挂接的目录快照指纹：路径+大小+修改时间，预览与提交各算一次比对（重测 R-08） */
+/** 批量挂接的目录快照指纹：路径+大小+修改时间；预览与提交各算一次并比对，防中途目录变过 */
 async function attachSnapshotDigest(
   rows: ReadonlyArray<{ path: string; sizeBytes: number; mtimeMs: number }>,
 ): Promise<string> {
@@ -1166,7 +1166,7 @@ export const CONTROL_OPS: ControlOp[] = [
       },
       ['key', 'value'],
     ),
-    // 写的是库里的设置，所以按写类对待：需要 data 档且本轮已有成功备份（服务端判定）
+    // 写的是库里的设置，所以按写类对待：需要 data 档且本会话已有成功备份（服务端判定）
     requiredMode: 'data',
     requiresBackup: true,
     run: async ({
@@ -1195,7 +1195,7 @@ export const CONTROL_OPS: ControlOp[] = [
         listing = await listFilesInDir(d, 0, n);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        // 默认目录在首次备份前本就不存在：列空不算错（重测 R-06）。
+        // 默认目录在首次备份前本就不存在：列空不算错。
         // 显式传的目录、以及「不可读」类错误照抛——静默吞权限错误更误导
         if (dir == null && msg.includes('目录不存在')) {
           return { dir: d, count: 0, files: [], note: '尚无备份：backup_now 成功后这里才会有文件' };
