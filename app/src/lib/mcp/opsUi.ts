@@ -5,7 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useApp } from '../../store/app';
 import { REPORT_ROWS_PER_PAGE_KEY, parseReportRowsPerPage } from '../../engine/reportModel';
-import { setSetting } from '../../db/repos';
+import { setSetting } from '../../db';
 import { SECTION_RADIUS_KEY, parseSectionRadius } from '../../engine/sectionModel';
 import { STATS_HINT_HOLES_KEY, parseHintHoles } from '../../engine/statsModel';
 import { VIEW_ORDER } from '../views';

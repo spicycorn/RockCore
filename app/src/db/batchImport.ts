@@ -9,8 +9,8 @@
  * （单孔一事务），本模块不产生任何计算口径。
  */
 
-import type { Sql } from './repos';
-import { createBorehole, saveImport, templateParamsToPatch, updateBoreholeParams } from './repos';
+import type { Sql } from './index';
+import { createBorehole, saveImport, templateParamsToPatch, updateBoreholeParams } from './index';
 import { applyDepthAnchor, rebuildSegments, type ImportPreview } from '../engine/excelImport';
 import type { RockSpecificationConfig } from '../engine/config';
 

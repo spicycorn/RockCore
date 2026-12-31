@@ -10,7 +10,7 @@ import { commitBatchItems, type BatchCommitItem } from '../batchImport';
 import { defaultConfig } from '../../engine/config';
 import { IntegrityLevel, RockHardnessLevel, RockStructureType, RockType } from '../../engine/enums';
 import type { ImportPreview, ImportRow } from '../../engine/excelImport';
-import type { Sql } from '../repos';
+import type { Sql } from '..';
 
 const config = defaultConfig();
 

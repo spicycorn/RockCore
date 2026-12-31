@@ -10,15 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useApp } from '../store/app';
-import {
-  finalIntegrityLevel,
-  getSetting,
-  listSegments,
-  setSetting,
-  type BoreholeRow,
-  type SegmentRow,
-} from '../db/repos';
-import { integrityLevelLabel, RockClass, rockClassNumeral, rockClassText } from '../engine/enums';
+import { getSetting, listSegments, setSetting, type SegmentRow } from '../db';
+import { RockClass, rockClassNumeral } from '../engine/enums';
 import { inclinationToZenith, buildDepthBands } from '../engine/boreholeGeometry';
 import { rockClassColor } from '../lib/colors';
 import { useChart, dataUrlToBytes } from '../lib/chart';
@@ -42,61 +35,13 @@ import {
   type HoleBuildOptions,
 } from '../lib/threeHoles';
 import { chunkRanges, CHUNK_DEFAULT, parseChunkSize } from '../engine/perfUtils';
+import type { Band, HoleModel } from './borehole3d/scene.ts';
+import { GAP_COLOR, SCENE_SIZE, bandTooltip, disposeObject } from './borehole3d/scene.ts';
 
-/** 三维性能提示的孔数阈值：设置项（工具条可改，0=不提示）。代码里只留出厂默认与合法性校验。 */
 const PERF_HINT_KEY = 'three.perfHintHoles';
+
 /** 读取其余孔分段时每片孔数：设置项（只决定进度回报粒度，不是业务上限） */
 const LOAD_CHUNK_KEY = 'three.loadChunkHoles';
-
-const GAP_COLOR = '#9ca3af';
-const SCENE_SIZE = 200;
-
-interface Band {
-  d0: number;
-  d1: number;
-  color: string;
-  gap: boolean;
-  seg: SegmentRow | null;
-}
-
-interface HoleModel {
-  b: BoreholeRow;
-  zenith: number;
-  azimuth: number;
-  total: number;
-  bands: Band[];
-  /** 场景坐标（已中心化缩放） */
-  collar: THREE.Vector3;
-  /** 场景单位 / 米 */
-  scale: number;
-}
-
-/** 递归释放几何体/材质/精灵纹理（重建与卸载时防泄漏） */
-function disposeObject(root: THREE.Object3D): void {
-  root.traverse((x) => {
-    const m = x as THREE.Mesh;
-    // 共享的几何体/材质不能随单个孔的销毁一起释放，否则下一个孔就没材质了
-    if (m.geometry != null && m.geometry.userData.shared !== true) m.geometry.dispose();
-    const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-    for (const mm of Array.isArray(mat) ? mat : mat != null ? [mat] : []) {
-      (mm as THREE.SpriteMaterial).map?.dispose?.();
-      if (mm.userData.shared !== true) mm.dispose();
-    }
-  });
-}
-
-function bandTooltip(h: BoreholeRow, band: Band): string[] {
-  const s = band.seg;
-  if (s == null) {
-    return [`${h.number}　${band.d0.toFixed(1)} – ${band.d1.toFixed(1)} m`, '未记录段（无回次数据）'];
-  }
-  const cls = s.rock_class == null ? '未分类' : rockClassText(s.rock_class as RockClass);
-  return [
-    `${h.number}　段 ${s.seq}　${s.depth_start.toFixed(1)} – ${s.depth_end.toFixed(1)} m`,
-    `RQD=${s.rqd.toFixed(1)}%　完整性：${integrityLevelLabel[finalIntegrityLevel(s)]}`,
-    `围岩类别：${cls}`,
-  ];
-}
 
 export function Borehole3DView() {
   const db = useApp((s) => s.db);

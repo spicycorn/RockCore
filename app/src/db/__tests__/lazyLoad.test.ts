@@ -6,7 +6,7 @@
  * 以及"切孔切得快的时候，不能把上一个孔的结果贴到新孔上"。
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { countRunStats, listRunStats, type Sql } from '../repos';
+import { countRunStats, listRunStats, type Sql } from '..';
 import { useApp } from '../../store/app';
 
 /** 记录每一次 select 的 SQL 与绑定值，并按需返回行 */

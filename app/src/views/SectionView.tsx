@@ -1,5 +1,5 @@
 /**
- * 剖面图视图（计划 7·S4）：剖面线绘制、沿线取孔、里程×高程铺孔、人工地层界线。
+ * 剖面图视图：剖面线绘制、沿线取孔、里程×高程铺孔、人工地层界线。
  *
  * 三条约定，别在这一页里破：
  * ① 几何与取孔全交给 sectionModel（里程、偏移、半径筛选、灰带、缺项都算好了），
@@ -20,7 +20,7 @@ import {
   setSetting,
   type ProfilePoint,
   type SegmentRow,
-} from '../db/repos';
+} from '../db';
 import { saveFileAs } from '../lib/dialogs';
 import {
   registerSectionScene,
@@ -37,40 +37,29 @@ import {
   type SectionBoundary,
   type SectionSource,
 } from '../engine/sectionModel';
-import { rockClassColor } from '../lib/colors';
-import { Banner, Button, EmptyState, Select } from '../components/ui';
-
-/** 毫米 → 屏幕像素（96dpi）。纸面毫米是唯一尺度，屏幕只是预览 */
-const MM_PX = 96 / 25.4;
-
-const KEY_MM_PER_M = 'section.mmPerM';
-const KEY_VMM_PER_M = 'section.vMmPerM';
-const KEY_PNG_DPI = 'section.pngDpi';
-const DEFAULT_MM_PER_M = 2; // 1m 实地画 2mm ≈ 1:500
-const DEFAULT_VMM_PER_M = 2;
-const DEFAULT_PNG_DPI = 150;
-const MARGIN = { l: 56, t: 28, r: 24, b: 40 };
-const BAND_MM = 4; // 一条孔带的纸面宽度
-const PLAN_W = 300;
-const PLAN_H = 300;
-
-type DrawMode = 'none' | 'line' | 'boundary' | 'polygon';
-
-const num = (raw: string | null | undefined, fallback: number): number => {
-  if (raw == null || raw.trim() === '') return fallback;
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : fallback; // 只挡误输入，不设上限
-};
-
-/** 纸面毫米 → 像素 */
-const mm = (v: number): number => v * MM_PX;
-
-const MODE_LABEL: Record<DrawMode, string> = {
-  none: '不画',
-  line: '画剖面线',
-  boundary: '画分界折线',
-  polygon: '圈定范围',
-};
+import { Button, EmptyState, Select } from '../components/ui';
+import type { DrawMode } from './section/constants';
+import { BoundaryTable } from './section/BoundaryTable';
+import { buildPlanLayout } from './section/planLayout';
+import { PlanPane } from './section/PlanPane';
+import { SectionCanvas } from './section/SectionCanvas';
+import { SectionNotices } from './section/SectionNotices';
+import {
+  BAND_MM,
+  DEFAULT_MM_PER_M,
+  DEFAULT_PNG_DPI,
+  DEFAULT_VMM_PER_M,
+  KEY_MM_PER_M,
+  KEY_PNG_DPI,
+  KEY_VMM_PER_M,
+  MARGIN,
+  MM_PX,
+  MODE_LABEL,
+  PLAN_H,
+  mm,
+  num,
+} from './section/constants';
+import { safeFileName } from '../engine/exportFileName';
 
 export function SectionView() {
   const db = useApp((s) => s.db);
@@ -230,28 +219,7 @@ export function SectionView() {
   };
 
   // ---- 平面小窗：孔位 + 剖面线 ----
-  const plan = useMemo(() => {
-    const pts = boreholes
-      .filter((b) => b.orifice_x != null && b.orifice_y != null)
-      .map((b) => ({ x: b.orifice_x as number, y: b.orifice_y as number, n: b.number }));
-    const all = [...pts, ...linePoints];
-    if (all.length === 0) return null;
-    const xs = all.map((p) => p.x);
-    const ys = all.map((p) => p.y);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
-    const spanX = Math.max(maxX - minX, 1);
-    const spanY = Math.max(maxY - minY, 1);
-    const pad = 22;
-    const scale = Math.min((PLAN_W - pad * 2) / spanX, (PLAN_H - pad * 2) / spanY);
-    // 屏幕上方 = 北（y 大），所以 y 取反
-    const fx = (x: number): number => pad + (x - minX) * scale;
-    const fy = (y: number): number => PLAN_H - pad - (y - minY) * scale;
-    // minX / minY 一起带出去：点击反算坐标时必须用同一组原点，不然画一笔就跳一格
-    return { pts, scale, fx, fy, minX, minY, pad };
-  }, [boreholes, linePoints]);
+  const plan = useMemo(() => buildPlanLayout(boreholes, linePoints), [boreholes, linePoints]);
 
   const onPlanClick = (e: React.MouseEvent<SVGSVGElement>): void => {
     if (mode !== 'line' || plan == null) return;
@@ -345,10 +313,9 @@ export function SectionView() {
   // ---- 导出：DXF（分层，模型空间 1 单位 = 1 米）+ SVG / PNG（屏幕上这张图的原样） ----
   const exportName = useCallback(
     (ext: string): string => {
-      const safe = (s: string): string => s.replace(/[\\/:*?"<>|]/g, '_').trim();
       const d = new Date();
       const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      return `${safe(project?.name ?? '工程')}_剖面_${safe(line?.name ?? '未命名线')}_${stamp}.${ext}`;
+      return `${safeFileName(project?.name ?? '工程')}_剖面_${safeFileName(line?.name ?? '未命名线')}_${stamp}.${ext}`;
     },
     [project?.name, line?.name],
   );
@@ -643,35 +610,7 @@ export function SectionView() {
       </div>
 
       <div className="rc-view-body">
-        {model.warnings.length > 0 && (
-          <Banner tone="warn" title="铺剖面时发现这些">
-            <ul className="list-disc pl-4 leading-6">
-              {model.warnings.map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-          </Banner>
-        )}
-        {model.boundaryErrors.length > 0 && (
-          <Banner tone="warn" title="界线数据读不出来（不会替你补点，也不会静默少画）">
-            <ul className="list-disc pl-4 leading-6">
-              {model.boundaryErrors.map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-          </Banner>
-        )}
-        {model.excluded.length > 0 && (
-          <Banner tone="info" title={`没进剖面的孔（${model.excluded.length} 个）`}>
-            <ul className="list-disc pl-4 leading-6">
-              {model.excluded.map((e) => (
-                <li key={e.id}>
-                  {e.number}：{e.reason}
-                </li>
-              ))}
-            </ul>
-          </Banner>
-        )}
+        <SectionNotices model={model} />
 
         {profileLines.length === 0 && draft.length < 2 ? (
           <EmptyState
@@ -688,163 +627,37 @@ export function SectionView() {
           </EmptyState>
         ) : (
           <div className="mt-3 flex items-start gap-4">
-            <div className="rc-plan-pane">
-              <div className="rc-section-label mb-1">平面（孔位与剖面线）</div>
-              {plan == null ? (
-                <p className="text-xs text-slate-500 leading-6">
-                  孔还没有孔口坐标，平面窗画不出来。去钻孔对话框补 X/Y。
-                </p>
-              ) : (
-                <svg
-                  className={`rc-plan-svg${mode === 'line' ? ' rc-plan-svg-draw' : ''}`}
-                  width={PLAN_W}
-                  height={PLAN_H}
-                  onClick={onPlanClick}
-                >
-                  {plan.pts.map((p) => (
-                    <g key={p.n}>
-                      <circle cx={plan.fx(p.x)} cy={plan.fy(p.y)} r={3} fill="#64748b" />
-                      <text x={plan.fx(p.x) + 5} y={plan.fy(p.y) + 3} className="rc-plan-label">
-                        {p.n}
-                      </text>
-                    </g>
-                  ))}
-                  <polyline
-                    points={[...linePoints, ...(mode === 'line' ? draft : [])]
-                      .map((p) => `${plan.fx(p.x)},${plan.fy(p.y)}`)
-                      .join(' ')}
-                    className="rc-plan-line"
-                  />
-                  {(mode === 'line' ? draft : []).map((p, i) => (
-                    <circle key={`d${i}`} cx={plan.fx(p.x)} cy={plan.fy(p.y)} r={4} fill="#0d9488" />
-                  ))}
-                </svg>
-              )}
-              <input
-                type="text"
-                className="mt-2 h-7 w-full rounded border border-line bg-white px-1.5 text-[0.8125rem] text-slate-700"
-                placeholder="剖面线名称（留空自动编号）"
-                value={lineName}
-                onChange={(e) => setLineName(e.target.value)}
-              />
-              <div className="mt-2 flex gap-2">
-                <Button
-                  onClick={() => void removeProfileLine(profileLineId as number)}
-                  disabled={profileLineId == null}
-                  title="删除这条剖面线（连带删掉它上面的界线，会先问你）"
-                >
-                  删除这条线
-                </Button>
-              </div>
-              <p className="mt-2 text-[0.75rem] text-slate-500 leading-6">
-                线长 {model.line.lengthM.toFixed(1)}m · 沿线半径 {radiusM === 0 ? '不限' : `${radiusM}m`}
-              </p>
-            </div>
+            <PlanPane
+              plan={plan}
+              mode={mode}
+              draft={draft}
+              linePoints={linePoints}
+              onPlanClick={onPlanClick}
+              lineName={lineName}
+              onLineName={setLineName}
+              canDelete={profileLineId != null}
+              onDeleteLine={() => void removeProfileLine(profileLineId as number)}
+              lineLengthM={model.line.lengthM}
+              radiusM={radiusM}
+            />
 
             <div className="min-w-0 flex-1 overflow-auto">
               <div className="rc-section-label mb-1">剖面（横=里程，纵=高程；界线为人工圈定）</div>
-              <svg
-                className="rc-section-svg"
-                ref={svgRef}
+              <SectionCanvas
+                model={model}
+                svgRef={svgRef}
                 width={Math.max(svgW, 320)}
                 height={svgH}
                 onClick={onCanvasClick}
-              >
-                <defs>
-                  <pattern
-                    id="rc-unrecorded"
-                    width="6"
-                    height="6"
-                    patternTransform="rotate(45)"
-                    patternUnits="userSpaceOnUse"
-                  >
-                    <line x1="0" y1="0" x2="0" y2="6" stroke="#9ca3af" strokeWidth="1.4" />
-                  </pattern>
-                </defs>
-                {stationTicks.map((s) => (
-                  <g key={`st${s}`}>
-                    <line x1={xOf(s)} y1={MARGIN.t} x2={xOf(s)} y2={svgH - MARGIN.b} className="rc-section-grid" />
-                    <text x={xOf(s)} y={svgH - MARGIN.b + 14} textAnchor="middle" className="rc-section-tick">
-                      {s.toFixed(0)}
-                    </text>
-                  </g>
-                ))}
-                <text x={MARGIN.l - 8} y={MARGIN.t - 10} textAnchor="end" className="rc-section-tick">
-                  高程 {topElev.toFixed(1)}
-                </text>
-                <text x={MARGIN.l - 8} y={svgH - MARGIN.b} textAnchor="end" className="rc-section-tick">
-                  里程 →
-                </text>
-
-                {model.holes.map((h) => {
-                  const x = xOf(h.stationM);
-                  const topE = model.datum.elevationM + h.topRiseM;
-                  return (
-                    <g key={h.id}>
-                      {h.bands.map((b, i) => {
-                        const y0 = yOfElev(topE - b.depthTopM);
-                        const y1 = yOfElev(topE - b.depthBottomM);
-                        const fill = b.kind === 'unrecorded' ? 'url(#rc-unrecorded)' : rockClassColor(b.classKey);
-                        return (
-                          <rect
-                            key={i}
-                            x={x - bandW / 2}
-                            y={Math.min(y0, y1)}
-                            width={bandW}
-                            height={Math.max(Math.abs(y1 - y0), 0.6)}
-                            fill={fill}
-                            stroke="#475569"
-                            strokeWidth={0.4}
-                          >
-                            <title>{`${h.number} 第 ${b.seq ?? '—'} 段 ${b.depthTopM.toFixed(2)}–${b.depthBottomM.toFixed(2)}m：${b.classLabel} / ${b.integrityLabel}${b.overridden ? '（人工）' : ''}`}</title>
-                          </rect>
-                        );
-                      })}
-                      <line x1={x} y1={yOfElev(topE)} x2={x} y2={yOfElev(topE)} stroke="#0f172a" strokeWidth={1} />
-                      <text x={x} y={yOfElev(topE) - 6} textAnchor="middle" className="rc-section-hole-label">
-                        {h.number}
-                        {h.truncated ? '※' : ''}
-                      </text>
-                      <text x={x} y={svgH - MARGIN.b + 26} textAnchor="middle" className="rc-section-tick">
-                        {h.stationM.toFixed(1)}m
-                        {h.offsetM !== 0 ? ` / ${h.offsetM > 0 ? '左' : '右'}${Math.abs(h.offsetM).toFixed(1)}` : ''}
-                      </text>
-                      <text x={x + bandW / 2 + 3} y={yOfElev(topE) + 8} className="rc-section-tick">
-                        {h.elevationFromDb ? `▲${(model.datum.elevationM + h.topRiseM).toFixed(1)}` : '高程未填'}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {model.boundaries.map((b) => {
-                  if (b.points.length < 2) return null;
-                  const d = b.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.x)},${yOfElev(p.y)}`).join(' ');
-                  return (
-                    <g key={`b${b.id}`}>
-                      <path
-                        d={b.kind === 'polygon' ? `${d} Z` : d}
-                        className={`rc-boundary${editingBoundaryId === b.id ? ' rc-boundary-sel' : ''}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          editBoundary(b);
-                        }}
-                      >
-                        <title>{`${b.kind === 'polygon' ? '圈定范围' : '分界折线'}${b.note ? `：${b.note}` : ''}（人工圈定，改于 ${b.updatedAt.slice(0, 10)}）点击可选中修改`}</title>
-                      </path>
-                    </g>
-                  );
-                })}
-
-                {draft.map((p, i) => (
-                  <circle key={`dp${i}`} cx={xOf(p.x)} cy={yOfElev(p.y)} r={3.4} fill="#0d9488" />
-                ))}
-                {draft.length >= 2 && (
-                  <path
-                    d={draft.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.x)},${yOfElev(p.y)}`).join(' ')}
-                    className="rc-boundary-draft"
-                  />
-                )}
-              </svg>
+                ticks={stationTicks}
+                xOf={xOf}
+                yOfElev={yOfElev}
+                topElev={topElev}
+                bandW={bandW}
+                draft={draft}
+                editingId={editingBoundaryId}
+                onPickBoundary={editBoundary}
+              />
               <p className="mt-2 text-[0.75rem] text-slate-500 leading-6">
                 ※ 表示该孔垂足落在剖面线端点之外，里程按端点截断；灰斜线带是未记录区间，不插值。
                 类别填色取自统计页同一批颜色
@@ -858,38 +671,12 @@ export function SectionView() {
         )}
 
         {model.boundaries.length > 0 && (
-          <div className="mt-4">
-            <div className="rc-section-label mb-1">这条线上的界线（人工圈定 {model.boundaries.length} 条）</div>
-            <table className="rc-table">
-              <thead>
-                <tr>
-                  <th>类型</th>
-                  <th>备注</th>
-                  <th>点数</th>
-                  <th>改于</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {model.boundaries.map((b) => (
-                  <tr key={b.id} className={editingBoundaryId === b.id ? 'rc-row-sel' : ''}>
-                    <td>{b.kind === 'polygon' ? '圈定范围' : '分界折线'}</td>
-                    <td>{b.note || '—'}</td>
-                    <td>{b.points.length}</td>
-                    <td>{b.updatedAt.slice(0, 10)}</td>
-                    <td className="space-x-2">
-                      <button className="rc-link" onClick={() => editBoundary(b)}>
-                        改这条
-                      </button>
-                      <button className="rc-link" onClick={() => void removeProfileBoundary(b.id)}>
-                        删除
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <BoundaryTable
+            boundaries={model.boundaries}
+            editingId={editingBoundaryId}
+            onEdit={editBoundary}
+            onRemove={(id) => void removeProfileBoundary(id)}
+          />
         )}
       </div>
     </div>

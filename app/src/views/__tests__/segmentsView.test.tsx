@@ -20,7 +20,7 @@ import { SegmentsView } from '../SegmentsView';
 import { ConfirmHost } from '../../components/ui';
 import { useApp } from '../../store/app';
 import { defaultConfig } from '../../engine/config';
-import type { BoreholeRow, SegmentRow } from '../../db/repos';
+import type { BoreholeRow, SegmentRow } from '../../db';
 import { IntegrityLevel } from '../../engine/enums';
 
 const hole = (id: number, number: string): BoreholeRow =>

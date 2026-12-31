@@ -6,8 +6,13 @@ import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync } from 'n
 import path, { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const OUT = join(ROOT, '.build/tmp/control-inventory.json');
+// 允许换根与换输出：对账脚本要用同一套抽取规则跑「拆分前的代码」，不能复制第二份规则
+const flag = (name, dflt) => {
+  const i = process.argv.indexOf(name);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : dflt;
+};
+const ROOT = path.resolve(flag('--root', path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')));
+const OUT = path.resolve(flag('--out', join(ROOT, '.build/tmp/control-inventory.json')));
 const EVENTS = ['onClick', 'onDoubleClick', 'onChange', 'onSubmit', 'onKeyDown', 'onDrop', 'onContextMenu', 'onBlur'];
 
 /** 递归列出源文件 */
@@ -136,7 +141,7 @@ const payload = {
   perFile: [...byFile.entries()].map(([file, count]) => ({ file, count })).sort((a, b) => b.count - a.count),
   actions: list,
 };
-mkdirSync(join(ROOT, '.build/tmp'), { recursive: true });
+mkdirSync(path.dirname(OUT), { recursive: true });
 writeFileSync(OUT, JSON.stringify(payload, null, 2), 'utf8');
 
 console.log(`原始事件入口 ${candidates.length} 条；按「文件 + 被调函数」聚类后候选动作 N=${list.length} 条`);

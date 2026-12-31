@@ -20,7 +20,7 @@ import {
   listAttachments,
   type AttachmentRow,
   type BoreholeRow,
-} from '../db/repos';
+} from '../db';
 import { useApp } from '../store/app';
 import { pickAttachmentFiles, saveFileAs } from '../lib/dialogs';
 import { readFileBytes, writeFileBytes } from '../lib/tauri';

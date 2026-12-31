@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { EmptyState, showContextMenu } from '../components/ui';
 import { DevVirtualReadout, useVirtualRows, VirtualSpacers } from '../components/VirtualTable';
 import { useApp } from '../store/app';
-import type { RunStatRow } from '../db/repos';
+import type { RunStatRow } from '../db';
 
 export function RunStatsView() {
   const runStats = useApp((s) => s.runStats);

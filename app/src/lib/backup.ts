@@ -8,8 +8,8 @@
  * 用户约束：阈值一律可设置、代码只留出厂默认与合法性校验、不设业务上限。
  */
 
-import type { Sql } from '../db/repos';
-import { getSetting, setSetting } from '../db/repos';
+import type { Sql } from '../db';
+import { getSetting, setSetting } from '../db';
 
 /** 距上次备份超过这么多天就提示；0 = 不提醒 */
 export const BACKUP_REMINDER_DAYS_KEY = 'db.backupReminderDays';

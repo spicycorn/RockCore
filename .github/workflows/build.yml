@@ -63,6 +63,13 @@ jobs:
         working-directory: app
         run: npm run check:inventory
 
+      # 大文件拆完之后最怕的就是同一个数值口径又长出第二份：导入、判级、聚合、出图各算一遍，
+      # 最后一位小数对不上还没人报错。判据脚本按 AST 把形参与局部名归一后比函数体，
+      # 只差变量名的两份也算重复（CI 与本机跑同一份，判据见 app/scripts/dup-scan.mjs 头部）。
+      - name: 重复实现扫描（同一数值口径只许有一处出处）
+        working-directory: app
+        run: npm run check:dups
+
       # 自进化运行时必须在**任何 cargo 调用之前**就位：tauri 的 build script（cargo check 也会跑它）
       # 会校验 bundle.resources 里每条 glob 至少命中一个文件，而 tauri.conf.json 声明了
       #   "evolve-runtime/**/*": "evolve-runtime/"

@@ -2,7 +2,7 @@
  * 写类工具的入参归一：只认白名单字段、类型不对就报字段名，绝不"猜"用户想写什么。
  * 附带导入预览的摘要口径（`detail='full'` 才回整份预览）。
  */
-import { type BoreholeInput, type ProjectInput } from '../../db/repos';
+import { type BoreholeInput, type ProjectInput } from '../../db';
 import { zenithToInclination } from '../../engine/boreholeGeometry';
 import { type ImportSegment, type TemplateHoleParams } from '../../engine/excelImport';
 import { integrityLevelLabel, rockHardnessLabel, rockStructureLabel, rockTypeLabel } from '../../engine/enums';

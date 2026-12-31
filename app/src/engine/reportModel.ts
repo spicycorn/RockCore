@@ -10,6 +10,8 @@
  */
 
 import { IntegrityLevel, integrityLevelLabel, RockClass, rockClassNumeral, rockClassText } from './enums';
+import { round2 } from './parse';
+import { finalIntegrityLevel } from './segmentFacts';
 
 // ---------------------------------------------------------------------------
 // 抬头偏好：settings 键 report_header_prefs（全局默认那一层）
@@ -257,13 +259,6 @@ export const REPORT_TITLE = '钻孔围岩分类分段成果表';
 // 装配
 // ---------------------------------------------------------------------------
 
-const round2 = (v: number): number => Math.round(v * 100) / 100;
-
-/** 与 repos.finalIntegrityLevel 同一口径：人工覆盖优先于自动判级 */
-function finalLevel(row: ReportSegmentInput): number {
-  return row.integrity_override ?? row.integrity_level;
-}
-
 const num = (v: number | null, digits = 2): string => (v == null || !Number.isFinite(v) ? '' : v.toFixed(digits));
 
 const fmt = (v: number | null, suffix = ''): string => {
@@ -352,7 +347,7 @@ export function buildReportModel(src: ReportSource): ReportModel {
     });
 
     for (const s of segs) {
-      const lvl = finalLevel(s);
+      const lvl = finalIntegrityLevel(s);
       rows.push({
         boreholeId: b.id,
         boreholeNumber: b.number,

@@ -12,6 +12,8 @@
  */
 
 /** 归并输入：一个回次（采样单元）的原始量 */
+import { round } from './parse';
+
 export interface RockMassRunInput {
   /** 调用方回填用的标识（导入预览用行序号） */
   key: number;
@@ -31,12 +33,6 @@ export interface RockMassRunInput {
   broken?: boolean;
   /** F.0.2 岩质键值（RockType 编码）；0 或负数表示未填（未填时不作为强制分界） */
   rockTypeKey: number;
-}
-
-/** 四舍五入到 n 位小数（对齐 C# Math.Round(double, digits) 在工程数据上的输出语义） */
-function round(value: number, digits: number): number {
-  const f = 10 ** digits;
-  return Math.round(value * f) / f;
 }
 
 /** 岩体段（完整程度分级单元）：由若干相邻、性质相近的回次归并而成 */

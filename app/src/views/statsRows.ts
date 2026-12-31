@@ -3,7 +3,8 @@
  * 界面表格、界面导出、MCP 导出都从这里取，绝不写第二份（两份迟早分家）。
  * 之所以从 StatsView 里拿出来：组件文件只导出组件，React 的热更新才不降级。
  */
-import { effectiveF02, finalIntegrityLevel, type BoreholeRow, type ProjectRow, type SegmentRow } from '../db/repos';
+import { effectiveF02, type BoreholeRow, type ProjectRow, type SegmentRow } from '../db';
+import { finalIntegrityLevel } from '../engine/segmentFacts';
 import {
   groundwaterLabel,
   integrityLevelLabel,

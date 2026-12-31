@@ -22,7 +22,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 import { ImportFlowHost, startImport } from '../ImportFlow';
 import { useApp } from '../../store/app';
-import type { BoreholeRow } from '../../db/repos';
+import type { BoreholeRow } from '../../db';
 import type { ImportPreview, ImportRow } from '../../engine/excelImport';
 
 const hole = (over: Partial<BoreholeRow> = {}): BoreholeRow =>

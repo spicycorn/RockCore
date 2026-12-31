@@ -20,7 +20,7 @@ export const PARAM_FIELDS = [
 export const PARAM_LABEL_SPAN = 2;
 export const PARAM_VALUE_SPAN = 2;
 
-export const COL_HOLE_NO = 2; // B1 = 钻孔编号（与 excelImport.ts 的 COL_HOLE_NO 一致）
+export const COL_HOLE_NO = 2; // B1 = 钻孔编号（与 engine/excelImport/layout.ts 的 COL_HOLE_NO 一致）
 export const COL_RQD = 3; // C
 export const COL_ROCK = 4; // D
 export const COL_STRUCT = 5; // E
@@ -38,5 +38,5 @@ export const LAST_ROW = FIRST_DATA_ROW + PREPARED_ROWS - 1; // 2003
 export const DATA_ROW_HEIGHT = 23;
 export const PIECE_COL_WIDTH = 9;
 
-/** 第 3 行 A 列提示，必须与 excelImport.ts 的 HINT_MAIN_A 逐字一致（引擎按原文整行跳过）。 */
+/** 第 3 行 A 列提示，必须与 engine/excelImport/layout.ts 的 HINT_MAIN_A 逐字一致（引擎按原文整行跳过）。 */
 export const HINT_MAIN_A = '整数，从1开始，一个回次填一行，按钻进顺序由浅到深';

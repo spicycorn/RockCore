@@ -26,6 +26,7 @@
 
 import { IntegrityLevel, parseIntegrityLevelKey as parseLevelKey } from './enums';
 import { defaultIntegrityCriteria, type IntegrityLevelCriterion } from './config';
+import { tryParseDouble } from './parse';
 
 export interface SpacingRange {
   min: number;
@@ -43,16 +44,6 @@ export interface CountRange {
 }
 
 const UNLIMITED_TOKENS = new Set(['—', '——', '-', '不限']);
-
-/** 解析 C# 风格不变量浮点数（不接受 "1,5" 之类区域写法；也不接受 "0x10"/"1e5" 之外的怪写法——parseFloat 已足够严格对齐 double.TryParse(Float) 的常用输入面） */
-function tryParseDouble(text: string): number | null {
-  const s = text.trim();
-  if (s.length === 0) return null;
-  // double.TryParse(NumberStyles.Float, InvariantCulture) 接受：可选符号、小数、指数；不接受千分位/空白内嵌
-  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(s)) return null;
-  const v = Number(s);
-  return Number.isFinite(v) ? v : null;
-}
 
 function tryParseInt(text: string): number | null {
   const s = text.trim();

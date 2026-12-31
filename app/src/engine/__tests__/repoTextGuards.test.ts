@@ -200,7 +200,8 @@ describe('自进化守卫的保护清单只有一份（口径文件硬拦、其�
 });
 
 describe('随包前端的版本记账不能被悄悄改掉（PLAN-my0ullwn：旧 web/ 不得遮住新前端）', () => {
-  let mainText = '';
+  // 随包前端的清单与校验在 webdeploy.rs，装载与补货在 webasset.rs
+  let webText = '';
 
   beforeAll(async () => {
     const urlMod = await import('node:' + 'url');
@@ -214,23 +215,25 @@ describe('随包前端的版本记账不能被悄悄改掉（PLAN-my0ullwn：旧
     const here = path.dirname((urlMod as unknown as NodeUrlLike).fileURLToPath(import.meta.url));
     // __tests__ → engine → src → app → 仓库根
     const root = path.resolve(here, '../../../..');
-    mainText = fsMod.readFileSync(path.join(root, 'app/src-tauri/src/main.rs'), 'utf8');
+    webText = ['webdeploy.rs', 'webasset.rs']
+      .map((f) => fsMod.readFileSync(path.join(root, 'app/src-tauri/src', f), 'utf8'))
+      .join('\n');
   });
 
   it('清单里必须登记程序版本 appVersion（缺了它，升级后旧 web/ 会静默遮住新内置 dist）', () => {
-    expect(mainText).toMatch(/fn write_web_manifest\(root: &Path, app_version: &str\)/);
-    expect(mainText).toMatch(/"appVersion"\s*:\s*app_version/);
+    expect(webText).toMatch(/fn write_web_manifest\(root: &Path, app_version: &str\)/);
+    expect(webText).toMatch(/"appVersion"\s*:\s*app_version/);
     // 任何一处调用退回"只传路径"的老签名，都会丢掉版本记账 —— 必须是 0 处
-    expect(mainText).not.toMatch(/write_web_manifest\(&web\)/);
+    expect(webText).not.toMatch(/write_web_manifest\(&web\)/);
   });
 
   it('resolve_web_url 必须先比对版本、不一致就用随包种子重铺；铺不动要回退内置 dist', () => {
-    expect(mainText).toMatch(
+    expect(webText).toMatch(
       // 从函数头起 3000 字内依次出现：读版本 → 比对 → 重铺 → 铺不动才返回 None
       /fn resolve_web_url[\s\S]{0,3000}?web_manifest_app_version[\s\S]{0,3000}?restock_web_from_seed[\s\S]{0,3000}?return None/,
     );
     // 重铺实现自身必须"清干净再复制、并当场重建清单后自证"，否则会出现铺一半继续用的脏状态
-    expect(mainText).toMatch(
+    expect(webText).toMatch(
       /fn restock_web_from_seed[\s\S]{0,1200}?clear_dir[\s\S]{0,1200}?copy_dir_all[\s\S]{0,1200}?write_web_manifest[\s\S]{0,1200}?verify_web_tree/,
     );
   });

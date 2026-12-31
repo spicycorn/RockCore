@@ -13,6 +13,7 @@
     "gen:template": "node scripts/make-template.mjs",
     "validate:template": "node scripts/validate-template.mjs",
     "check:consistency": "node scripts/check-consistency.mjs",
+    "check:dups": "node scripts/dup-scan.mjs",
     "check:inventory": "node scripts/control-inventory-check.mjs",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",

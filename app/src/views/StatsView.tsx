@@ -10,14 +10,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/app';
-import {
-  finalIntegrityLevel,
-  getSetting,
-  listProjectSegments,
-  setSetting,
-  type BoreholeRow,
-  type SegmentRow,
-} from '../db/repos';
+import { getSetting, listProjectSegments, setSetting, type BoreholeRow, type SegmentRow } from '../db';
 import {
   groupByBorehole,
   parseHintHoles,
@@ -32,6 +25,7 @@ import { Button, EmptyState, showContextMenu, SkeletonRows } from '../components
 import { saveFileAs } from '../lib/dialogs';
 import { segmentExportBaseName, writeSegmentExport } from '../lib/exports';
 import { EXPORT_HEADERS, exportRows } from './statsRows';
+import { finalIntegrityLevel } from '../engine/segmentFacts';
 
 type StatsRange = 'hole' | 'project';
 

@@ -17,7 +17,7 @@ import {
   type ProjectRow,
   type SegmentRow,
   type Sql,
-} from '../repos';
+} from '..';
 import { buildRockSegments, type RockMassRunInput } from '../../engine/segments';
 import { judgeIntegrity } from '../../engine/integrity';
 import { defaultThresholds, type RockSpecificationConfig } from '../../engine/config';

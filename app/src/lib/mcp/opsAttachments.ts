@@ -5,7 +5,7 @@
 import { useApp } from '../../store/app';
 import { isTauri, listFilesInDir, readFileBytes, writeFileBytes } from '../tauri';
 import { matchHoleByFileName } from '../../engine/attachmentMatch';
-import { addAttachments, deleteAttachment, getAttachment, listAttachments } from '../../db/repos';
+import { addAttachments, deleteAttachment, getAttachment, listAttachments } from '../../db';
 import { ATTACH_WRITE_BATCH, attachmentMime, readAttachment } from '../attachments';
 import { int, num, obj, str } from './support';
 import type { ControlOp } from './types';

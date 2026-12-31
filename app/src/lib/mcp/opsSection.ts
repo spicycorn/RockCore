@@ -3,7 +3,7 @@
  * 每条 `run()` 只调界面已经在用的同一个 store action 或 lib 函数，不复制业务逻辑。
  */
 import { useApp } from '../../store/app';
-import { type ProfilePoint } from '../../db/repos';
+import { type ProfilePoint } from '../../db';
 import { int, obj, str } from './support';
 import type { ControlOp } from './types';
 

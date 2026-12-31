@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { AppDialog, Button, Field, TextInput } from './ui';
-import type { BoreholeRow, ProjectRow } from '../db/repos';
+import type { BoreholeRow, ProjectRow } from '../db';
 import { inclinationToZenith, zenithToInclination } from '../engine/boreholeGeometry';
 import { useApp } from '../store/app';
 

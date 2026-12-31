@@ -18,7 +18,7 @@ import {
   summarizeSegments,
   type StatsSegment,
 } from '../statsModel';
-import { finalIntegrityLevel } from '../../db/repos';
+import { finalIntegrityLevel } from '../../engine/segmentFacts';
 import { integrityLevelLabel, IntegrityLevel, rockClassText, RockClass } from '../enums';
 import { integrityColor, rockClassColor } from '../../lib/colors';
 

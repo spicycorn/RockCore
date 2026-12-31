@@ -3,7 +3,7 @@
  * 每条 `run()` 只调界面已经在用的同一个 store action 或 lib 函数，不复制业务逻辑。
  */
 import { useApp } from '../../store/app';
-import { getSetting, listProjectSegments, listSegments, type BoreholeRow, type SegmentRow } from '../../db/repos';
+import { getSetting, listProjectSegments, listSegments, type BoreholeRow, type SegmentRow } from '../../db';
 import { EXPORT_HEADERS, exportRows } from '../../views/statsRows';
 import { writeSegmentExport } from '../exports';
 import {

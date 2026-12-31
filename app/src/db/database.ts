@@ -1,14 +1,14 @@
 /**
- * 数据库打开与全局应用状态装配（Tauri 运行时专用；纯逻辑都在 repos/schema）。
+ * 数据库打开与 Sql 适配（Tauri 运行时专用；SQL 与判级口径都在分域模块与 schema）。
  *
- * 连接由 Rust 侧 setup 打开（单连接 + 互斥锁，位置=软件根目录，见 main.rs），
- * 这里把 repos 依赖的最小 Sql 接口适配到三个命令：db_execute / db_select / db_transaction。
+ * 连接由 Rust 侧 setup 打开（单连接 + 互斥锁，位置=软件根目录，见 src-tauri/src/sql.rs），
+ * 这里把数据层依赖的最小 Sql 接口适配到三个命令：db_execute / db_select / db_transaction。
  */
 
 import { invoke } from '@tauri-apps/api/core';
 import { ensureSchema, SCHEMA_VERSION } from './schema';
-import type { Sql } from './repos';
-import { getSetting, setSetting } from './repos';
+import type { Sql } from './index';
+import { getSetting, setSetting } from './index';
 import {
   defaultConfig,
   defaultIntegrityCriteria,

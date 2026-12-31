@@ -18,7 +18,7 @@ import {
   type ImportPreview,
   type IssueExportRow,
 } from '../engine/excelImport';
-import { getSetting, setSetting } from '../db/repos';
+import { getSetting, setSetting } from '../db';
 import type { BatchCommitItem } from '../db/batchImport';
 import { saveIssueWorkbook } from '../lib/issueExport';
 import { useApp } from '../store/app';

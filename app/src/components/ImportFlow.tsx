@@ -9,7 +9,7 @@ import { pickExcelFiles } from '../lib/dialogs';
 import { BATCH_CONFIRM_DEFAULT, BATCH_CONFIRM_KEY, BatchImportDialog, parseThreshold } from './BatchImportDialog';
 import { PreviewRow } from './ImportPreviewRow';
 import { DevVirtualReadout, useVirtualRows, VirtualSpacers } from './VirtualTable';
-import { getSetting } from '../db/repos';
+import { getSetting } from '../db';
 import { useApp } from '../store/app';
 import {
   buildIssueList,
@@ -19,7 +19,7 @@ import {
   type TemplateHoleParams,
 } from '../engine/excelImport';
 import { saveIssueWorkbook } from '../lib/issueExport';
-import type { BoreholeRow } from '../db/repos';
+import type { BoreholeRow } from '../db';
 import { isTauri } from '../lib/tauri';
 
 type Trigger = (paths?: string | string[]) => void;

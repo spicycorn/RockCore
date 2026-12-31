@@ -95,7 +95,7 @@ const KEEP_DEV_DEPS = [
 function parseArgs(argv) {
   const out = {
     // 目录名保持 `evolve-runtime`（虽然软件内 AI 工作台已删、这里只剩前端构建运行时）。
-    // 原因是实测核实而非省事：Rust 侧按这个名字读资源——`main.rs:716-717`
+    // 原因是实测核实而非省事：Rust 侧按这个名字读资源——`evolve.rs` 的 `evolve_env_of`
     // `resource_dir().join("evolve-runtime")`，再 `.join("source")` / `.join("initial-web")` / `node/node.exe`。
     // 改名必须与那两行 Rust 常量**同批**改并真机验证首启播种，否则包里有目录、Rust 找另一个名字，
     // 现场播种 web/ 与 evolve_env（`code_env`/`guard_run` 等工具的地基）会直接失效（用户裁定：先不改名）。
@@ -425,7 +425,7 @@ async function main() {
   // **随包前端种子（D-2 裁定恢复）**：全新安装就从可写 `web/` 经应用自注册协议加载，
   // 与热更后的加载路径完全一致（不再出现"出厂一条路、热更另一条路"）。
   // 代价与补偿要写清：出厂前端因此变成磁盘上可读写的文件，所以加载前必须过完整性自证
-  // （`main.rs` 的 `verify_web_tree`：清单缺失 / 哈希不符 / 有未登记文件 → 不加载这份、回退内置 dist 并写日志）。
+  // （`webdeploy.rs` 的 `verify_web_tree`：清单缺失 / 哈希不符 / 有未登记文件 → 不加载这份、回退内置 dist 并写日志）。
   // 清单不在这里生成：由应用**首次播种时当场**对实际落盘内容生成，避免"出包一份账、装机另一份账"。
   const outInitialWeb = join(args.out, 'source', 'initial-web');
   const distDir = join(REPO_ROOT, 'app', 'dist');

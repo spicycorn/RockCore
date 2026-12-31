@@ -11,7 +11,7 @@ import { AttachmentDialog } from './AttachmentDialog';
 import { BatchAttachDialog } from './BatchAttachDialog';
 import { startImport } from './ImportFlow';
 import { useApp } from '../store/app';
-import type { BoreholeRow, ProjectRow } from '../db/repos';
+import type { BoreholeRow, ProjectRow } from '../db';
 
 export function Sidebar() {
   const projects = useApp((s) => s.projects);

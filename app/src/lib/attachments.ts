@@ -5,8 +5,8 @@
  */
 
 import { readFileBytes } from './tauri';
-import { getSetting } from '../db/repos';
-import type { Sql } from '../db/repos';
+import { getSetting } from '../db';
+import type { Sql } from '../db';
 
 /** 出厂默认：单文件 30MB（整库别失控） */
 export const DEFAULT_MAX_ATTACHMENT_MB = 30;

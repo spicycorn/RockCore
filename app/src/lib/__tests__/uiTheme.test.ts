@@ -43,6 +43,31 @@ function pick(suffix: string): string {
   return text;
 }
 
+/**
+ * 视图拆出分件目录后，「这个视图」= 主文件 + 它的分件（目录后缀以 / 结尾）。
+ * 守卫判的是整个视图的写法，只盯主文件会因为内容搬家而假红。
+ */
+function pickView(...needles: string[]): string {
+  const hit = new Set<string>();
+  for (const n of needles) {
+    for (const k of Object.keys(sources)) if (n.endsWith('/') ? k.includes(n) : k.endsWith(n)) hit.add(k);
+  }
+  expect([...hit], `按「${needles.join(' + ')}」一个文件都没命中，守卫会假绿`).not.toHaveLength(0);
+  const text = [...hit].map((k) => sources[k]).join('\n');
+  expect(text.length, `${needles.join(' + ')} 读到了空内容`).toBeGreaterThan(20);
+  return text;
+}
+
+/** 拆过分件目录的视图；判据按「主文件 + 分件」整体判，只读主文件会因为内容搬家而假红或漏判 */
+const PIECES: Record<string, string> = {
+  'views/ColumnChartView.tsx': 'views/columnChart/',
+  'views/SectionView.tsx': 'views/section/',
+  'views/SegmentsView.tsx': 'views/segments/',
+  'views/SettingsView.tsx': 'views/settings/',
+  'views/Borehole3DView.tsx': 'views/borehole3d/',
+};
+const pickShell = (view: string): string => (PIECES[view] ? pickView(view, PIECES[view]) : pick(view));
+
 describe('字号档位：接进了 store、设置页与 CSS 变量', () => {
   it('档位可往上调、含标准档，且手填上限只是防误输入不是业务上限', () => {
     const ratios = FONT_SCALE_PRESETS.map((p) => p.ratio);
@@ -69,7 +94,7 @@ describe('字号档位：接进了 store、设置页与 CSS 变量', () => {
   it('档位落到 CSS 变量，不是某个组件的私有 state', () => {
     expect(fontScaleVars(1.3)['--rc-font-scale']).toBe('1.3');
     expect(fontScaleVars(0)['--rc-font-scale']).toBe('1'); // 非法值也不会写出 0
-    const store = pick('store/app.ts');
+    const store = pick('store/prefs.ts'); // 字号档位落在偏好切片：CSS 变量与偏好键都在那里
     expect(store).toContain('applyFontScale');
     expect(store).toContain('documentElement.style.setProperty');
     expect(store).toContain('FONT_SCALE_KEY');
@@ -77,7 +102,7 @@ describe('字号档位：接进了 store、设置页与 CSS 变量', () => {
   });
 
   it('设置页有字号卡片（档位 + 手填 + 按屏幕建议），store 在启动时就应用档位', () => {
-    const view = pick('views/SettingsView.tsx');
+    const view = pickView('views/SettingsView.tsx', 'views/settings/'); // 字号卡拆进了 settings/
     expect(view).toContain('FontScaleCard');
     expect(view).toContain('FONT_SCALE_PRESETS');
     expect(view).toContain('setFontScale');
@@ -253,7 +278,7 @@ describe('视图页签只有一份定义（导入改按钮后：八个视图）'
   });
 
   it('侧栏可折叠（窄屏与 150% 缩放下把树收起来），偏好记在 localStorage', () => {
-    const store = pick('store/app.ts');
+    const store = pick('store/prefs.ts');
     expect(store).toContain('sidebarCollapsed');
     expect(store).toContain('toggleSidebar');
     expect(store).toContain('rockcore.sidebarCollapsed'); // 键名写死，换机不丢
@@ -308,27 +333,27 @@ describe('状态色语义：同一件事在徽标、行、标签页上是同一�
       'views/ReportView.tsx',
       'views/SectionView.tsx',
     ]) {
-      const text = pick(suffix);
+      const text = pickShell(suffix);
       expect(text).not.toMatch(/bg-red-50|bg-amber-50|border-red-300|border-amber-(2|3)00/);
     }
     // 柱状图、成果表、剖面图走同一套外壳约定（工具条 + 软件内提示条 + 空态引导），不允许自成一套观感
     for (const view of ['views/ColumnChartView.tsx', 'views/ReportView.tsx', 'views/SectionView.tsx']) {
-      expect(pick(view)).toContain('rc-toolbar');
-      expect(pick(view)).toContain('Banner');
-      expect(pick(view)).toContain('EmptyState');
+      expect(pickShell(view)).toContain('rc-toolbar');
+      expect(pickShell(view)).toContain('Banner');
+      expect(pickShell(view)).toContain('EmptyState');
     }
     // 成果表不许开"缩放为一页宽"（列多压一页字会糊），也不许逐孔查分段（N+1）
     expect(pick('views/ReportView.tsx')).toContain('listProjectSegments');
     expect(pick('engine/reportExport.ts')).not.toMatch(/fitToPage:\s*true/);
     // 剖面图：不许逐孔查分段；"不做地层推断"这句必须真的写在界面上，而不只是注释里
     expect(pick('views/SectionView.tsx')).toContain('listProjectSegments');
-    expect(pick('views/SectionView.tsx')).toContain('人工圈定');
+    expect(pickView('views/SectionView.tsx', 'views/section/')).toContain('人工圈定');
     expect(pick('engine/sectionModel.ts')).not.toMatch(/插值补|补一段|interp/);
     expect(pick('views/SegmentsView.tsx')).toContain('Banner');
     expect(pick('views/SegmentsView.tsx')).toContain('Flag');
     expect(pick('components/ImportFlow.tsx')).toContain('rc-notice');
     expect(pick('views/Borehole3DView.tsx')).toContain('rc-toolbar');
-    expect(pick('views/SettingsView.tsx')).toContain('rc-card');
+    expect(pickView('views/SettingsView.tsx', 'views/settings/')).toContain('rc-card');
   });
 });
 

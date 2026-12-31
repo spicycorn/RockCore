@@ -79,9 +79,10 @@ function freshState() {
 freshState();
 
 // 读 Rust 源码原文用 Vite ?raw（本项目没装 @types/node，别用 node:fs）
-const MAIN_RS =
+// 目录枚举与它的报错分类在 paths.rs
+const PATHS_RS =
   Object.values(
-    import.meta.glob('../../../src-tauri/src/main.rs', {
+    import.meta.glob('../../../src-tauri/src/paths.rs', {
       query: '?raw',
       import: 'default',
       eager: true,
@@ -91,7 +92,7 @@ const MAIN_RS =
 vi.mock('../../store/app', () => ({ useApp: { getState: () => state } }));
 // 注意 mock 的路径是**相对本测试文件**解析的：本文件在 lib/__tests__ 下，
 // 所以 db 要写 ../../db（写成 ../db 会指到不存在的 lib/db，mock 不生效、真函数被跑起来）。
-vi.mock('../../db/repos', () => ({
+vi.mock('../../db', () => ({
   listProjectSegments: vi.fn(async () => [{ id: 31, borehole_id: 3, seq: 1 }]),
   listSegments: vi.fn(async () => [{ id: 41, borehole_id: 3, seq: 1 }]),
   getSetting: vi.fn(async () => ''),
@@ -236,8 +237,8 @@ const rtMock = vi.hoisted(() => ({
   reload: vi.fn(async () => 'reloaded'),
 }));
 vi.mock('../evolveRuntime', () => ({ getEvolveRuntime: vi.fn(() => rtMock) }));
-import { listProjectSegments } from '../../db/repos';
-import { addAttachments, deleteAttachment, listAttachments, setSetting } from '../../db/repos';
+import { listProjectSegments } from '../../db';
+import { addAttachments, deleteAttachment, listAttachments, setSetting } from '../../db';
 import { writeSegmentExport } from '../exports';
 import { buildReportWorkbook } from '../../engine/reportExport';
 import { buildReportModel } from '../../engine/reportModel';
@@ -477,9 +478,9 @@ describe('控制类注册表逐条可行性', () => {
 
   it('Rust list_files_in_dir 报错分类文本锁（前端 R-06 映射与它同源）', () => {
     for (const phrase of ['目录不存在', '目录不可读', '这不是一个目录']) {
-      expect(MAIN_RS, `Rust 报错文案漂移，前端映射会落空：缺「${phrase}」`).toContain(phrase);
+      expect(PATHS_RS, `Rust 报错文案漂移，前端映射会落空：缺「${phrase}」`).toContain(phrase);
     }
-    expect(MAIN_RS).toContain('if level == 0'); // 根目录不可读必须硬报错，不能静默枚举成空
+    expect(PATHS_RS).toContain('if level == 0'); // 根目录不可读必须硬报错，不能静默枚举成空
   });
 
   it('路径后缀写错必须抛错（不能默默写出错文件）', async () => {

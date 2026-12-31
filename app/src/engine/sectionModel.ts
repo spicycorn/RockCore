@@ -12,7 +12,9 @@
  */
 
 import { buildDepthBands } from './boreholeGeometry';
-import { IntegrityLevel, integrityLevelLabel, RockClass, rockClassNumeral, rockClassText } from './enums';
+import { integrityLevelLabel, RockClass, rockClassNumeral, rockClassText } from './enums';
+import { round2 } from './parse';
+import { finalIntegrityLevel } from './segmentFacts';
 
 export interface SectionPoint {
   x: number;
@@ -196,13 +198,6 @@ export interface SectionModel {
   notes: readonly string[];
 }
 
-const round2 = (v: number): number => Math.round(v * 100) / 100;
-
-/** 与 repos.finalIntegrityLevel 同式：人工覆盖优先于自动判级 */
-function finalLevel(s: SectionSegmentInput): number {
-  return s.integrity_override ?? s.integrity_level;
-}
-
 function bandsOf(
   segs: readonly SectionSegmentInput[],
   totalDepth: number,
@@ -234,7 +229,7 @@ function bandsOf(
       classLabel: s.rock_class == null ? '未分类' : rockClassText(s.rock_class as RockClass),
       classNumeral: s.rock_class == null ? '' : rockClassNumeral(s.rock_class as RockClass),
       classKey: s.rock_class,
-      integrityLabel: integrityLevelLabel[finalLevel(s) as IntegrityLevel] ?? '未知',
+      integrityLabel: integrityLevelLabel[finalIntegrityLevel(s)] ?? '未知',
       overridden: s.integrity_override != null,
     });
   }

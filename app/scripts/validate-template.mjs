@@ -68,11 +68,17 @@ await wb.xlsx.readFile(tplPath);
 // 参数标签同源校验：引擎 TEMPLATE_PARAM_FIELDS 的标签必须与模板 PARAM_FIELDS 一模一样。
 // 模板改了标签而引擎没跟上 → 参数区会**静默读不到**（比报错更糟：用户以为填了坐标，库里还是空）。
 {
-  const { readFileSync } = await import('node:fs');
-  const enginePath = join(appDir, 'src', 'engine', 'excelImport.ts');
-  const engineSrc = readFileSync(enginePath, 'utf-8');
-  const block = /TEMPLATE_PARAM_FIELDS[\s\S]*?\];/.exec(engineSrc);
-  need(block != null, `${enginePath} 里找不到 TEMPLATE_PARAM_FIELDS 声明（参数标签同源校验落空）`);
+  const { readFileSync, readdirSync } = await import('node:fs');
+  // 导入引擎是目录（分域文件会挪动），扫整个目录而不是钉死某个文件名
+  const engineDir = join(appDir, 'src', 'engine', 'excelImport');
+  const engineSrc = readdirSync(engineDir)
+    .filter((f) => f.endsWith('.ts'))
+    .map((f) => readFileSync(join(engineDir, f), 'utf-8'))
+    .join('\n');
+  // 只认声明处：出口文件里的 `export { TEMPLATE_PARAM_FIELDS } from './layout'` 不是声明，
+  // 拿它去截后面的文本会截出一段没有标签的内容，把同源校验变成假绿
+  const block = /const TEMPLATE_PARAM_FIELDS[\s\S]*?\];/.exec(engineSrc);
+  need(block != null, `${engineDir} 里找不到 TEMPLATE_PARAM_FIELDS 声明（参数标签同源校验落空）`);
   if (block) {
     const engineLabels = [...block[0].matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]);
     const tplLabels = PARAM_FIELDS.filter((f) => f.key !== 'holeNo').map((f) => f.label);

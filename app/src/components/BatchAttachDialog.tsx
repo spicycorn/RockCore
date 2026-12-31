@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { AppDialog, Button, EmptyState, Select } from './ui';
 import { pickAttachmentFiles, pickFolder } from '../lib/dialogs';
-import { addAttachments, setSetting, type BoreholeRow } from '../db/repos';
+import { addAttachments, setSetting, type BoreholeRow } from '../db';
 import { matchHoleByFileName } from '../engine/attachmentMatch';
 import {
   ATTACH_SCAN_DEPTH_KEY,

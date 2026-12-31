@@ -3,7 +3,7 @@
  * 只导出 buildPlanOption，由 Borehole3DView 的平面模式挂载。
  */
 
-import type { BoreholeRow } from '../db/repos';
+import type { BoreholeRow } from '../db';
 import { inclinationToZenith } from '../engine/boreholeGeometry';
 import { echarts } from '../lib/echarts';
 

@@ -11,14 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/app';
 import { startImport } from '../components/ImportFlow';
-import {
-  getSetting,
-  listProjectSegments,
-  listSegments,
-  setSetting,
-  type BoreholeRow,
-  type SegmentRow,
-} from '../db/repos';
+import { getSetting, listProjectSegments, listSegments, setSetting, type BoreholeRow, type SegmentRow } from '../db';
 import {
   buildReportModel,
   parseReportHeaderPrefs,

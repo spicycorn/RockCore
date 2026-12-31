@@ -17,6 +17,7 @@ import ExcelJS from 'exceljs';
 import { integrityColor, rockClassColor } from '../lib/colors';
 import { IntegrityLevel, RockClass } from './enums';
 import { REPORT_TITLE, type ReportModel, type ReportRow } from './reportModel';
+import { safeFileName } from './exportFileName';
 
 const A4_PORTRAIT = 9;
 
@@ -97,10 +98,9 @@ function reportName(model: ReportModel): string {
 
 /** 导出文件名：工程名 + 表名 + 范围 + 日期；非法文件名字符替换掉 */
 export function reportFileName(model: ReportModel, date = new Date()): string {
-  const safe = (s: string): string => s.replace(/[\\/:*?"<>|]/g, '_').trim();
   const scope = model.scope === 'project' ? `全项目${model.totals.boreholeCount}孔` : '单孔';
   const stamp = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  return `${safe(reportName(model)) || '工程'}_${REPORT_TITLE}_${scope}_${stamp}.xlsx`;
+  return `${safeFileName(reportName(model)) || '工程'}_${REPORT_TITLE}_${scope}_${stamp}.xlsx`;
 }
 
 function titleRow(ws: ExcelJS.Worksheet, text: string, cols: number, size = 16): void {

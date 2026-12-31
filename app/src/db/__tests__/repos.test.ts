@@ -6,7 +6,7 @@
  * 一张只填了水位与倾角的表，绝不能把办公室补过的孔口X/Y 清空。
  */
 import { describe, expect, it } from 'vitest';
-import { updateBoreholeParams, type BoreholeParamPatch, type Sql } from '../repos';
+import { updateBoreholeParams, type BoreholeParamPatch, type Sql } from '..';
 
 function fakeSql() {
   const calls: Array<{ sql: string; bind: unknown[] }> = [];
