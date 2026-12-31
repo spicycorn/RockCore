@@ -59,11 +59,17 @@ import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from 
 import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from './sectionExport';
 import { borehole3dScene, writeBorehole3dDxf, writeBorehole3dPng } from './borehole3dExport';
 import { VIEW_ORDER } from './views';
+import type { BoreholeInput, ProfilePoint, ProjectInput, SegmentClassificationWrite } from '../db/repos';
+import type { BatchCommitItem } from '../db/batchImport';
+import type { ImportSegment, TemplateHoleParams } from '../engine/excelImport';
 // 行口径就在视图模块里导出（界面上那张表用的同一个函数）；宁可这样也不在 MCP 侧另写一份，
 // 否则界面导出的表和 agent 导出的表会出现两种口径。
-import { EXPORT_HEADERS, exportRows } from '../views/StatsView';
+import { EXPORT_HEADERS, exportRows } from '../views/statsRows';
 
 export type ControlMode = 'read' | 'data' | 'code';
+
+/** 分发处只保证「交进来一个 JSON 对象」；每个工具按自己的 inputSchema 声明具体入参类型。 */
+type Args = Record<string, unknown>;
 
 export type ControlSpec = {
   name: string;
@@ -74,7 +80,7 @@ export type ControlSpec = {
 };
 
 type ControlOp = ControlSpec & {
-  run: (args: Record<string, any>) => Promise<unknown>;
+  run(args: Args): Promise<unknown>;
 };
 
 const obj = (props: Record<string, unknown>, required: string[] = []): object => ({
@@ -426,7 +432,7 @@ function toNum(v: unknown, field: string): number | null {
   return n;
 }
 
-export function normalizeProjectInput(raw: unknown): Record<string, unknown> {
+export function normalizeProjectInput(raw: unknown): ProjectInput {
   const i = asRecord(raw);
   rejectUnknown(i, PROJECT_KEYS, 'project_save');
   const name = typeof i.name === 'string' ? i.name.trim() : '';
@@ -443,7 +449,7 @@ export function normalizeProjectInput(raw: unknown): Record<string, unknown> {
   };
 }
 
-export function normalizeBoreholeInput(raw: unknown): Record<string, unknown> {
+export function normalizeBoreholeInput(raw: unknown): BoreholeInput {
   const i = asRecord(raw);
   rejectUnknown(i, [...BOREHOLE_KEYS, 'zenith_angle'], 'borehole_save');
   const number = typeof i.number === 'string' ? i.number.trim() : '';
@@ -476,10 +482,59 @@ export function normalizeBoreholeInput(raw: unknown): Record<string, unknown> {
 // 警告行抽样、完整性厚度分布；行级全量用 detail:'full' 或 import_issues_export 落盘。
 const lbl = (table: Record<number, string>, v: unknown): unknown => table[Number(v)] ?? v;
 
-export function summarizeImportPreview(pv: Record<string, any>, detail: unknown): unknown {
+type SummaryIssueRow = { runNo: number | null; depth: string; messages: string[] };
+type SummarySegment = {
+  no: number;
+  depth: string;
+  thicknessM: number;
+  runCount: number;
+  pieces: number;
+  spacingCm: number;
+  rqd: number;
+  minRqd: number;
+  minSpacingCm: number;
+  integrity: unknown;
+  rockType: unknown;
+  structure: unknown;
+  hardness: unknown;
+};
+
+/** 摘要只需要这些字段；界面与 MCP 传进来的整份 ImportPreview 结构上已满足它。 */
+type SummaryRow = { status: string; runNo: number | null; depthStart: number; depthEnd: number; messages: string[] };
+type PreviewSummarySource = {
+  error: string | null;
+  rows: readonly SummaryRow[];
+  segments: readonly ImportSegment[];
+  segmentNote: string;
+  boreholeNo: string | null;
+  holeParams: TemplateHoleParams;
+  holeParamIssues: string[];
+  dataQualityNotes: string[];
+};
+
+/** detail='full' 原样返回整份预览；否则返回可做决策的摘要。 */
+export type ImportPreviewResult =
+  | ({ detail: 'full' } & PreviewSummarySource)
+  | {
+      detail: 'summary';
+      error: string | null;
+      boreholeNo: string | null;
+      holeParams: TemplateHoleParams;
+      holeParamIssues: string[];
+      dataQualityNotes: string[];
+      segmentNote: string;
+      counts: { rows: number; blocked: number; warning: number; ok: number; segments: number };
+      blockedRows: SummaryIssueRow[];
+      warningSample: SummaryIssueRow[];
+      thicknessByIntegrityM: Record<string, number>;
+      segments: SummarySegment[];
+      hint: string;
+    };
+
+export function summarizeImportPreview(pv: PreviewSummarySource, detail: unknown): ImportPreviewResult {
   if (detail === 'full') return { detail: 'full', ...pv };
-  const rows: any[] = pv.rows ?? [];
-  const segs: any[] = pv.segments ?? [];
+  const rows = pv.rows;
+  const segs = pv.segments;
   const blocked = rows.filter((r) => r.status === 'blocked');
   const warning = rows.filter((r) => r.status === 'warning');
   const acc: Record<string, number> = {};
@@ -547,7 +602,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '注意 column 是三维、chart 才是柱状图，别搞反；import 保留为兼容别名＝直接打开导入文件选择',
     inputSchema: obj({ view: str('目标视图名') }, ['view']),
     requiredMode: 'read',
-    run: async ({ view }) => {
+    run: async ({ view }: { view: string }) => {
       const key = String(view);
       if (key === 'import') {
         // 导入已不是页签（重测 Q1=A）：老调用方语义保留——直接开导入流程的文件选择
@@ -579,7 +634,7 @@ export const CONTROL_OPS: ControlOp[] = [
     description: '切换当前项目（后续页面都以它为目标）。说法：「切项目到 K12+300」',
     inputSchema: obj({ projectId: int('项目 id') }, ['projectId']),
     requiredMode: 'read',
-    run: async ({ projectId }) => {
+    run: async ({ projectId }: { projectId: number }) => {
       await useApp.getState().selectProject(projectId);
       return { projectId: useApp.getState().projectId };
     },
@@ -610,8 +665,8 @@ export const CONTROL_OPS: ControlOp[] = [
     ),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ projectId, input }) => {
-      const id = await useApp.getState().saveProject(projectId ?? null, normalizeProjectInput(input) as never);
+    run: async ({ projectId, input }: { projectId?: number; input: unknown }) => {
+      const id = await useApp.getState().saveProject(projectId ?? null, normalizeProjectInput(input));
       await useApp.getState().refreshProjects();
       return { projectId: id };
     },
@@ -631,7 +686,7 @@ export const CONTROL_OPS: ControlOp[] = [
     description: '把当前工作钻孔切到指定孔。说法：「切到 ZK5」',
     inputSchema: obj({ boreholeId: int('钻孔 id') }, ['boreholeId']),
     requiredMode: 'read',
-    run: async ({ boreholeId }) => {
+    run: async ({ boreholeId }: { boreholeId: number }) => {
       await useApp.getState().selectBorehole(boreholeId);
       return { boreholeId: useApp.getState().boreholeId };
     },
@@ -667,8 +722,8 @@ export const CONTROL_OPS: ControlOp[] = [
     ),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ boreholeId, input }) => {
-      const id = await useApp.getState().saveBorehole(boreholeId ?? null, normalizeBoreholeInput(input) as never);
+    run: async ({ boreholeId, input }: { boreholeId?: number; input: unknown }) => {
+      const id = await useApp.getState().saveBorehole(boreholeId ?? null, normalizeBoreholeInput(input));
       await useApp.getState().refreshBoreholes();
       return { boreholeId: id };
     },
@@ -683,7 +738,7 @@ export const CONTROL_OPS: ControlOp[] = [
     ]),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ number, params }) => ({
+    run: async ({ number, params }: { number: string; params: TemplateHoleParams }) => ({
       boreholeId: await useApp.getState().createBoreholeFromTemplate(number, params),
     }),
   },
@@ -694,7 +749,7 @@ export const CONTROL_OPS: ControlOp[] = [
     inputSchema: obj({ boreholeId: int('钻孔 id'), params: { type: 'object' } }, ['boreholeId', 'params']),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ boreholeId, params }) => ({
+    run: async ({ boreholeId, params }: { boreholeId: number; params: TemplateHoleParams }) => ({
       written: await useApp.getState().applyTemplateParams(boreholeId, params),
     }),
   },
@@ -722,7 +777,9 @@ export const CONTROL_OPS: ControlOp[] = [
     inputSchema: obj({ segmentId: int('分段 id'), depth: num('拆分深度 m') }, ['segmentId', 'depth']),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ segmentId, depth }) => ({ ok: await useApp.getState().splitSegmentAt(segmentId, depth) }),
+    run: async ({ segmentId, depth }: { segmentId: number; depth: number }) => ({
+      ok: await useApp.getState().splitSegmentAt(segmentId, depth),
+    }),
   },
   {
     name: 'segment_merge',
@@ -732,7 +789,9 @@ export const CONTROL_OPS: ControlOp[] = [
     ]),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ segmentIds }) => ({ ok: await useApp.getState().mergeSegmentsAt(segmentIds) }),
+    run: async ({ segmentIds }: { segmentIds: readonly number[] }) => ({
+      ok: await useApp.getState().mergeSegmentsAt(segmentIds),
+    }),
   },
   {
     name: 'segment_save_edits',
@@ -743,7 +802,7 @@ export const CONTROL_OPS: ControlOp[] = [
     ]),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ writes }) => {
+    run: async ({ writes }: { writes: SegmentClassificationWrite[] }) => {
       await useApp.getState().saveSegmentEdits(writes);
       await useApp.getState().refreshBoreholeData();
       return { saved: writes.length };
@@ -756,7 +815,9 @@ export const CONTROL_OPS: ControlOp[] = [
     inputSchema: obj({ scope: { type: 'string', enum: ['hole', 'project'] } }, ['scope']),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ scope }) => ({ result: await useApp.getState().regradeSegments(scope) }),
+    run: async ({ scope }: { scope: 'hole' | 'project' }) => ({
+      result: await useApp.getState().regradeSegments(scope),
+    }),
   },
   {
     name: 'recompute_impact',
@@ -779,7 +840,15 @@ export const CONTROL_OPS: ControlOp[] = [
       ['filePath'],
     ),
     requiredMode: 'read',
-    run: async ({ filePath, startDepth, detail }) => ({
+    run: async ({
+      filePath,
+      startDepth,
+      detail,
+    }: {
+      filePath: string;
+      startDepth?: number;
+      detail?: 'summary' | 'full';
+    }) => ({
       preview: summarizeImportPreview(
         (await useApp.getState().previewFile(filePath, Number(startDepth) || 0)) as never,
         detail,
@@ -800,12 +869,20 @@ export const CONTROL_OPS: ControlOp[] = [
     ),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ filePath, startDepth, boreholeId }) => {
+    run: async ({
+      filePath,
+      startDepth,
+      boreholeId,
+    }: {
+      filePath: string;
+      startDepth?: number;
+      boreholeId?: number;
+    }) => {
       const s = useApp.getState();
       const depth = Number(startDepth) || 0;
       const preview = await s.previewFile(filePath, depth);
       const name = String(filePath).split(/[\\/]/).pop() || '';
-      await s.commitImport(preview, name, depth, boreholeId ?? null);
+      await s.commitImport(preview, name, depth, boreholeId);
       await s.refreshBoreholeData();
       return { fileName: name };
     },
@@ -819,7 +896,7 @@ export const CONTROL_OPS: ControlOp[] = [
     ]),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ items }) => {
+    run: async ({ items }: { items: BatchCommitItem[] }) => {
       await useApp.getState().commitBatch(items);
       await useApp.getState().refreshBoreholeData();
       return { committed: items.length };
@@ -851,7 +928,7 @@ export const CONTROL_OPS: ControlOp[] = [
     description: '把当前剖面切换为指定剖面线。说法：「看第二条剖面」',
     inputSchema: obj({ lineId: int('剖面线 id') }, ['lineId']),
     requiredMode: 'read',
-    run: async ({ lineId }) => {
+    run: async ({ lineId }: { lineId: number }) => {
       await useApp.getState().selectProfileLine(lineId);
       return { profileLineId: useApp.getState().profileLineId };
     },
@@ -877,7 +954,21 @@ export const CONTROL_OPS: ControlOp[] = [
     ),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ kind, id, name, boundaryKind, points, note }) => {
+    run: async ({
+      kind,
+      id,
+      name,
+      boundaryKind,
+      points,
+      note,
+    }: {
+      kind: 'line' | 'boundary';
+      id?: number;
+      name?: string;
+      boundaryKind: 'polyline' | 'polygon';
+      points: readonly ProfilePoint[];
+      note?: string;
+    }) => {
       const s = useApp.getState();
       if (kind === 'line') {
         const savedId = await s.saveProfileLine(id ?? null, name ?? '', points, note ?? '');
@@ -885,7 +976,7 @@ export const CONTROL_OPS: ControlOp[] = [
         await s.refreshProfileLines();
         return { kind, profileLineId: savedId };
       }
-      const savedId = await s.saveProfileBoundary(id ?? null, boundaryKind as never, points, note ?? '');
+      const savedId = await s.saveProfileBoundary(id ?? null, boundaryKind, points, note ?? '');
       if (savedId == null) throw new Error('界线没存进去：形状类型只认 polyline/polygon，或折点不足、写库失败');
       await s.refreshProfileBoundaries();
       return { kind, profileBoundaryId: savedId };
@@ -907,7 +998,8 @@ export const CONTROL_OPS: ControlOp[] = [
       ['destPath'],
     ),
     requiredMode: 'read',
-    run: async ({ destPath, scope }) => writeSegmentFile('xlsx', String(destPath), scope),
+    run: async ({ destPath, scope }: { destPath: string; scope?: 'hole' | 'project' }) =>
+      writeSegmentFile('xlsx', String(destPath), scope),
   },
   {
     name: 'stats_export_csv',
@@ -920,7 +1012,8 @@ export const CONTROL_OPS: ControlOp[] = [
       ['destPath'],
     ),
     requiredMode: 'read',
-    run: async ({ destPath, scope }) => writeSegmentFile('csv', String(destPath), scope),
+    run: async ({ destPath, scope }: { destPath: string; scope?: 'hole' | 'project' }) =>
+      writeSegmentFile('csv', String(destPath), scope),
   },
   {
     name: 'report_export_excel',
@@ -939,7 +1032,15 @@ export const CONTROL_OPS: ControlOp[] = [
       ['destPath'],
     ),
     requiredMode: 'read',
-    run: async ({ destPath, scope, signMode }) => writeReportFile(String(destPath), scope, signMode),
+    run: async ({
+      destPath,
+      scope,
+      signMode,
+    }: {
+      destPath: string;
+      scope?: 'borehole' | 'project';
+      signMode?: 'printed' | 'blank';
+    }) => writeReportFile(String(destPath), scope, signMode),
   },
   {
     name: 'column_chart_export_svg',
@@ -947,7 +1048,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '导出柱状图 SVG（矢量、多页竖排成一张，取的是屏幕上正在显示的那几页，所见即所导出）。需要先切到柱状图界面并选好钻孔。说法：「把这个孔的柱状图存成矢量图」',
     inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .svg 后缀') }, ['destPath']),
     requiredMode: 'read',
-    run: async ({ destPath }) => {
+    run: async ({ destPath }: { destPath: string }) => {
       const p = String(destPath);
       if (!p.toLowerCase().endsWith('.svg')) throw new Error('destPath 必须以 .svg 结尾');
       const { pages, paper } = requireColumnChartPages();
@@ -966,7 +1067,7 @@ export const CONTROL_OPS: ControlOp[] = [
       ['destPath'],
     ),
     requiredMode: 'read',
-    run: async ({ destPath, dpi }) => {
+    run: async ({ destPath, dpi }: { destPath: string; dpi?: number }) => {
       const p = String(destPath);
       if (!p.toLowerCase().endsWith('.png')) throw new Error('destPath 必须以 .png 结尾');
       const { pages, paper } = requireColumnChartPages();
@@ -986,7 +1087,7 @@ export const CONTROL_OPS: ControlOp[] = [
       ['destPath'],
     ),
     requiredMode: 'read',
-    run: async ({ destPath, withDatum }) => {
+    run: async ({ destPath, withDatum }: { destPath: string; withDatum?: boolean }) => {
       const p = String(destPath);
       if (!p.toLowerCase().endsWith('.dxf')) throw new Error('destPath 必须以 .dxf 结尾');
       const s = requireSectionScene();
@@ -1001,7 +1102,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '导出剖面 SVG（矢量，可在 CAD 或浏览器里继续量；取屏幕上正在显示的那张剖面）。说法：「剖面存成矢量图」',
     inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .svg 后缀') }, ['destPath']),
     requiredMode: 'read',
-    run: async ({ destPath }) => {
+    run: async ({ destPath }: { destPath: string }) => {
       const p = String(destPath);
       if (!p.toLowerCase().endsWith('.svg')) throw new Error('destPath 必须以 .svg 结尾');
       return writeSectionSvg(p, requireSectionScene().svg());
@@ -1014,7 +1115,7 @@ export const CONTROL_OPS: ControlOp[] = [
       'destPath',
     ]),
     requiredMode: 'read',
-    run: async ({ destPath, dpi }) => {
+    run: async ({ destPath, dpi }: { destPath: string; dpi?: number }) => {
       const p = String(destPath);
       if (!p.toLowerCase().endsWith('.png')) throw new Error('destPath 必须以 .png 结尾');
       const s = requireSectionScene();
@@ -1027,7 +1128,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '导出三维钻孔 DXF（R2007，含 3D 模型与 2D 剖面；按围岩类别分层，GAP 与未分类各自成层）。要先 ui_navigate 到 column（三维页签）并等模型加载。说法：「三维模型导成 dxf 给 CAD」',
     inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .dxf 后缀') }, ['destPath']),
     requiredMode: 'read',
-    run: async ({ destPath }) => {
+    run: async ({ destPath }: { destPath: string }) => {
       const p = String(destPath);
       if (!p.toLowerCase().endsWith('.dxf')) throw new Error('destPath 必须以 .dxf 结尾');
       const s = require3dScene();
@@ -1042,7 +1143,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '导出三维画面 PNG（三维模式取当前帧，平面模式取 echarts 平面图——所见即所导出）。要先 ui_navigate 到 column（三维页签）。说法：「三维这个角度截一张 png」',
     inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .png 后缀') }, ['destPath']),
     requiredMode: 'read',
-    run: async ({ destPath }) => {
+    run: async ({ destPath }: { destPath: string }) => {
       const p = String(destPath);
       if (!p.toLowerCase().endsWith('.png')) throw new Error('destPath 必须以 .png 结尾');
       return writeBorehole3dPng(p, require3dScene().pngBytes());
@@ -1068,7 +1169,13 @@ export const CONTROL_OPS: ControlOp[] = [
     // 写的是库里的设置，所以按写类对待：需要 data 档且本轮已有成功备份（服务端判定）
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ key, value }) => updatePref(String(key), value),
+    run: async ({
+      key,
+      value,
+    }: {
+      key: 'reportRowsPerPage' | 'sectionRadius' | 'statsHintHoles';
+      value: string | number;
+    }) => updatePref(String(key), value),
   },
   {
     name: 'backup_list',
@@ -1079,7 +1186,7 @@ export const CONTROL_OPS: ControlOp[] = [
       maxFiles: num('最多列多少个文件，默认 200'),
     }),
     requiredMode: 'read',
-    run: async ({ dir, maxFiles }) => {
+    run: async ({ dir, maxFiles }: { dir?: string; maxFiles?: number }) => {
       if (!isTauri()) throw new Error('列出备份要桌面版：浏览器开发模式访问不了本机文件');
       const d = dir == null ? await mcpBackupDir() : String(dir);
       const n = Math.max(1, Math.min(2000, Math.round(Number(maxFiles) || 200)));
@@ -1106,7 +1213,7 @@ export const CONTROL_OPS: ControlOp[] = [
     inputSchema: obj({ srcPath: str('备份文件绝对路径（必须是 .db 且能通过完整性校验）') }, ['srcPath']),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ srcPath }) => {
+    run: async ({ srcPath }: { srcPath: string }) => {
       if (!isTauri()) throw new Error('恢复要桌面版：浏览器开发模式访问不了本机文件');
       const src = String(srcPath);
       if (!src.toLowerCase().endsWith('.db')) throw new Error('srcPath 必须是 .db 备份文件');
@@ -1135,7 +1242,7 @@ export const CONTROL_OPS: ControlOp[] = [
     ]),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ projectId, expectName }) => {
+    run: async ({ projectId, expectName }: { projectId: number; expectName: string }) => {
       const s = useApp.getState();
       const p = s.projects.find((x) => x.id === Number(projectId));
       if (p == null) throw new Error(`找不到项目 id=${projectId}（可能已被删除），请先 project_refresh 再试`);
@@ -1157,7 +1264,7 @@ export const CONTROL_OPS: ControlOp[] = [
     ]),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ boreholeId, expectNumber }) => {
+    run: async ({ boreholeId, expectNumber }: { boreholeId: number; expectNumber: string }) => {
       const s = useApp.getState();
       const b = s.boreholes.find((x) => x.id === Number(boreholeId));
       if (b == null) throw new Error(`找不到钻孔 id=${boreholeId}（可能已被删除），请先 borehole_refresh 再试`);
@@ -1181,7 +1288,7 @@ export const CONTROL_OPS: ControlOp[] = [
     ]),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ lineId, expectName }) => {
+    run: async ({ lineId, expectName }: { lineId: number; expectName: string }) => {
       const s = useApp.getState();
       const l = s.profileLines.find((x) => x.id === Number(lineId));
       if (l == null) throw new Error(`找不到剖面线 id=${lineId}（可能已被删除），请先 section_lines_refresh 再试`);
@@ -1204,7 +1311,7 @@ export const CONTROL_OPS: ControlOp[] = [
     ),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ boundaryId, expectKind }) => {
+    run: async ({ boundaryId, expectKind }: { boundaryId: number; expectKind: string }) => {
       const s = useApp.getState();
       const b = (s.profileBoundaries ?? []).find((x) => x.id === Number(boundaryId));
       if (b == null)
@@ -1225,7 +1332,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '把软件内置的导入模板（Excel）写到指定路径，供现场按模板填数或发给协作方。与界面「下载导入模板」取的是同一份内置资源。说法：「给我一个空白导入模板」',
     inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .xlsx 后缀') }, ['destPath']),
     requiredMode: 'read',
-    run: async ({ destPath }) => {
+    run: async ({ destPath }: { destPath: string }) => {
       const p = String(destPath);
       if (!p.toLowerCase().endsWith('.xlsx')) throw new Error('destPath 必须以 .xlsx 结尾');
       if (!isTauri()) throw new Error('取内置模板要桌面版：浏览器开发模式读不到打包资源');
@@ -1247,7 +1354,7 @@ export const CONTROL_OPS: ControlOp[] = [
       ['filePath', 'destPath'],
     ),
     requiredMode: 'read',
-    run: async ({ filePath, destPath, startDepth }) => {
+    run: async ({ filePath, destPath, startDepth }: { filePath: string; destPath: string; startDepth?: number }) => {
       const out = String(destPath);
       if (!out.toLowerCase().endsWith('.json')) throw new Error('destPath 必须以 .json 结尾');
       const s = useApp.getState();
@@ -1265,7 +1372,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '列出某个钻孔的附件（只给元信息：id、文件名、类型、大小、上传时间——不把二进制塞进对话）。说法：「ZK3 有哪些照片和 PDF」',
     inputSchema: obj({ boreholeId: int('钻孔 id；省略＝当前钻孔') }),
     requiredMode: 'read',
-    run: async ({ boreholeId }) => {
+    run: async ({ boreholeId }: { boreholeId?: number }) => {
       const { db, holeId } = attachmentTarget(boreholeId);
       const rows = await listAttachments(db, holeId);
       return { boreholeId: holeId, count: rows.length, attachments: rows };
@@ -1280,7 +1387,7 @@ export const CONTROL_OPS: ControlOp[] = [
       'destPath',
     ]),
     requiredMode: 'read',
-    run: async ({ attachmentId, destPath }) => {
+    run: async ({ attachmentId, destPath }: { attachmentId: number; destPath: string }) => {
       const s = useApp.getState();
       if (s.db == null) throw new Error('数据库尚未就绪');
       const full = await getAttachment(s.db, Number(attachmentId));
@@ -1304,7 +1411,7 @@ export const CONTROL_OPS: ControlOp[] = [
     ),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ filePath, boreholeId, fileName }) => {
+    run: async ({ filePath, boreholeId, fileName }: { filePath: string; boreholeId?: number; fileName?: string }) => {
       if (!isTauri()) throw new Error('读本机文件要桌面版：浏览器开发模式访问不了文件系统');
       const { db, holeId } = attachmentTarget(boreholeId);
       const src = String(filePath);
@@ -1328,7 +1435,7 @@ export const CONTROL_OPS: ControlOp[] = [
     ]),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ attachmentId, expectFileName }) => {
+    run: async ({ attachmentId, expectFileName }: { attachmentId: number; expectFileName: string }) => {
       const s = useApp.getState();
       if (s.db == null) throw new Error('数据库尚未就绪');
       const id = Number(attachmentId);
@@ -1359,7 +1466,17 @@ export const CONTROL_OPS: ControlOp[] = [
       ['dir'],
     ),
     requiredMode: 'read',
-    run: async ({ dir, depth, maxFiles, maxMb }) => {
+    run: async ({
+      dir,
+      depth,
+      maxFiles,
+      maxMb,
+    }: {
+      dir: string;
+      depth?: number;
+      maxFiles?: number;
+      maxMb?: number;
+    }) => {
       const { rows } = await scanAttachRows(
         String(dir),
         Math.round(Number(depth) || 3),
@@ -1408,7 +1525,19 @@ export const CONTROL_OPS: ControlOp[] = [
     ),
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({ dir, depth, maxFiles, maxMb, snapshotDigest }) => {
+    run: async ({
+      dir,
+      depth,
+      maxFiles,
+      maxMb,
+      snapshotDigest,
+    }: {
+      dir: string;
+      depth?: number;
+      maxFiles?: number;
+      maxMb?: number;
+      snapshotDigest?: string;
+    }) => {
       const { db, rows } = await scanAttachRows(
         String(dir),
         Math.round(Number(depth) || 3),
@@ -1482,7 +1611,7 @@ export const CONTROL_OPS: ControlOp[] = [
       ['files', 'destPath'],
     ),
     requiredMode: 'read',
-    run: async ({ files, destPath }) => {
+    run: async ({ files, destPath }: { files: string[]; destPath: string }) => {
       const out = String(destPath);
       if (!out.toLowerCase().endsWith('.xlsx')) throw new Error('destPath 必须以 .xlsx 结尾');
       const list = Array.isArray(files) ? files.map(String) : [];
@@ -1550,7 +1679,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '说法：「把统计页源码给我看看」',
     inputSchema: obj({ path: str('相对工作副本根的路径') }, ['path']),
     requiredMode: 'code',
-    run: async ({ path }) => {
+    run: async ({ path }: { path: string }) => {
       const rel = assertReadableSource(String(path));
       const text = await getEvolveRuntime().readSource(rel);
       return { path: rel, bytes: text.length, lines: text.split('\n').length, content: text };
@@ -1564,7 +1693,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '改完必须 guard_run 再 build_frontend / web_apply，否则不算生效。说法：「把统计页那个提示文案改掉」',
     inputSchema: obj({ path: str('相对路径'), content: str('新内容（整份替换）') }, ['path', 'content']),
     requiredMode: 'code',
-    run: async ({ path, content }) => {
+    run: async ({ path, content }: { path: string; content: string }) => {
       const rel = assertWritableSource(String(path));
       const rt = getEvolveRuntime();
       const stamp = stampOf(Date.now());
@@ -1592,7 +1721,7 @@ export const CONTROL_OPS: ControlOp[] = [
       ['path', 'oldText', 'newText'],
     ),
     requiredMode: 'code',
-    run: async ({ path, oldText, newText }) => {
+    run: async ({ path, oldText, newText }: { path: string; oldText: string; newText: string }) => {
       const rel = assertWritableSource(String(path));
       const rt = getEvolveRuntime();
       const before = await rt.readSource(rel);
@@ -1618,7 +1747,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '把某个源码文件退回快照里的原字节（用 source_write / source_patch 返回的 stamp）。改坏了不用靠 git 恢复。说法：「刚才那个文件改坏了，退回去」',
     inputSchema: obj({ path: str('相对路径'), stamp: str('批次戳（改动工具返回的）') }, ['path', 'stamp']),
     requiredMode: 'code',
-    run: async ({ path, stamp }) => {
+    run: async ({ path, stamp }: { path: string; stamp: string }) => {
       const rel = assertWritableSource(String(path));
       const original = await readSnapshot(await codeSnapshotDir(String(stamp)), rel);
       await getEvolveRuntime().writeSource(rel, original);
@@ -1669,7 +1798,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '**重载失败会自动回滚到刚才那份备份**并把原因报出来。这一步之前必须先 guard_run 全绿。说法：「让刚才的改动生效」',
     inputSchema: obj({ keep: num('保留几份历史备份，默认沿用软件内的保留策略') }),
     requiredMode: 'code',
-    run: async ({ keep }) => {
+    run: async ({ keep }: { keep?: number }) => {
       const rt = getEvolveRuntime();
       // 热更前的硬闸：没跑过门禁、门禁是红、或最近一次构建失败，一律不许把新前端换上去。
       // 换上去的 dist 直接决定现场能不能用，坏 dist 只能靠重装解决，所以这里宁可拒。
@@ -1708,7 +1837,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '把前端退回某一次备份（配合 web_backups 的 id）。这是"改坏了立刻恢复现场"的入口。说法：「刚那次热更不对劲，退回上一个版本」',
     inputSchema: obj({ backupId: str('备份 id') }, ['backupId']),
     requiredMode: 'code',
-    run: async ({ backupId }) => {
+    run: async ({ backupId }: { backupId: string }) => {
       await getEvolveRuntime().restore(String(backupId));
       return { restored: true, backupId: String(backupId) };
     },
@@ -1719,7 +1848,7 @@ export const CONTROL_OPS: ControlOp[] = [
       '改界面字号档位（比例值，与设置页那排按钮一致）。说法：「字体调大一号」。判定阈值与判级表不在此列、也改不动',
     inputSchema: obj({ ratio: num('字号比例') }, ['ratio']),
     requiredMode: 'read',
-    run: async ({ ratio }) => {
+    run: async ({ ratio }: { ratio: number }) => {
       await useApp.getState().setFontScale(ratio);
       return { fontScale: useApp.getState().fontScale };
     },
@@ -1736,30 +1865,36 @@ export function controlToolList(): ControlSpec[] {
   }));
 }
 
+export type ControlInvoke = { id: number; tool: string; args: Record<string, unknown> };
+
+/** 一次 `mcp:invoke` 的完整处理：查表 → 执行 → 回 mcp_resolve。异常也回错误，不吞。 */
+export async function handleControlInvoke(e: { payload: ControlInvoke }): Promise<void> {
+  const { id, tool, args } = e.payload;
+  const reply = (ok: boolean, result: unknown, error: unknown) =>
+    invoke('mcp_resolve', { id, ok, result: result ?? null, error: error ?? null }).catch(() => undefined);
+  if (tool === '__list__') {
+    await reply(true, controlToolList(), null);
+    return;
+  }
+  const op = CONTROL_OPS.find((o) => o.name === tool);
+  if (op == null) {
+    await reply(false, null, { code: 'E_UNKNOWN_CONTROL', message: `未注册的控制类工具：${tool}` });
+    return;
+  }
+  try {
+    await reply(true, await op.run(args || {}), null);
+  } catch (ex) {
+    await reply(false, null, { code: 'E_CONTROL_FAILED', message: ex instanceof Error ? ex.message : String(ex) });
+  }
+}
+
 /**
  * 挂到回环桥上：GUI 收到 Rust 转来的 `mcp:invoke` 就在这里执行，结果经 `mcp_resolve` 回传。
  * 只应在桌面版（Tauri）挂载；浏览器开发模式没有这个事件源，直接返回空清理函数。
  */
 export async function mountMcpBridge(): Promise<() => void> {
   if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {};
-  const un = await listen<{ id: number; tool: string; args: Record<string, any> }>('mcp:invoke', async (e) => {
-    const { id, tool, args } = e.payload;
-    const reply = (ok: boolean, result: unknown, error: unknown) =>
-      invoke('mcp_resolve', { id, ok, result: result ?? null, error: error ?? null }).catch(() => undefined);
-    if (tool === '__list__') {
-      await reply(true, controlToolList(), null);
-      return;
-    }
-    const op = CONTROL_OPS.find((o) => o.name === tool);
-    if (op == null) {
-      await reply(false, null, { code: 'E_UNKNOWN_CONTROL', message: `未注册的控制类工具：${tool}` });
-      return;
-    }
-    try {
-      await reply(true, await op.run(args || {}), null);
-    } catch (ex) {
-      await reply(false, null, { code: 'E_CONTROL_FAILED', message: ex instanceof Error ? ex.message : String(ex) });
-    }
+  return listen<ControlInvoke>('mcp:invoke', (e) => {
+    void handleControlInvoke(e);
   });
-  return un;
 }

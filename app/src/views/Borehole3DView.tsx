@@ -6,7 +6,7 @@
  * 平面布置图模式保留（复用 buildPlanOption）。
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useApp } from '../store/app';
@@ -458,7 +458,7 @@ export function Borehole3DView() {
   const { ref: planRef, getChart } = useChart<HTMLDivElement>(planOption);
 
   /** 取当前画面的 PNG 字节：平面＝echarts 实例，三维＝当前帧（preserveDrawingBuffer: true）；取不到返回 null */
-  const capturePng = (): Uint8Array | null => {
+  const capturePng = useCallback((): Uint8Array | null => {
     if (mode === 'plan') {
       const chart = getChart();
       if (chart == null) return null;
@@ -467,11 +467,13 @@ export function Borehole3DView() {
     const renderer = rendererRef.current;
     if (renderer == null) return null;
     return dataUrlToBytes(renderer.domElement.toDataURL('image/png'));
-  };
+  }, [mode, getChart]);
 
   /** 默认文件名口径（界面与 MCP 共用同一套） */
-  const pngBaseName = () =>
-    `三维模型_${mode === 'plan' ? '平面' : boreholes.length > 1 ? '多孔' : (boreholes[0]?.number ?? '')}`;
+  const pngBaseName = useCallback(
+    () => `三维模型_${mode === 'plan' ? '平面' : boreholes.length > 1 ? '多孔' : (boreholes[0]?.number ?? '')}`,
+    [mode, boreholes],
+  );
 
   const exportPng = async () => {
     const bytes = capturePng();
@@ -486,28 +488,31 @@ export function Borehole3DView() {
    * 孔模型 → DXF 孔。层名只能来自引擎那份 `sectionBandLayer`（仓库守卫 repoTextGuards 盯着这一点），
    * 所以装配留在这里；界面按钮与 MCP 都通过场景槽用这同一个实现，不存在第二份映射。
    */
-  const toDxfHoles = (): DxfBorehole[] =>
-    models.map((m) => ({
-      number: m.b.number,
-      orificeX: m.b.orifice_x,
-      orificeY: m.b.orifice_y,
-      orificeElevation: m.b.orifice_elevation,
-      azimuth: m.b.azimuth,
-      zenith: m.zenith,
-      totalDepth: m.total > 0 ? m.total : null,
-      segments: m.bands.map((band) => ({
-        depthStart: band.d0,
-        depthEnd: band.d1,
-        colorHex: band.color,
-        layer: band.gap ? 'GAP' : band.seg != null ? sectionBandLayer(band.seg.rock_class) : 'SEG_UNK',
-        label: band.gap
-          ? '未记录'
-          : band.seg?.rock_class == null
-            ? '未分类'
-            : `${rockClassNumeral(band.seg.rock_class as RockClass)}类`,
-        gap: band.gap,
+  const toDxfHoles = useCallback(
+    (): DxfBorehole[] =>
+      models.map((m) => ({
+        number: m.b.number,
+        orificeX: m.b.orifice_x,
+        orificeY: m.b.orifice_y,
+        orificeElevation: m.b.orifice_elevation,
+        azimuth: m.b.azimuth,
+        zenith: m.zenith,
+        totalDepth: m.total > 0 ? m.total : null,
+        segments: m.bands.map((band) => ({
+          depthStart: band.d0,
+          depthEnd: band.d1,
+          colorHex: band.color,
+          layer: band.gap ? 'GAP' : band.seg != null ? sectionBandLayer(band.seg.rock_class) : 'SEG_UNK',
+          label: band.gap
+            ? '未记录'
+            : band.seg?.rock_class == null
+              ? '未分类'
+              : `${rockClassNumeral(band.seg.rock_class as RockClass)}类`,
+          gap: band.gap,
+        })),
       })),
-    }));
+    [models],
+  );
 
   const exportDxf = async () => {
     if (exporting != null) return; // 防重复点：一次只跑一个导出
@@ -538,9 +543,7 @@ export function Borehole3DView() {
         pngBytes: capturePng,
         fileName: (kind) => (kind === 'png' ? `${pngBaseName()}.png` : `钻孔模型_${project?.name ?? '项目'}.dxf`),
       }),
-    // capturePng / pngBaseName / toDxfHoles 每次渲染都重建，列进依赖会导致每帧重登记；
-    // 真正的数据来源只是这几项，闭包里读到的是当次渲染的最新值
-    [mode, models, boreholes, project?.name, getChart],
+    [mode, models, boreholes, project?.name, getChart, capturePng, pngBaseName, toDxfHoles],
   );
 
   return (

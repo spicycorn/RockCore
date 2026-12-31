@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { rockcoreExePath } from '../../lib/aiAccess';
 
-const invoke = vi.fn();
-vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+const invoke = vi.fn(async (..._a: [cmd: string, ...rest: unknown[]]): Promise<unknown> => undefined);
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (cmd: string, ...rest: unknown[]) => invoke(cmd, ...rest) }));
 
 // 库路径决定 exe 推导（装机态库与 exe 同目录）。stub 用中立路径：
 // 证明卡片显示的是**推导出来的**安装目录，而不是写死的某个默认位。

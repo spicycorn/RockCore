@@ -121,11 +121,6 @@ function parseArgs(argv) {
 }
 
 const pkgDir = (name) => join(APP_ROOT, 'node_modules', ...name.split('/'));
-const readPkg = (name) => {
-  const p = join(pkgDir(name), 'package.json');
-  if (!existsSync(p)) return null;
-  return JSON.parse(readFileSync(p, 'utf8'));
-};
 
 /**
  * 「包名 → 源目录」索引。

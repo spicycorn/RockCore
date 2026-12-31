@@ -7,7 +7,7 @@
 //   ② 全集就位后，四项指标对阈值做门槛：只防倒退（阈值=实测稳定值留缓冲），不代表质量达标。
 // 路径：app/scripts/coverage-gate.mjs；vitest 的 include/exclude 口径与此保持一致。
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 const APP = resolve(import.meta.dirname, '..');

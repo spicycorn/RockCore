@@ -13,7 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fn = () => vi.fn(async (..._a: unknown[]) => undefined);
 
-const state: Record<string, any> = {};
+const state: Record<string, unknown> = {};
+const mockOf = (name: string): ReturnType<typeof vi.fn> => state[name] as ReturnType<typeof vi.fn>;
 function freshState() {
   Object.assign(state, {
     ready: true,
@@ -111,7 +112,7 @@ vi.mock('../exports', () => ({
   writeSegmentExport: vi.fn(async () => 1234),
   segmentExportBaseName: vi.fn(() => '分段成果_ZK3'),
 }));
-vi.mock('../../views/StatsView', () => ({
+vi.mock('../../views/statsRows', () => ({
   EXPORT_HEADERS: ['段号', '顶深(m)'],
   exportRows: vi.fn(() => [['1', '0.00']]),
 }));
@@ -208,16 +209,17 @@ const invokeMock = vi.fn(async (..._a: unknown[]) => undefined);
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (a: string, b: unknown) => invokeMock(a, b),
 }));
-let handler: ((e: { payload: unknown }) => Promise<void>) | null = null;
-const listenMock = vi.fn(async (_ev: string, h: (e: { payload: unknown }) => Promise<void>) => {
+type InvokeCb = (e: { payload: unknown }) => void;
+let handler: InvokeCb | null = null;
+const listenMock = vi.fn(async (_ev: string, h: InvokeCb) => {
   handler = h;
   return () => {};
 });
 vi.mock('@tauri-apps/api/event', () => ({
-  listen: (ev: string, h: (e: { payload: unknown }) => Promise<void>) => listenMock(ev, h),
+  listen: (ev: string, h: InvokeCb) => listenMock(ev, h),
 }));
 
-import { CONTROL_OPS, controlToolList, mountMcpBridge } from '../mcpOps';
+import { CONTROL_OPS, controlToolList, handleControlInvoke, mountMcpBridge } from '../mcpOps';
 
 // 改软件类工具必须走 evolveRuntime 那一份真源（读写、门禁、热更、回滚）；整体替身化后逐条断言被调到
 const rtMock = vi.hoisted(() => ({
@@ -451,7 +453,7 @@ describe('控制类注册表逐条可行性', () => {
       kind: 'boundary',
       profileBoundaryId: 78,
     });
-    state.saveProfileLine = vi.fn(async () => null) as never;
+    state.saveProfileLine = vi.fn(async () => null);
     await expect(op.run({ kind: 'line', name: 'K2', points: pts })).rejects.toThrow(/没存进去/);
   });
 
@@ -461,7 +463,7 @@ describe('控制类注册表逐条可行性', () => {
     const res = (await nav.run({ view: 'import' })) as { opened: string };
     expect(res.opened).toBe('import-flow');
     expect(vi.mocked(startImport)).toHaveBeenCalledTimes(1);
-    expect(state.setTab).not.toHaveBeenCalled(); // 它不是切页签
+    expect(mockOf('setTab')).not.toHaveBeenCalled(); // 它不是切页签
   });
 
   it('backup_list：默认目录不存在→空列表；权限错误与显式目录照报（重测 R-06）', async () => {
@@ -500,22 +502,21 @@ describe('回环桥事件回路', () => {
 
   it('挂载后能处理 __list__ / 已知工具 / 未知工具，并都回 mcp_resolve', async () => {
     await mountMcpBridge();
-    expect(handler).toBeTruthy();
-    const h = handler!;
+    expect(handler).toBeTruthy(); // 桌面版必须真的装上监听
 
-    await h({ payload: { id: 1, tool: '__list__', args: {} } });
+    await handleControlInvoke({ payload: { id: 1, tool: '__list__', args: {} } });
     expect(invokeMock).toHaveBeenCalledWith(
       'mcp_resolve',
       expect.objectContaining({ id: 1, ok: true, result: expect.any(Array) }),
     );
 
     invokeMock.mockClear();
-    await h({ payload: { id: 2, tool: 'ui_navigate', args: { view: 'report' } } });
-    expect(state.setTab).toHaveBeenCalledWith('report');
+    await handleControlInvoke({ payload: { id: 2, tool: 'ui_navigate', args: { view: 'report' } } });
+    expect(mockOf('setTab')).toHaveBeenCalledWith('report');
     expect(invokeMock).toHaveBeenCalledWith('mcp_resolve', expect.objectContaining({ id: 2, ok: true }));
 
     invokeMock.mockClear();
-    await h({ payload: { id: 3, tool: 'no_such_tool', args: {} } });
+    await handleControlInvoke({ payload: { id: 3, tool: 'no_such_tool', args: {} } });
     const calls = invokeMock.mock.calls as unknown as Array<[string, unknown]>;
     const call = calls.find((x) => x[0] === 'mcp_resolve');
     expect(call?.[1]).toEqual(expect.objectContaining({ id: 3, ok: false }));
@@ -527,7 +528,7 @@ describe('回环桥事件回路', () => {
       throw new Error('库被占用');
     });
     await mountMcpBridge();
-    await handler!({ payload: { id: 4, tool: 'project_refresh', args: {} } });
+    await handleControlInvoke({ payload: { id: 4, tool: 'project_refresh', args: {} } });
     const calls = invokeMock.mock.calls as unknown as Array<[string, unknown]>;
     const call = calls.find((x) => x[0] === 'mcp_resolve');
     expect(JSON.stringify(call?.[1])).toContain('E_CONTROL_FAILED');
@@ -616,11 +617,11 @@ it('剖面没在界面上显示时，三个导出都必须抛错且不写文件'
 
 it('ui_navigate 传不认识的视图名必须抛错（否则 setTab 安静不切，后面导出会拿错视图）', async () => {
   const nav = CONTROL_OPS.find((o) => o.name === 'ui_navigate')!;
-  (state.setTab as ReturnType<typeof vi.fn>).mockClear();
+  mockOf('setTab').mockClear();
   await expect(nav.run({ view: 'no_such_view' })).rejects.toThrow(/未知视图/);
-  expect(state.setTab).not.toHaveBeenCalled();
+  expect(mockOf('setTab')).not.toHaveBeenCalled();
   await nav.run({ view: 'column' });
-  expect(state.setTab).toHaveBeenCalledWith('column');
+  expect(mockOf('setTab')).toHaveBeenCalledWith('column');
 });
 
 it('三维没在界面上显示时，两条导出都必须抛错且不写文件', async () => {
@@ -902,9 +903,9 @@ describe('批量挂接快照一致性（重测 R-08 回归锁）', () => {
 describe('写工具入参归一（测评 P1-03/P1-06 回归锁）', () => {
   it('borehole_save：顶角自动换算倾角；直传倾角原样；双传与拼错字段明确报错', async () => {
     const { normalizeBoreholeInput } = await import('../mcpOps');
-    const viaZen = normalizeBoreholeInput({ number: 'DXK01', zenith_angle: 47.7 }) as Record<string, unknown>;
+    const viaZen = normalizeBoreholeInput({ number: 'DXK01', zenith_angle: 47.7 });
     expect(viaZen.inclination_angle).toBeCloseTo(42.3, 1);
-    const viaInc = normalizeBoreholeInput({ number: 'DXK01', inclination_angle: 42.3 }) as Record<string, unknown>;
+    const viaInc = normalizeBoreholeInput({ number: 'DXK01', inclination_angle: 42.3 });
     expect(viaInc.inclination_angle).toBeCloseTo(42.3, 1);
     expect(() => normalizeBoreholeInput({ number: 'A', zenith_angle: 47.7, inclination_angle: 42.3 })).toThrow(
       /二选一/,
@@ -916,7 +917,7 @@ describe('写工具入参归一（测评 P1-03/P1-06 回归锁）', () => {
 
   it('project_save：只传 name 可建（其余补默认）；空名与未知字段明确报错', async () => {
     const { normalizeProjectInput } = await import('../mcpOps');
-    const p = normalizeProjectInput({ name: '  测试项目  ' }) as Record<string, unknown>;
+    const p = normalizeProjectInput({ name: '  测试项目  ' });
     expect(p.name).toBe('测试项目');
     expect(p.project_number).toBe('');
     expect(p.cave_axis_azimuth).toBeNull();
@@ -961,15 +962,16 @@ describe('写工具入参归一（测评 P1-03/P1-06 回归锁）', () => {
       dataQualityNotes: ['n'],
     };
     const fullSize = JSON.stringify({ detail: 'full', ...pv }).length;
-    const sum = summarizeImportPreview(pv, undefined) as any;
+    const sum = summarizeImportPreview(pv, undefined);
+    if (sum.detail !== 'summary') throw new Error('detail 省略时必须回摘要形态');
     const sumSize = JSON.stringify(sum).length;
-    expect(sum.detail).toBe('summary');
     expect(sum.counts).toEqual({ rows: 105, blocked: 1, warning: 7, ok: 97, segments: 11 });
     expect(sum.blockedRows[0].messages).toBeTruthy(); // 阻断行必须全文在
     expect(sum.segments).toHaveLength(11); // 分段决策表不缩水
     expect(sum.segments[0].integrity).toBeTruthy(); // 中文标签替代裸数字
     expect(sumSize * 5).toBeLessThan(fullSize); // 至少省 80%
-    const full = summarizeImportPreview(pv, 'full') as any;
+    const full = summarizeImportPreview(pv, 'full');
+    if (full.detail !== 'full') throw new Error("detail='full' 必须回全量形态");
     expect(full.rows).toHaveLength(105); // full 保原样（老流程不破坏）
   });
 
