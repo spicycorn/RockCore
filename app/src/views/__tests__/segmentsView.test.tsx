@@ -112,6 +112,9 @@ const rowSelects = (container: HTMLElement, rowIndex = 0): HTMLSelectElement[] =
 
 const saveButton = (): HTMLButtonElement => screen.getByRole('button', { name: /^保存/ }) as HTMLButtonElement;
 
+/** 下拉当前选中的那条文案：回显对不对，看的是这一条，不是 option 列表 */
+const selectedText = (sel: HTMLSelectElement): string => sel.selectedOptions[0]?.textContent ?? '';
+
 beforeEach(() => {
   useApp.setState({ boreholeId: null, segments: [] });
 });
@@ -146,6 +149,19 @@ describe('分段页的编辑态生命周期', () => {
       expect(saveButton().disabled).toBe(true);
     });
     expect(toast).toHaveBeenCalledWith('success', expect.stringContaining('已保存'));
+  });
+
+  it('完整程度那一格回显的是「有没有人工覆盖」：没覆盖过的段不许显示成「覆盖：」', () => {
+    const { container } = mount();
+    const levelSel = rowSelects(container)[0];
+    // 这段库里 integrity_override 为 null：自动判出的等级只能出现在「自动：」那条的文案里，
+    // 不能拿生效等级当选中值——否则界面上把软件判的读成人指定的，与报表「人工」列自相矛盾
+    expect(levelSel.value).toBe('auto');
+    expect(selectedText(levelSel)).toMatch(/^自动：/);
+
+    fireEvent.change(levelSel, { target: { value: String(IntegrityLevel.Broken) } });
+    expect(levelSel.value).toBe(String(IntegrityLevel.Broken));
+    expect(selectedText(levelSel)).toMatch(/^覆盖：/);
   });
 
   it('草稿还没保存就切孔：草稿必须作废，不能把 A 孔的编辑带进 B 孔', async () => {

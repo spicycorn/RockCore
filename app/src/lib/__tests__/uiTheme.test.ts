@@ -275,6 +275,25 @@ describe('一层导航：图标条只有一份定义（六个页）', () => {
   });
 });
 
+describe('说明书页：章节标签横排在顶部，正文吃满宽度', () => {
+  it('不许再把目录竖成一列吃掉整块宽度', () => {
+    const view = pickShell('views/ManualView.tsx');
+    // 竖排的形态是「固定窄栏 + 右侧描边」；横排用不了这一套
+    expect(view, '说明书目录又变回左侧竖栏了').not.toMatch(/w-40|border-r/);
+    expect(view).toContain('flex flex-wrap');
+  });
+
+  it('分栏正文的引用与定义两头都在（谁删谁红，不留僵尸类名）', async () => {
+    const view = pickShell('views/ManualView.tsx');
+    const css = await shellCss;
+    expect(view, '说明书正文没挂 .rc-manual-grid，会退回一栏到底').toContain('rc-manual-grid');
+    expect(css, '.rc-manual-grid 的定义被删了，那个类名就是空引用').toContain('.rc-manual-grid');
+    // 分栏口径：一栏下限 26rem（再窄就一行放不下几个字）+ 每节不许被拆到两栏
+    expect(css).toContain('column-width: 26rem');
+    expect(css).toContain('break-inside: avoid');
+  });
+});
+
 describe('视觉规则里能机检的两条：每屏一个实心主按钮、界面无成段说明文字', () => {
   /** 六页各自的主文件；分件目录里的对话框是另一屏，不参与这一屏的计数 */
   const PAGES = [

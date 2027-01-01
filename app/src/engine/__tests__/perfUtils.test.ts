@@ -18,6 +18,7 @@ function key(over: Partial<SegmentRenderKey> = {}): SegmentRenderKey {
   return {
     rowRef: {},
     level: 2,
+    overrideRaw: null,
     gwRaw: 0,
     caveRaw: null,
     autoGw: false,
@@ -61,6 +62,8 @@ describe('segmentRowChanged：按字段判定要不要重画', () => {
     const a = rows(1)[0];
     const inputs: Partial<SegmentRenderKey>[] = [
       { level: 3 },
+      // 生效等级没变、只把覆盖改回自动（null↔数字）也必须重画，否则那一格卡在旧文案上
+      { overrideRaw: 3 },
       { groundwater: 3 },
       { rockType: 2 },
       { structureType: 3 },

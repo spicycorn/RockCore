@@ -15,6 +15,8 @@
 export interface SegmentRenderKey {
   rowRef: unknown;
   level: number;
+  /** 完整程度的人工覆盖原值（null＝自动）：选了「自动」而生效等级没变时，靠它让这一行重绘 */
+  overrideRaw: number | null;
   gwRaw: number;
   caveRaw: boolean | null;
   autoGw: boolean | null;
@@ -43,6 +45,7 @@ export function segmentRowChanged(prev: SegmentRenderKey, next: SegmentRenderKey
   return (
     prev.rowRef !== next.rowRef ||
     prev.level !== next.level ||
+    prev.overrideRaw !== next.overrideRaw ||
     prev.gwRaw !== next.gwRaw ||
     prev.caveRaw !== next.caveRaw ||
     prev.autoGw !== next.autoGw ||

@@ -251,6 +251,18 @@ select {
 .rc-view-body {
   @apply flex-1 min-h-0 overflow-auto p-4;
 }
+/* 说明书正文：窗口宽就多栏、窄了自动退回单栏。26rem 的下限按要点行的可读宽度定的——
+   再窄就一行只放得下几个字。用 column 不用 grid：grid 会按最高的那格对齐，
+   短节下面留一大块空洞；column-fill: balance 让各栏均衡，一节也不会被拆到两栏里去。 */
+.rc-manual-grid {
+  column-width: 26rem;
+  column-gap: 2rem;
+  column-fill: balance;
+}
+.rc-manual-grid > section {
+  break-inside: avoid;
+  margin-bottom: 1.25rem;
+}
 .rc-toolbar {
   @apply sticky top-0 z-10 flex flex-wrap items-center gap-2 px-4 py-1 shrink-0;
   background: var(--color-surface);

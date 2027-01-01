@@ -35,6 +35,8 @@ export interface SegmentEditRowProps {
   /** 库里的段行：同一次加载内引用稳定，可直接比引用 */
   row: SegmentRow;
   level: IntegrityLevel;
+  /** 完整程度的原值（null＝没人工覆盖）：下拉回显只看它，不看生效等级 */
+  overrideRaw: IntegrityLevel | null;
   /** 生效的 F.0.2 参数（每次重算都新建对象 → 只能按字段比） */
   f02: SegmentF02;
   /** 地下水/洞轴夹角的「落库原值」（0 / null = 自动），与生效值分开显示与保存 */
@@ -69,6 +71,7 @@ function renderKey(p: SegmentEditRowProps): SegmentRenderKey {
   return {
     rowRef: p.row,
     level: p.level,
+    overrideRaw: p.overrideRaw,
     gwRaw: p.gwRaw,
     caveRaw: p.caveRaw,
     autoGw: p.autoGw,
@@ -109,6 +112,7 @@ function sameRowProps(a: SegmentEditRowProps, b: SegmentEditRowProps): boolean {
 function SegmentEditRowBase({
   row,
   level,
+  overrideRaw,
   f02,
   gwRaw,
   caveRaw,
@@ -197,7 +201,7 @@ function SegmentEditRowBase({
       <td>
         <Select
           className="h-6 text-xs"
-          value={String(level)}
+          value={overrideRaw == null ? 'auto' : String(overrideRaw)}
           onChange={(e) =>
             onPatch(row.id, {
               override: e.target.value === 'auto' ? null : (Number(e.target.value) as IntegrityLevel),

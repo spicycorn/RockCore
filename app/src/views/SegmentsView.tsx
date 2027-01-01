@@ -98,6 +98,9 @@ export function SegmentsView() {
           gwRaw,
           caveRaw,
           autoGw,
+          // 完整程度的原值（草稿优先）：null＝没人工覆盖。回显看它，不看生效等级——
+          // 与 gwRaw / caveRaw 同一套规矩，界面上才分得清「软件判的」与「人指定的」
+          overrideRaw: (e.override !== undefined ? e.override : row.integrity_override) as IntegrityLevel | null,
           level: (e.override !== undefined ? e.override : finalIntegrityLevel(row)) as IntegrityLevel,
           f02: {
             rockType: e.rockType ?? base.rockType,
@@ -480,6 +483,7 @@ export function SegmentsView() {
                 key={v.row.id}
                 row={v.row}
                 level={v.level}
+                overrideRaw={v.overrideRaw}
                 f02={v.f02}
                 gwRaw={v.gwRaw}
                 caveRaw={v.caveRaw}
