@@ -1,9 +1,7 @@
 // 路径与文件能力：数据根解析、读写文件、目录列举。「数据跟随安装目录」的规则只在这一个文件里。
 
-
 use crate::data::data_root;
-
-
+use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -86,6 +84,33 @@ pub(crate) fn bundled_template(app: tauri::AppHandle) -> Result<Vec<u8>, String>
         .map_err(|e| format!("定位资源目录失败：{e}"))?;
     let file = dir.join("resources").join("岩心回次统计导入模板.xlsx");
     fs::read(&file).map_err(|e| format!("读取内置模板失败：{e}"))
+}
+
+/// 随包 DSH 插件包的真实落点与在场文件数：接入页要显示它、并让人一键定位。
+/// 路径只能由 Tauri 自己解析（装机后是 `<安装目录>\resources\mcp-dsh-bundle`，开发态另有其位），
+/// 前端不许照着 exe 位置猜。README 在场即算就绪（它是那三步的载体）。
+#[tauri::command]
+pub(crate) fn dsh_bundle_status(app: tauri::AppHandle) -> Result<Value, String> {
+    let dir = app
+        .path()
+        .resource_dir()
+        .map_err(|e| format!("定位资源目录失败：{e}"))?
+        .join("resources")
+        .join("mcp-dsh-bundle");
+    let mut files: Vec<String> = match fs::read_dir(&dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    files.sort();
+    Ok(json!({
+        "dir": dir.display().to_string(),
+        "readme": dir.join("README.md").display().to_string(),
+        "files": files,
+        "ready": files.iter().any(|f| f == "README.md") && files.iter().any(|f| f == "cordis.patch.yml"),
+    }))
 }
 
 /// 一个文件的只读信息（批量挂附件时用来列目录；不读内容，字节仍由前端按需 read_file_bytes）

@@ -1,99 +1,78 @@
 /**
- * 「接入 AI」卡片：给**不懂 MCP 的普通用户**用的说明书。
+ * 「接入 AI」卡片：接入只有一条路——把随包的 DSH 插件包装进 DSH。
  *
- * 这里刻意不做"自动检测客户端 + 一键写配置 + 接入自检"：
- * 扫盘识别不准、自检起子进程还会把界面卡死。现在这里只是一份**照着做就能接上**的说明书：
- * ① 选你的 AI 工具、找到它的 MCP 设置入口 → ② 复制现成配置片段贴进去 → ③ 重启工具、让它列工具验证。
- * 下面保留两件必须留在软件里的事：**数据权限说明（只有一档，无需配置）**与**最近审计**。
- * 这里没有任何 AI 对话入口，也绝不出现"检测中/自检中"这类会卡住的按钮。
+ * 不猜你装了哪些 AI 工具、不替你写别人家软件的配置、不起 MCP 子进程自检（实测会卡住界面）。
+ * DSH 里装没装、开没开，本软件看不见，界面上就只报"随包插件包在不在"这一件我们真知道的事。
  */
-import { useState } from 'react';
-import { MANUAL_CLIENTS, useAiAccess } from '../lib/aiAccess';
+import { useAiAccess } from '../lib/aiAccess';
 
 export function AiAccessCard() {
-  const { audit, error, exePath } = useAiAccess();
-  const [clientId, setClientId] = useState(MANUAL_CLIENTS[0].id);
-  const [copied, setCopied] = useState('');
-  const client = MANUAL_CLIENTS.find((c) => c.id === clientId) ?? MANUAL_CLIENTS[0];
-  const snippet = client.snippet(exePath);
-
-  const copy = async (text: string, tag: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(tag);
-      window.setTimeout(() => setCopied(''), 2500);
-    } catch {
-      setCopied('fail');
-    }
-  };
+  const { bundle, audit, probe, busy, error, verify, openBundle } = useAiAccess();
 
   return (
     <section className="bg-white border border-line rounded-lg p-4">
-      <h3 className="text-sm font-semibold text-slate-800">接入 AI（对外接口 · 配置说明书）</h3>
+      <h3 className="text-sm font-semibold text-slate-800">接入 AI（DSH 插件包 · 一条路）</h3>
       <p className="mt-1 text-xs text-slate-500 leading-5">
-        软件里没有 AI，也不会有。你可以用自己电脑上的 AI 工具（Claude、Cursor、opencode、goose、DSH 等）
-        连上本软件，让它帮你查数据、导数据、改工程数据。照下面三步做就能接上——
-        软件不猜你装了哪些工具（猜不准反而误事），配置由你亲手贴，两分钟搞定。
+        软件里没有 AI，也不会有。装上随包的 DSH 插件包，DSH 里就会出现本软件的工具：查数据、导数据、
+        改工程数据、操作界面。
       </p>
 
       <div className="mt-4 border-t border-line pt-3">
-        <h4 className="text-xs font-semibold text-slate-700">第一步 · 选你的 AI 工具，找到它的 MCP 设置入口</h4>
-        <div className="mt-2 flex flex-wrap gap-1">
-          {MANUAL_CLIENTS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={`px-2 py-1 text-xs border rounded ${
-                clientId === c.id ? 'border-slate-700 bg-slate-100 text-slate-800' : 'border-line text-slate-500'
-              }`}
-              onClick={() => setClientId(c.id)}
-            >
-              {c.name}
-            </button>
-          ))}
-        </div>
-        <p className="mt-2 text-xs text-slate-600 leading-5">{client.where}</p>
+        <h4 className="text-xs font-semibold text-slate-700">第一步 · 随包插件包</h4>
+        <p className="mt-1 text-xs leading-5">
+          <span className={bundle?.ready ? 'text-emerald-700' : 'text-rose-700'}>
+            {bundle == null
+              ? '状态未知（读取失败）'
+              : bundle.ready
+                ? `已就绪 · ${bundle.files.length} 个文件`
+                : '读不到'}
+          </span>
+          <span className="ml-2 font-mono text-[0.7rem] text-slate-500">{bundle?.dir ?? ''}</span>
+        </p>
+        <button
+          type="button"
+          className="mt-1 px-2 py-1 text-xs border border-line rounded"
+          onClick={() => void openBundle()}
+        >
+          打开这个文件夹
+        </button>
+        <p className="mt-1 text-[0.7rem] text-slate-400 leading-5">
+          DSH 里装没装、开没开，本软件看不到——以 DSH 的「插件」页为准；这里只报随包文件在不在。
+        </p>
       </div>
 
       <div className="mt-4 border-t border-line pt-3">
-        <h4 className="text-xs font-semibold text-slate-700">第二步 · 复制这段配置，贴进去</h4>
-        <p className="mt-1 text-xs text-slate-500 leading-5">
-          路径已按本机安装位置自动填好：<span className="font-mono">{exePath}</span>
-          {exePath.includes('software') ? '' : '（若与实际安装位置不符，请把路径改成你的安装目录）'}
-        </p>
-        <pre className="mt-2 bg-slate-50 border border-line rounded p-2 text-[0.7rem] overflow-x-auto select-all whitespace-pre-wrap">
-          {snippet}
-        </pre>
+        <h4 className="text-xs font-semibold text-slate-700">第二步 · 在 DSH 里装它（约一分钟）</h4>
+        <ol className="mt-1 list-decimal pl-5 text-xs text-slate-600 leading-5">
+          <li>DSH → 侧栏「插件」→「添加插件」；</li>
+          <li>选上面那个文件夹（安装时安装器已把里面的 exe 路径写成真实位置）；</li>
+          <li>
+            装完新开一个会话，对它说：<span className="text-slate-800">「列出你可用的 rockcore 工具」</span>。
+          </li>
+        </ol>
+      </div>
+
+      <div className="mt-4 border-t border-line pt-3">
+        <h4 className="text-xs font-semibold text-slate-700">第三步 · 软件侧自检</h4>
         <div className="mt-1 flex items-center gap-2">
           <button
             type="button"
-            className="px-2 py-1 text-xs border border-line rounded"
-            onClick={() => void copy(snippet, 'snippet')}
+            className="px-2 py-1 text-xs border border-slate-700 bg-slate-800 text-white rounded disabled:opacity-50"
+            disabled={busy === 'verify'}
+            onClick={() => void verify()}
           >
-            {copied === 'snippet' ? '已复制 ✓' : '复制上面这段'}
+            {busy === 'verify' ? '读取中…' : '跑一次只读查询'}
           </button>
-          <button
-            type="button"
-            className="px-2 py-1 text-xs border border-line rounded"
-            onClick={() => void copy(exePath, 'exe')}
-          >
-            {copied === 'exe' ? '已复制 ✓' : '只复制 exe 路径'}
-          </button>
-          {copied === 'fail' ? (
-            <span className="text-[0.7rem] text-rose-700">剪贴板不可用：请在上面文本框里手动全选复制</span>
-          ) : null}
+          {probe ? (
+            <span className="text-xs text-slate-700 tabular-nums">
+              SQLite {probe.sqlite} ｜ 表 {probe.tables} ｜ 钻孔 {probe.holes} ｜ 分段 {probe.segments}
+            </span>
+          ) : (
+            <span className="text-[0.7rem] text-slate-400">还没跑过</span>
+          )}
         </div>
-        {client.note ? <p className="mt-1 text-[0.7rem] text-slate-400 leading-5">{client.note}</p> : null}
-      </div>
-
-      <div className="mt-4 border-t border-line pt-3">
-        <h4 className="text-xs font-semibold text-slate-700">第三步 · 重启 AI 工具，一句话验证接上了</h4>
-        <p className="mt-1 text-xs text-slate-600 leading-5">
-          重启那个 AI 工具（配置只在启动时读取），对它说：
-          <span className="text-slate-800">「列出你可用的 MCP 工具里跟 rockcore 有关的」</span>
-          ——能报出 rockcore 的工具名就接上了。接不上按这三条查： ① 配置里的 exe 路径是否真是你的安装位置；②
-          客户端要不要先退出重开；③ 改数据被拒时，先看它这次会话备份过没有。 每一步的详细说明见仓库文档{' '}
-          <span className="font-mono">docs/AI接入说明书.md</span>。
+        <p className="mt-1 text-[0.7rem] text-slate-400 leading-5">
+          这只证明软件侧的只读通道活着，不代表 DSH 已连上；DSH 真接上了没有，看下面的审计有没有新记录。
         </p>
       </div>
 

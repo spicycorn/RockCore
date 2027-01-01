@@ -20,7 +20,7 @@
   ; 行内容与 resources/mcp-dsh-bundle/cordis.patch.yml 逐行对应（唯一差异是 $INSTDIR
   ; 顶替模板里的 <安装目录> 占位）；uiTheme.test.ts 有用例锁死这个对应关系，防漂移。
   FileOpen $0 "$INSTDIR\resources\mcp-dsh-bundle\cordis.patch.yml" w
-  FileWrite $0 "# RockCore MCP bundle for DSH —— 与 docs/AI接入说明书.md 的 DSH 段一致：$\r$\n"
+  FileWrite $0 "# RockCore MCP bundle for DSH —— 接的是本软件自带的 stdio MCP 服务：$\r$\n"
   FileWrite $0 "# transport=stdio, command=$INSTDIR\rockcore.exe, args=mcp --stdio$\r$\n"
   FileWrite $0 "# 安装时安装器（hooks.nsh）会把本文件重写为真实安装目录；手动拷贝本文件夹时请把 command 换成实际路径。$\r$\n"
   FileWrite $0 "# 回滚：在 DSH「插件」页移除本条目即恢复原样。$\r$\n"

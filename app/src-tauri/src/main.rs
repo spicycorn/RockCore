@@ -205,6 +205,7 @@ fn main() {
             bridge::bridge_status,
             backup::stage_restore,
             backup::db_sizes,
+            paths::dsh_bundle_status,
             logging::save_front_log
         ])
         .run(tauri::generate_context!())

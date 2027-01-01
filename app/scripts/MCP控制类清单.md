@@ -190,12 +190,12 @@
 | 98 | 添加行 | views/settings/JudgmentSections.tsx:91#onClick | <inline:添加行> |  |  |  |  |  |  | 剔除：表 F.0.4 添加判级行——判定配置只读红线同族；随组件化搬入，原 SettingsView 同名入口的剔除理由平移。 |
 | 99 | 恢复默认 | views/settings/JudgmentSections.tsx:94#onClick | <inline:恢复默认> |  |  |  |  |  |  | 剔除：表 F.0.4 整表恢复默认——判定配置任何档都不对 agent 开放写口（与阈值族同口径，见 6.3 红线）；随组件化从 SettingsView 搬入，沿用原剔除理由。 |
 
-## components/AiAccessCard.tsx（4 条）
+## components/AiAccessCard.tsx（2 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 100 | ( | components/AiAccessCard.tsx:52#onClick | setClientId |  |  |  |  |  |  | 剔除：说明书客户端选择按钮——展示层页签状态（切换显示哪段配置文本），无业务副作用。 |
-| 101 | 剪贴板不可用：请在上面文本框里手动全选复制 | components/AiAccessCard.tsx:74#onClick、components/AiAccessCard.tsx:81#onClick | copy |  |  |  |  |  |  | 剔除：说明书配置片段「复制到剪贴板」按钮——纯前端便捷；AI 侧本来就按 docs/AI接入说明书.md 自己写配置，不需要也不能由 agent 操作人机的剪贴板。 |
+| 100 | 打开这个文件夹 | components/AiAccessCard.tsx:35#onClick | openBundle |  |  |  |  |  |  | 剔除：打开的是**系统文件管理器**（把随包插件包的位置指给人看，DSH「添加插件」要选的就是这个文件夹）。agent 不该也没有资源管理器可操作；要知道里面有什么，用只读的 list_files_in_dir 自己列。 |
+| 101 | 跑一次只读查询 | components/AiAccessCard.tsx:62#onClick | verify |  |  |  |  |  |  | 剔除：软件侧自检按钮，只证明"本进程的只读通道活着"给人看。AI 侧要同样的事实用 capability_list / db_health / stats_get，不需要也不能由 agent 代按这个界面按钮。 |
 
 ## views/segments/dialogs.tsx（4 条）
 

@@ -1,4 +1,4 @@
-# RockCore MCP bundle for DSH —— 与 docs/AI接入说明书.md 的 DSH 段一致：
+# RockCore MCP bundle for DSH —— 接的是本软件自带的 stdio MCP 服务：
 # transport=stdio, command=<安装目录>\rockcore.exe, args=mcp --stdio
 # 安装时安装器（hooks.nsh）会把本文件重写为真实安装目录；手动拷贝本文件夹时请把 command 换成实际路径。
 # 回滚：在 DSH「插件」页移除本条目即恢复原样。
