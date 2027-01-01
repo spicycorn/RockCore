@@ -10,7 +10,7 @@
 // v7：projects 增 survey_unit / compiler / reviewer 三列（计划 6·成果报表的抬头字段）。
 // 三列都可留空：报表抬头按「项目字段 > 全局默认 > 空串（导出后手签）」三层兜底，
 // 所以这里必须是 DEFAULT ''，不能拿 NULL 当"没填"——NULL 与空串在报表里是两种含义就糟了。
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS projects (
@@ -121,33 +121,6 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-
--- 剖面线与人工圈定的地层界线（计划 7）：**只新增表，既有表一个字节都不动。**
--- 两条表都只存"人画出来的几何"（JSON 点列）——软件不做地层推断，
--- 所以这里存的每一条界线都必须能在界面上指出是谁什么时候画的。
-CREATE TABLE IF NOT EXISTS profile_lines (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  project_id    INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  name          TEXT NOT NULL,
-  polyline_json TEXT NOT NULL,
-  note          TEXT NOT NULL DEFAULT '',
-  created_at    TEXT NOT NULL,
-  updated_at    TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_profile_lines_project ON profile_lines(project_id);
-
--- kind：polyline = 沿深度方向连出来的一条折线界线；polygon = 人工圈定的一块范围。
--- 取 polyline 不取 segment：segments 表已经占了"段"这个词，别在两个意思之间撞名。
-CREATE TABLE IF NOT EXISTS profile_boundaries (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  line_id     INTEGER NOT NULL REFERENCES profile_lines(id) ON DELETE CASCADE,
-  kind        TEXT NOT NULL DEFAULT 'polyline' CHECK (kind IN ('polyline', 'polygon')),
-  points_json TEXT NOT NULL,
-  note        TEXT NOT NULL DEFAULT '',
-  created_at  TEXT NOT NULL,
-  updated_at  TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_profile_boundaries_line ON profile_boundaries(line_id);
 `;
 
 /** 幂等建表 + 版本迁移入口 */
@@ -155,6 +128,8 @@ export async function ensureSchema(
   exec: (sql: string) => Promise<unknown>,
   queryVersion: () => Promise<number>,
   setVersion: (v: number) => Promise<unknown>,
+  /** 真正动旧库之前的一次机会（删表这类不可逆迁移要在这里先留底；抛错就不迁移） */
+  beforeMigrate?: (from: number) => Promise<void>,
 ): Promise<void> {
   await exec('PRAGMA foreign_keys = ON');
   const v = await queryVersion();
@@ -167,6 +142,7 @@ export async function ensureSchema(
   // 旧库：先补建缺失表（IF NOT EXISTS 幂等），再按版本逐级迁移
   for (const stmt of splitStatements(SCHEMA_DDL)) await exec(stmt);
   if (v < SCHEMA_VERSION) {
+    await beforeMigrate?.(v);
     // v3：run_stats 增取芯率列（少记不再警告，改记取芯率）
     if (v < 3) await exec('ALTER TABLE run_stats ADD COLUMN recovery REAL');
     // v4：run_stats 增破碎段标记列（v13 模板「长度，破碎」记录）
@@ -188,10 +164,12 @@ export async function ensureSchema(
     // v9（计划 10）：segments 增判定方案溯源列 f02_profile（只加列，不动任何既有列语义）。
     //     旧库这一列是 NULL = 改造之前判的，界面显示"未记录方案"——不猜、不回填。
     if (v < 9) await exec('ALTER TABLE segments ADD COLUMN f02_profile TEXT');
-    // v8（计划 7）：只新增 profile_lines / profile_boundaries 两张表。
-    //     上面已经把整份幂等 DDL 重跑过一遍，缺的表就是在这里补出来的，
-    //     因此**没有也不需要 ALTER**：旧库从 v6/v7 升上来只会多出 CREATE TABLE / CREATE INDEX，
-    //     这条由 db/__tests__/schemaMigration.test.ts 卡着（版本号写常量断言，不硬编码数字）。
+    // v10：图件功能退出，剖面线与人工地层界线两张表一起删掉（先由 beforeMigrate 留一份备份）。
+    //     旧库升到这一版就再也读不到这两张表；新库的 DDL 里根本没有它们。
+    if (v < 10) {
+      await exec('DROP TABLE IF EXISTS profile_boundaries');
+      await exec('DROP TABLE IF EXISTS profile_lines');
+    }
     await setVersion(SCHEMA_VERSION);
   }
 }

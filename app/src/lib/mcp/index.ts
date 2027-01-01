@@ -17,7 +17,6 @@ import { listen } from '@tauri-apps/api/event';
 import { ATTACHMENT_OPS } from './opsAttachments';
 import { DATA_OPS } from './opsData';
 import { EXPORT_OPS } from './opsExport';
-import { SECTION_OPS } from './opsSection';
 import { SEGMENT_OPS } from './opsSegments';
 import { SELF_EVOLVE_OPS } from './opsSelfEvolve';
 import { UI_OPS } from './opsUi';
@@ -27,7 +26,6 @@ export const CONTROL_OPS: ControlOp[] = [
   ...UI_OPS,
   ...DATA_OPS,
   ...SEGMENT_OPS,
-  ...SECTION_OPS,
   ...EXPORT_OPS,
   ...ATTACHMENT_OPS,
   ...SELF_EVOLVE_OPS,

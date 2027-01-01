@@ -20,7 +20,6 @@ import {
   summarizeSegments,
   type StatsSegment,
 } from '../engine/statsModel';
-import { useChart } from '../lib/chart';
 import { Button, EmptyState, showContextMenu, SkeletonRows } from '../components/ui';
 import { saveFileAs } from '../lib/dialogs';
 import { segmentExportBaseName, writeSegmentExport } from '../lib/exports';
@@ -42,6 +41,49 @@ function toStats(rows: readonly SegmentRow[]): StatsSegment[] {
     rock_class: s.rock_class,
     integrity: finalIntegrityLevel(s),
   }));
+}
+
+/** 一行占比：色点区分类别，条长与米数给量感，百分比给结论 */
+function BarList({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: readonly { label: string; value: number; color?: string }[];
+}) {
+  const shown = rows.filter((r) => r.value > 0);
+  const max = Math.max(...shown.map((r) => r.value), 1);
+  const sum = shown.reduce((acc, r) => acc + r.value, 0);
+  return (
+    <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-surface p-3">
+      <div className="mb-2 text-xs font-medium text-slate-600">{title}</div>
+      {shown.length === 0 ? (
+        <div className="text-xs text-slate-400">暂无数据</div>
+      ) : (
+        <div className="flex flex-col gap-1.5 overflow-auto">
+          {shown.map((r) => (
+            <div key={r.label} className="flex items-center gap-2">
+              {r.color ? (
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.color }} />
+              ) : (
+                <span className="h-2 w-2 shrink-0" />
+              )}
+              <span className="w-16 shrink-0 truncate text-xs text-slate-700">{r.label}</span>
+              <span className="h-1.5 min-w-0 flex-1 rounded bg-slate-100">
+                <span className="block h-1.5 rounded bg-slate-400" style={{ width: `${(r.value / max) * 100}%` }} />
+              </span>
+              <span className="w-[4.5rem] shrink-0 text-right text-xs tabular-nums text-slate-600">
+                {r.value.toFixed(2)} m
+              </span>
+              <span className="w-11 shrink-0 text-right text-xs tabular-nums text-slate-400">
+                {sum > 0 ? ((r.value / sum) * 100).toFixed(1) : '0.0'}%
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function StatsView() {
@@ -124,59 +166,6 @@ export function StatsView() {
   const boreholeOf = (id: number): BoreholeRow | null =>
     range === 'hole' ? borehole : (boreholes.find((b) => b.id === id) ?? null);
 
-  const pieOption = (title: string, data: Iterable<[string, { value: number; color: string }]>) => ({
-    animation: false,
-    title: { text: title, left: 'center', top: 6, textStyle: { fontSize: 13, color: '#334155' } },
-    tooltip: { trigger: 'item', formatter: '{b}：{c} m（{d}%）', confine: true },
-    series: [
-      {
-        type: 'pie',
-        radius: ['38%', '62%'],
-        center: ['50%', '56%'],
-        label: { formatter: '{b} {d}%', fontSize: 11 },
-        data: [...data]
-          .filter(([, v]) => v.value > 0)
-          .map(([name, v]) => ({
-            name,
-            value: Number(v.value.toFixed(2)),
-            itemStyle: { color: v.color },
-          })),
-      },
-    ],
-  });
-
-  const clsChart = useChart<HTMLDivElement>(stats == null ? null : pieOption('围岩类别占比（按厚度）', stats.clsSum));
-  const integChart = useChart<HTMLDivElement>(stats == null ? null : pieOption('完整性占比（按厚度）', stats.integSum));
-  const rqdChart = useChart<HTMLDivElement>(
-    stats == null
-      ? null
-      : {
-          animation: false,
-          title: { text: 'RQD 分布（按厚度）', left: 'center', top: 6, textStyle: { fontSize: 13, color: '#334155' } },
-          tooltip: {
-            trigger: 'axis',
-            formatter: (p: { name: string; value: number }[]) => `RQD ${p[0].name}：${p[0].value} m`,
-            confine: true,
-          },
-          grid: { left: 56, right: 24, top: 44, bottom: 28 },
-          xAxis: { type: 'category', data: [...RQD_BINS], axisLabel: { fontSize: 11 } },
-          yAxis: {
-            type: 'value',
-            name: '厚度(m)',
-            nameTextStyle: { fontSize: 10, color: '#64748b' },
-            axisLabel: { fontSize: 10 },
-          },
-          series: [
-            {
-              type: 'bar',
-              barWidth: '55%',
-              itemStyle: { color: '#2f5b8f', borderRadius: [3, 3, 0, 0] },
-              data: stats.bins.map((v) => Number(v.toFixed(2))),
-            },
-          ],
-        },
-  );
-
   const baseName = () => segmentExportBaseName(range, borehole?.number, project?.name ?? project?.id);
 
   // 导出只负责「选路径 + 取行」，写文件的口径全在 lib/exports.ts（MCP 也走同一份）
@@ -232,15 +221,15 @@ export function StatsView() {
 
   const charts = (
     <div className="flex-1 min-h-0 grid grid-cols-3 gap-3">
-      <div className="rounded-lg border border-line bg-surface min-h-0">
-        <div ref={clsChart.ref} className="w-full h-full" />
-      </div>
-      <div className="rounded-lg border border-line bg-surface min-h-0">
-        <div ref={integChart.ref} className="w-full h-full" />
-      </div>
-      <div className="rounded-lg border border-line bg-surface min-h-0">
-        <div ref={rqdChart.ref} className="w-full h-full" />
-      </div>
+      <BarList
+        title="围岩类别占比（按厚度）"
+        rows={[...(stats?.clsSum ?? [])].map(([label, v]) => ({ label, value: v.value, color: v.color }))}
+      />
+      <BarList
+        title="完整性占比（按厚度）"
+        rows={[...(stats?.integSum ?? [])].map(([label, v]) => ({ label, value: v.value, color: v.color }))}
+      />
+      <BarList title="RQD 分布（按厚度）" rows={RQD_BINS.map((label, i) => ({ label, value: stats?.bins[i] ?? 0 }))} />
     </div>
   );
 

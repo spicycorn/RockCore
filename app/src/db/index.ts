@@ -14,18 +14,6 @@ export {
   deleteBorehole,
 } from './boreholes';
 export type { BoreholeParamColumn, BoreholeParamPatch } from './boreholes';
-export {
-  parseProfilePoints,
-  formatProfilePoints,
-  listProfileLines,
-  createProfileLine,
-  updateProfileLine,
-  deleteProfileLine,
-  listProfileBoundaries,
-  createProfileBoundary,
-  updateProfileBoundary,
-  deleteProfileBoundary,
-} from './profile';
 export { listProjects, createProject, updateProject, deleteProject } from './projects';
 export type {
   ProjectRow,
@@ -34,10 +22,6 @@ export type {
   RunStatRow,
   SegmentRow,
   ProjectInput,
-  ProfilePoint,
-  ProfileBoundaryKind,
-  ProfileLineRow,
-  ProfileBoundaryRow,
   BoreholeInput,
   ImportBatchInput,
   SegmentClassificationWrite,

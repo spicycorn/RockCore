@@ -94,12 +94,6 @@ export function Sidebar() {
           void selectBorehole(b.id).then(() => setTab('segments'));
         },
       },
-      {
-        label: '三维模型',
-        action: () => {
-          void selectBorehole(b.id).then(() => setTab('column'));
-        },
-      },
       { sep: true },
       {
         label: '删除钻孔',

@@ -96,12 +96,8 @@ describe('guard 纯逻辑', () => {
     for (const f of [
       'src/engine/excelImport.ts',
       'src/engine/segments.ts',
-      'src/engine/columnModel.ts',
-      'src/engine/sectionModel.ts',
       'src/engine/reportModel.ts',
       'src/engine/reportExport.ts',
-      'src/engine/dxfExport.ts',
-      'src/engine/holeGeometry.ts',
       'src/engine/boreholeGeometry.ts',
       'src/engine/attachmentMatch.ts',
       'src/engine/perfUtils.ts',

@@ -1,4 +1,4 @@
-// 按需加载：项目/钻孔/剖面线/回次的读取与「进来才补数据」的加载编排，SQL 都在 db 层。
+// 按需加载：项目/钻孔/回次的读取与「进来才补数据」的加载编排，SQL 都在 db 层。
 
 import type { StateCreator } from 'zustand';
 import {
@@ -9,8 +9,6 @@ import {
   listRunStats,
   listSegments,
   type RunStatRow,
-  listProfileBoundaries,
-  listProfileLines,
 } from '../db';
 import type { AppState } from './types';
 
@@ -20,15 +18,7 @@ export const loadsSlice: StateCreator<
   AppState,
   [],
   [],
-  Pick<
-    AppState,
-    | 'refreshProjects'
-    | 'refreshBoreholes'
-    | 'refreshBoreholeData'
-    | 'refreshProfileLines'
-    | 'refreshProfileBoundaries'
-    | 'ensureRunStats'
-  >
+  Pick<AppState, 'refreshProjects' | 'refreshBoreholes' | 'refreshBoreholeData' | 'ensureRunStats'>
 > = (set, get, _store) => ({
   async refreshProjects() {
     const db = get().db;
@@ -105,34 +95,6 @@ export const loadsSlice: StateCreator<
       set({ dataLoading: false });
       get().progressEnd(taskId);
     }
-  },
-
-  async refreshProfileLines() {
-    const db = get().db;
-    const { projectId } = get();
-    if (!db || projectId == null) {
-      set({ profileLines: [], profileLineId: null, profileBoundaries: [] });
-      return;
-    }
-    const profileLines = await listProfileLines(db, projectId);
-    // 选中的线如果已经不在了（别处删的），退到第一条：界面不该对着一条不存在的线画东西
-    const { profileLineId } = get();
-    const keep =
-      profileLineId != null && profileLines.some((l) => l.id === profileLineId)
-        ? profileLineId
-        : (profileLines[0]?.id ?? null);
-    set({ profileLines, profileLineId: keep });
-    await get().refreshProfileBoundaries();
-  },
-
-  async refreshProfileBoundaries() {
-    const db = get().db;
-    const { profileLineId } = get();
-    if (!db || profileLineId == null) {
-      set({ profileBoundaries: [] });
-      return;
-    }
-    set({ profileBoundaries: await listProfileBoundaries(db, profileLineId) });
   },
 
   async ensureRunStats() {

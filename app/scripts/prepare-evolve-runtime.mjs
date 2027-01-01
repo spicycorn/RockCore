@@ -89,7 +89,6 @@ const KEEP_DEV_DEPS = [
   'typescript',
   '@types/react',
   '@types/react-dom',
-  '@types/three',
 ];
 
 function parseArgs(argv) {

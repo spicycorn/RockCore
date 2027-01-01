@@ -60,11 +60,8 @@ function pickView(...needles: string[]): string {
 
 /** 拆过分件目录的视图；判据按「主文件 + 分件」整体判，只读主文件会因为内容搬家而假红或漏判 */
 const PIECES: Record<string, string> = {
-  'views/ColumnChartView.tsx': 'views/columnChart/',
-  'views/SectionView.tsx': 'views/section/',
   'views/SegmentsView.tsx': 'views/segments/',
   'views/SettingsView.tsx': 'views/settings/',
-  'views/Borehole3DView.tsx': 'views/borehole3d/',
 };
 const pickShell = (view: string): string => (PIECES[view] ? pickView(view, PIECES[view]) : pick(view));
 
@@ -109,14 +106,6 @@ describe('字号档位：接进了 store、设置页与 CSS 变量', () => {
     expect(view).toContain('devicePixelRatio');
     const store = pick('store/app.ts');
     expect(store).toMatch(/init\(\)[\s\S]{0,600}getSetting\(db, FONT_SCALE_KEY\)/);
-  });
-
-  it('图表是 canvas，显式接了档位（否则界面字变大而图里字不变）', () => {
-    // glob 的键相对本文件：src/lib/chart.ts 在这里是 '../chart.ts'，所以按文件名取
-    const chart = pick('chart.ts');
-    expect(chart).toContain('currentFontScale');
-    expect(chart).toContain('--rc-font-scale');
-    expect(chart).toContain('MutationObserver');
   });
 
   it('状态栏显示当前档位，用户能看见自己在哪一档', () => {
@@ -212,24 +201,14 @@ describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
   });
 });
 
-describe('视图页签只有一份定义（导入改按钮后：八个视图）', () => {
+describe('视图页签只有一份定义（六个视图）', () => {
   it('视图、顺序稳定、分组齐全且菜单不缺页', () => {
-    // 柱状图（chart）排在三维模型（column）之后：两个都是"查看"，顺序即 Ctrl+数字 的顺序
-    expect(VIEW_TABS).toHaveLength(9);
-    expect(VIEW_ORDER).toEqual([
-      'runs',
-      'segments',
-      'column',
-      'chart',
-      'stats',
-      'report',
-      'section',
-      'settings',
-      'manual',
-    ]);
+    // 顺序即 Ctrl+数字 的顺序
+    expect(VIEW_TABS).toHaveLength(6);
+    expect(VIEW_ORDER).toEqual(['runs', 'segments', 'stats', 'report', 'settings', 'manual']);
     expect(VIEW_TABS.map((v) => viewMeta(v.key).key)).toEqual(VIEW_ORDER);
     expect(VIEW_MENU_GROUPS.map((g) => g.group)).toEqual(['查看', '配置']);
-    expect(VIEW_MENU_GROUPS.reduce((n, g) => n + g.items.length, 0)).toBe(9);
+    expect(VIEW_MENU_GROUPS.reduce((n, g) => n + g.items.length, 0)).toBe(6);
   });
 
   it('每个视图都有图标、够长的说明与分组，图标真的存在', () => {
@@ -244,10 +223,10 @@ describe('视图页签只有一份定义（导入改按钮后：八个视图）'
 
   it('组页签合并：每个键有唯一归属、组组有默认页、视图一个不丢（导入改按钮不丢功能——见 mcpContract 的 import 映射用例）', () => {
     // 顶部四组（顺序即顶部页签顺序）
-    expect(TOP_TABS.map((t) => t.key)).toEqual(['data', 'graphics', 'deliverables', 'settings']);
-    // 视图键 → 组归属：全部有、恰好 4 组
+    expect(TOP_TABS.map((t) => t.key)).toEqual(['data', 'deliverables', 'settings']);
+    // 视图键 → 组归属：全部有、恰好 3 组
     for (const v of VIEW_TABS) expect(TOP_OF[v.key]).toBeTruthy();
-    expect(new Set(VIEW_TABS.map((v) => v.topGroup)).size).toBe(4);
+    expect(new Set(VIEW_TABS.map((v) => v.topGroup)).size).toBe(3);
     // 每组非空、默认子视图=组内第一个；组内成员的归属必须真的指向本组
     for (const t of TOP_TABS) {
       const subs = subViews(t.key);
@@ -256,7 +235,7 @@ describe('视图页签只有一份定义（导入改按钮后：八个视图）'
       for (const s of subs) expect(s.topGroup).toBe(t.key);
     }
     // 键在组并集里一个都不能丢（合并≠删除）
-    expect(TOP_TABS.reduce((n, t) => n + subViews(t.key).length, 0)).toBe(9);
+    expect(TOP_TABS.reduce((n, t) => n + subViews(t.key).length, 0)).toBe(6);
     // 顶层组的图标/名称/说明也得齐（顶部页签是给人看的，不是内部占位）
     for (const t of TOP_TABS) {
       expect(hasIcon(t.icon)).toBe(true);
@@ -326,18 +305,12 @@ describe('状态色语义：同一件事在徽标、行、标签页上是同一�
 
   it('视图里的成段红黄提示已换成状态令牌类，不再手写 bg-red-50 / bg-amber-50', () => {
     // 这类硬编码色不会报错，只会让"浅灰工程风"慢慢退化成满屏报警色，所以机检住
-    for (const suffix of [
-      'views/SegmentsView.tsx',
-      'components/ImportFlow.tsx',
-      'views/ColumnChartView.tsx',
-      'views/ReportView.tsx',
-      'views/SectionView.tsx',
-    ]) {
+    for (const suffix of ['views/SegmentsView.tsx', 'components/ImportFlow.tsx', 'views/ReportView.tsx']) {
       const text = pickShell(suffix);
       expect(text).not.toMatch(/bg-red-50|bg-amber-50|border-red-300|border-amber-(2|3)00/);
     }
-    // 柱状图、成果表、剖面图走同一套外壳约定（工具条 + 软件内提示条 + 空态引导），不允许自成一套观感
-    for (const view of ['views/ColumnChartView.tsx', 'views/ReportView.tsx', 'views/SectionView.tsx']) {
+    // 成果表走同一套外壳约定（工具条 + 软件内提示条 + 空态引导），不允许自成一套观感
+    for (const view of ['views/ReportView.tsx']) {
       expect(pickShell(view)).toContain('rc-toolbar');
       expect(pickShell(view)).toContain('Banner');
       expect(pickShell(view)).toContain('EmptyState');
@@ -345,14 +318,9 @@ describe('状态色语义：同一件事在徽标、行、标签页上是同一�
     // 成果表不许开"缩放为一页宽"（列多压一页字会糊），也不许逐孔查分段（N+1）
     expect(pick('views/ReportView.tsx')).toContain('listProjectSegments');
     expect(pick('engine/reportExport.ts')).not.toMatch(/fitToPage:\s*true/);
-    // 剖面图：不许逐孔查分段；"不做地层推断"这句必须真的写在界面上，而不只是注释里
-    expect(pick('views/SectionView.tsx')).toContain('listProjectSegments');
-    expect(pickView('views/SectionView.tsx', 'views/section/')).toContain('人工圈定');
-    expect(pick('engine/sectionModel.ts')).not.toMatch(/插值补|补一段|interp/);
     expect(pick('views/SegmentsView.tsx')).toContain('Banner');
     expect(pick('views/SegmentsView.tsx')).toContain('Flag');
     expect(pick('components/ImportFlow.tsx')).toContain('rc-notice');
-    expect(pick('views/Borehole3DView.tsx')).toContain('rc-toolbar');
     expect(pickView('views/SettingsView.tsx', 'views/settings/')).toContain('rc-card');
   });
 });

@@ -58,11 +58,6 @@ export async function deleteProject(db: Sql, id: number): Promise<void> {
       query: 'DELETE FROM import_batches WHERE borehole_id IN (SELECT id FROM boreholes WHERE project_id = ?1)',
       values: [id],
     },
-    {
-      query: 'DELETE FROM profile_boundaries WHERE line_id IN (SELECT id FROM profile_lines WHERE project_id = ?1)',
-      values: [id],
-    },
-    { query: 'DELETE FROM profile_lines WHERE project_id = ?1', values: [id] },
     { query: 'DELETE FROM boreholes WHERE project_id = ?1', values: [id] },
     { query: 'DELETE FROM projects WHERE id = ?1', values: [id] },
   ]);

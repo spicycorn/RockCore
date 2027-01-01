@@ -1,8 +1,5 @@
 /**
- * 视图导航元数据的唯一来源（计划 12·S3 立，计划 5·S4 加柱状图，计划 6·S6 加成果表，计划 7·S4 加剖面图）：
- * 标签页、视图菜单、面包屑都从这里取，
- * 不再各处手写一遍六元组——以前 App.tsx 里 Tabs 与「视图」菜单各有一份，
- * 加一个视图要改两处，漏一处就出现"菜单里有、标签页没有"。
+ * 视图导航元数据的唯一来源：标签页、视图菜单、面包屑都从这里取，不在各处手写第二份。
  *
  * 顶部一排按"同类合并"显示，组内用子标签条切换。三条铁律：
  * ① VIEW_TABS 的键与顺序是 Ctrl+数字 与 MCP ui_navigate 的契约真源，改动必须同步演练 KEYS 与守卫；
@@ -23,12 +20,12 @@ export interface ViewMeta {
   hint: string;
   /** 分组：菜单按组分隔，也用于面包屑 */
   group: '录入' | '查看' | '配置';
-  /** 顶层页签归属：九个子视图按"同类合并"分到五组；每个 key 恰好属于一组 */
+  /** 顶层页签归属：每个视图恰好属于一组 */
   topGroup: TopGroupKey;
 }
 
-/** 顶层五组的键（顺序即顶部页签顺序） */
-export type TopGroupKey = 'data' | 'graphics' | 'deliverables' | 'settings';
+/** 顶层组的键（顺序即顶部页签顺序） */
+export type TopGroupKey = 'data' | 'deliverables' | 'settings';
 
 export interface TopTabMeta {
   key: TopGroupKey;
@@ -37,10 +34,9 @@ export interface TopTabMeta {
   hint: string;
 }
 
-/** 顶部一排：数据｜图件｜统计与成果｜设置（导入改左栏按钮，重测 Q1=A） */
+/** 顶部一排：数据｜统计与成果｜设置（导入走左栏按钮） */
 export const TOP_TABS: TopTabMeta[] = [
   { key: 'data', label: '数据', icon: 'runs', hint: '回次明细（只读追数）与分段围岩分类（编辑重算）' },
-  { key: 'graphics', label: '图件', icon: 'chart', hint: '标准柱状图 / 多孔剖面图 / 三维模型与平面布置图' },
   {
     key: 'deliverables',
     label: '统计与成果',
@@ -55,7 +51,7 @@ export const TOP_TABS: TopTabMeta[] = [
   },
 ];
 
-/** 顺序即标签页顺序 = Ctrl+1..9 的顺序 */
+/** 顺序即标签页顺序 = Ctrl+数字 的顺序 */
 export const VIEW_TABS: ViewMeta[] = [
   {
     key: 'runs',
@@ -74,22 +70,6 @@ export const VIEW_TABS: ViewMeta[] = [
     hint: '逐段补齐表 F.0.2 参数，围岩类别实时重算，Ctrl+S 保存',
   },
   {
-    key: 'column',
-    label: '三维模型',
-    icon: 'model3d',
-    group: '查看',
-    topGroup: 'graphics',
-    hint: '多孔按孔口坐标与孔向排布，按围岩类别着色；可切平面布置图、导出 DXF',
-  },
-  {
-    key: 'chart',
-    label: '柱状图',
-    icon: 'chart',
-    group: '查看',
-    topGroup: 'graphics',
-    hint: '单孔标准柱状图：深度轴、围岩类别与完整程度色带、RQD 折线、分段标注；A4/A3 分页打印与 SVG/PNG 导出',
-  },
-  {
     key: 'stats',
     label: '统计',
     icon: 'stats',
@@ -106,14 +86,6 @@ export const VIEW_TABS: ViewMeta[] = [
     hint: '一键出《钻孔围岩分类分段成果表》：本孔或全项目，A4 横向预览可打印，导出带占比与口径说明的三表 Excel',
   },
   {
-    key: 'section',
-    label: '剖面图',
-    icon: 'section',
-    group: '查看',
-    topGroup: 'graphics',
-    hint: '画一条剖面线，把沿线钻孔按里程与高程铺成剖面；地层界线由人工圈定，软件不做地层推断',
-  },
-  {
     key: 'settings',
     label: '设置',
     icon: 'settings',
@@ -127,7 +99,7 @@ export const VIEW_TABS: ViewMeta[] = [
     icon: 'manual',
     group: '配置',
     topGroup: 'settings',
-    hint: '内置使用说明书：快速上手、现场导入、判定、图件、备份、AI 接入与常见问题',
+    hint: '内置使用说明书：快速上手、现场导入、判定、成果表、备份、AI 接入与常见问题',
   },
 ];
 
@@ -147,7 +119,7 @@ export function subViews(top: TopGroupKey): ViewMeta[] {
 /** 点顶层页签落哪：该组第一个视图 */
 export function defaultViewOf(top: TopGroupKey): TabKey {
   const first = subViews(top)[0];
-  if (!first) throw new Error(`顶层组「${top}」没有成员视图——九键归属漏了`);
+  if (!first) throw new Error(`顶层组「${top}」没有成员视图——键归属漏了`);
   return first.key;
 }
 

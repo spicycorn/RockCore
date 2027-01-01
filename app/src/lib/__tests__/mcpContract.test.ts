@@ -21,7 +21,6 @@ function freshState() {
     activeTab: 'segments',
     projectId: 7,
     boreholeId: 3,
-    profileLineId: 11,
     busy: null,
     dataLoading: false,
     fontScale: 1,
@@ -31,8 +30,6 @@ function freshState() {
     batches: [],
     runStats: [],
     runStatsCount: 0,
-    profileLines: [{ id: 11, name: 'K12 剖面' }],
-    profileBoundaries: [{ id: 61, kind: 'line', points: [], note: '' }],
     dbStatus: { dbPath: 'x.db', holes: 1, segments: 1, lastBackupAt: null },
     db: {},
     config: { thresholds: { caveAxisAngleThreshold: 30 } },
@@ -64,16 +61,9 @@ function freshState() {
     })),
     commitImport: fn(),
     commitBatch: fn(),
-    refreshProfileLines: fn(),
-    selectProfileLine: fn(),
-    saveProfileLine: vi.fn(async () => 77),
-    saveProfileBoundary: vi.fn(async () => 78),
-    refreshProfileBoundaries: fn(),
     setFontScale: fn(),
     removeProject: fn(),
     removeBorehole: fn(),
-    removeProfileLine: fn(),
-    removeProfileBoundary: fn(),
   });
 }
 freshState();
@@ -158,53 +148,6 @@ vi.mock('../../engine/reportModel', () => ({
 vi.mock('../../engine/reportExport', () => ({
   buildReportWorkbook: vi.fn(async () => new Uint8Array([1, 2, 3])),
 }));
-// 柱状图导出依赖屏幕上真实渲染的页面节点：这里用假的取页器替身，
-// 但断言仍要求 MCP 走 lib/columnChartExport 这两个共用写出函数（与界面同一份）。
-vi.mock('../columnChartExport', () => ({
-  columnChartPageSource: vi.fn(() => ({
-    pages: () => [{}, {}] as never[],
-    paper: () => ({ wMm: 297, hMm: 210 }),
-    fileName: (ext: string) => `柱状图.${ext}`,
-  })),
-  writeColumnChartSvg: vi.fn(async () => ({ pages: 2, bytes: 7 })),
-  writeColumnChartPng: vi.fn(async () => ({ files: ['柱状图_1.png'], dpi: 300 })),
-}));
-// 剖面导出同理：假场景替身 + 断言走 lib/sectionExport 的共用写出函数
-vi.mock('../sectionExport', () => ({
-  sectionScene: vi.fn(() => ({
-    svg: () => ({}) as never,
-    model: () =>
-      ({ holes: [{}], boundaries: [], line: { name: 'K12 剖面' }, datum: { elevationM: 100 }, notes: [] }) as never,
-    size: () => ({ w: 1200, h: 600 }),
-  })),
-  writeSectionDxf: vi.fn(async () => ({ bytes: 10, holes: 1, boundaries: 0 })),
-  writeSectionSvg: vi.fn(async () => ({ bytes: 11 })),
-  writeSectionPng: vi.fn(async () => ({ bytes: 12, dpi: 300 })),
-}));
-// 三维导出同理：假场景替身（孔模型 + 当前帧字节），断言走 lib/borehole3dExport 的共用写出函数
-vi.mock('../borehole3dExport', () => ({
-  borehole3dScene: vi.fn(() => ({
-    // 装配口径在视图里，这里只给一个形状正确的假装配结果，验证「MCP 用的就是这个场景槽交出来的东西」
-    dxfHoles: () =>
-      [
-        {
-          number: 'ZK3',
-          orificeX: 1,
-          orificeY: 2,
-          orificeElevation: 3,
-          azimuth: 90,
-          zenith: 90,
-          totalDepth: 10,
-          segments: [],
-        },
-      ] as never[],
-    pngBytes: () => new Uint8Array([1, 2, 3]),
-    fileName: (kind: string) => `三维.${kind}`,
-  })),
-  writeBorehole3dDxf: vi.fn(async () => ({ bytes: 20, holes: 1 })),
-  writeBorehole3dPng: vi.fn(async () => ({ bytes: 21 })),
-}));
-
 const invokeMock = vi.fn(async (..._a: unknown[]) => undefined);
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (a: string, b: unknown) => invokeMock(a, b),
@@ -244,9 +187,6 @@ import { buildReportWorkbook } from '../../engine/reportExport';
 import { buildReportModel } from '../../engine/reportModel';
 import { listFilesInDir, readFileBytes, stageRestore, verifyBackup, writeFileBytes } from '../tauri';
 import { healthBlocker } from '../backup';
-import { columnChartPageSource, writeColumnChartPng, writeColumnChartSvg } from '../columnChartExport';
-import { sectionScene, writeSectionDxf, writeSectionPng, writeSectionSvg } from '../sectionExport';
-import { borehole3dScene, writeBorehole3dDxf, writeBorehole3dPng } from '../borehole3dExport';
 import { buildIssueList } from '../../engine/excelImport';
 
 /** 每条工具 → 期望被调用的那个界面同款函数（这才是「不复制业务逻辑」的证据） */
@@ -295,21 +235,6 @@ const CASES: Array<{
   { name: 'import_preview', args: { filePath: 'C:/x/a.xlsx' }, expect: 'previewFile' },
   { name: 'import_commit', args: { filePath: 'C:/x/a.xlsx' }, expect: 'commitImport' },
   { name: 'import_batch_commit', args: { items: [{ a: 1 }] }, expect: 'commitBatch' },
-  { name: 'section_lines_refresh', args: {}, expect: 'refreshProfileLines' },
-  { name: 'section_boundaries_refresh', args: {}, expect: 'refreshProfileBoundaries' },
-  { name: 'section_select', args: { lineId: 11 }, expect: 'selectProfileLine' },
-  {
-    name: 'section_save',
-    args: {
-      kind: 'line',
-      name: 'K13',
-      points: [
-        { x: 1, y: 2 },
-        { x: 3, y: 4 },
-      ],
-    },
-    expect: 'saveProfileLine',
-  },
   {
     name: 'stats_export_excel',
     args: { destPath: 'C:/out/成果表.xlsx', scope: 'project' },
@@ -317,19 +242,8 @@ const CASES: Array<{
   },
   { name: 'stats_export_csv', args: { destPath: 'C:/out/成果表.csv', scope: 'hole' }, expectLib: 'writeSegmentExport' },
   { name: 'report_export_excel', args: { destPath: 'C:/out/报表.xlsx' }, expectLib: 'buildReportWorkbook' },
-  { name: 'column_chart_export_svg', args: { destPath: 'C:/o/柱状图.svg' }, expectLib: 'writeColumnChartSvg' },
-  {
-    name: 'column_chart_export_png',
-    args: { destPath: 'C:/o/柱状图.png', dpi: 200 },
-    expectLib: 'writeColumnChartPng',
-  },
-  { name: 'section_export_dxf', args: { destPath: 'C:/o/剖面.dxf' }, expectLib: 'writeSectionDxf' },
-  { name: 'section_export_svg', args: { destPath: 'C:/o/剖面.svg' }, expectLib: 'writeSectionSvg' },
-  { name: 'section_export_png', args: { destPath: 'C:/o/剖面.png', dpi: 150 }, expectLib: 'writeSectionPng' },
   { name: 'project_delete', args: { projectId: 7, expectName: '测试工点' }, expect: 'removeProject' },
   { name: 'borehole_delete', args: { boreholeId: 3, expectNumber: 'ZK3' }, expect: 'removeBorehole' },
-  { name: 'section_line_delete', args: { lineId: 11, expectName: 'K12 剖面' }, expect: 'removeProfileLine' },
-  { name: 'section_boundary_delete', args: { boundaryId: 61, expectKind: 'line' }, expect: 'removeProfileBoundary' },
   { name: 'batch_attach_preview', args: { dir: 'C:/o/照片' }, expectLib: 'listFilesInDir' },
   {
     name: 'batch_import_issues_export',
@@ -366,8 +280,6 @@ const CASES: Array<{
   { name: 'backup_list', args: {}, expectLib: 'listFilesInDir' },
   { name: 'backup_restore', args: { srcPath: 'C:/x/rockcore-1.db' }, expectLib: 'stageRestore' },
   { name: 'prefs_update', args: { key: 'reportRowsPerPage', value: 30 }, expectLib: 'setSetting' },
-  { name: 'borehole3d_export_dxf', args: { destPath: 'C:/o/三维.dxf' }, expectLib: 'writeBorehole3dDxf' },
-  { name: 'borehole3d_export_png', args: { destPath: 'C:/o/三维.png' }, expectLib: 'writeBorehole3dPng' },
   { name: 'settings_font_scale', args: { ratio: 1.15 }, expect: 'setFontScale' },
 ];
 
@@ -409,13 +321,6 @@ describe('控制类注册表逐条可行性', () => {
         expect(buildReportWorkbook).toHaveBeenCalled();
         expect(writeFileBytes).toHaveBeenCalled();
       }
-      if (c.expectLib === 'writeColumnChartSvg') expect(writeColumnChartSvg).toHaveBeenCalled();
-      if (c.expectLib === 'writeColumnChartPng') expect(writeColumnChartPng).toHaveBeenCalled();
-      if (c.expectLib === 'writeSectionDxf') expect(writeSectionDxf).toHaveBeenCalled();
-      if (c.expectLib === 'writeSectionSvg') expect(writeSectionSvg).toHaveBeenCalled();
-      if (c.expectLib === 'writeSectionPng') expect(writeSectionPng).toHaveBeenCalled();
-      if (c.expectLib === 'writeBorehole3dDxf') expect(writeBorehole3dDxf).toHaveBeenCalled();
-      if (c.expectLib === 'writeBorehole3dPng') expect(writeBorehole3dPng).toHaveBeenCalled();
       if (c.expectLib === 'setSetting') expect(setSetting).toHaveBeenCalled();
       if (c.expectLib === 'listFilesInDir') expect(listFilesInDir).toHaveBeenCalled();
       if (c.expectLib === 'stageRestore') expect(stageRestore).toHaveBeenCalled();
@@ -438,23 +343,6 @@ describe('控制类注册表逐条可行性', () => {
     expect(listProjectSegments).not.toHaveBeenCalled();
     await csv.run({ destPath: 'C:/o/b.csv', scope: 'project' });
     expect(listProjectSegments).toHaveBeenCalledTimes(1);
-  });
-
-  it('section_save 回传刚保存的 id；没存进库不许报成功（重测 R-03/R-04）', async () => {
-    const op = CONTROL_OPS.find((o) => o.name === 'section_save')!;
-    const bk = (op.inputSchema as { properties: Record<string, { enum?: string[] }> }).properties.boundaryKind;
-    expect(bk.enum).toEqual(['polyline', 'polygon']); // 与 DB CHECK 同源，非法值到不了 run()
-    const pts = [
-      { x: 0, y: 1 },
-      { x: 5, y: 2 },
-    ];
-    expect(await op.run({ kind: 'line', name: 'K1', points: pts })).toEqual({ kind: 'line', profileLineId: 77 });
-    expect(await op.run({ kind: 'boundary', boundaryKind: 'polygon', points: pts })).toEqual({
-      kind: 'boundary',
-      profileBoundaryId: 78,
-    });
-    state.saveProfileLine = vi.fn(async () => null);
-    await expect(op.run({ kind: 'line', name: 'K2', points: pts })).rejects.toThrow(/没存进去/);
   });
 
   it('ui_navigate import＝打开导入流程而不是页签（重测 Q1=A 兼容别名）', async () => {
@@ -584,57 +472,16 @@ it('每条注册表工具都有一条以它名字命名的可行性用例', () =
     ).toBe(true);
   }
 });
-it('柱状图没在界面上渲染时，导出必须报明确错误（不能写个空文件冒充成功）', async () => {
-  // 每次调用只消耗一个 Once，两个工具各调一次 → 必须给两次都铺上 null
-  vi.mocked(columnChartPageSource).mockReturnValueOnce(null).mockReturnValueOnce(null);
-  const svg = CONTROL_OPS.find((o) => o.name === 'column_chart_export_svg')!;
-  const png = CONTROL_OPS.find((o) => o.name === 'column_chart_export_png')!;
-  // 断言用「调用次数前后不变」，不是先 clear 再断言没调用（那种写法永远为真，等于没断言）
-  const beforeSvg = vi.mocked(writeColumnChartSvg).mock.calls.length;
-  const beforePng = vi.mocked(writeColumnChartPng).mock.calls.length;
-  await expect(svg.run({ destPath: 'C:/o/a.svg' })).rejects.toThrow(/柱状图/);
-  await expect(png.run({ destPath: 'C:/o/a.png' })).rejects.toThrow(/柱状图/);
-  expect(vi.mocked(writeColumnChartSvg).mock.calls.length).toBe(beforeSvg);
-  expect(vi.mocked(writeColumnChartPng).mock.calls.length).toBe(beforePng);
-});
-it('剖面没在界面上显示时，三个导出都必须抛错且不写文件', async () => {
-  const dxf = CONTROL_OPS.find((o) => o.name === 'section_export_dxf')!;
-  const svg = CONTROL_OPS.find((o) => o.name === 'section_export_svg')!;
-  const png = CONTROL_OPS.find((o) => o.name === 'section_export_png')!;
-  const before = {
-    dxf: vi.mocked(writeSectionDxf).mock.calls.length,
-    svg: vi.mocked(writeSectionSvg).mock.calls.length,
-    png: vi.mocked(writeSectionPng).mock.calls.length,
-  };
-  vi.mocked(sectionScene).mockReturnValueOnce(null).mockReturnValueOnce(null).mockReturnValueOnce(null);
-  await expect(dxf.run({ destPath: 'C:/o/a.dxf' })).rejects.toThrow(/剖面/);
-  await expect(svg.run({ destPath: 'C:/o/a.svg' })).rejects.toThrow(/剖面/);
-  await expect(png.run({ destPath: 'C:/o/a.png' })).rejects.toThrow(/剖面/);
-  expect(vi.mocked(writeSectionDxf).mock.calls.length).toBe(before.dxf);
-  expect(vi.mocked(writeSectionSvg).mock.calls.length).toBe(before.svg);
-  expect(vi.mocked(writeSectionPng).mock.calls.length).toBe(before.png);
-});
 
 it('ui_navigate 传不认识的视图名必须抛错（否则 setTab 安静不切，后面导出会拿错视图）', async () => {
   const nav = CONTROL_OPS.find((o) => o.name === 'ui_navigate')!;
   mockOf('setTab').mockClear();
   await expect(nav.run({ view: 'no_such_view' })).rejects.toThrow(/未知视图/);
   expect(mockOf('setTab')).not.toHaveBeenCalled();
-  await nav.run({ view: 'column' });
-  expect(mockOf('setTab')).toHaveBeenCalledWith('column');
+  await nav.run({ view: 'report' });
+  expect(mockOf('setTab')).toHaveBeenCalledWith('report');
 });
 
-it('三维没在界面上显示时，两条导出都必须抛错且不写文件', async () => {
-  const dxf = CONTROL_OPS.find((o) => o.name === 'borehole3d_export_dxf')!;
-  const png = CONTROL_OPS.find((o) => o.name === 'borehole3d_export_png')!;
-  const beforeDxf = vi.mocked(writeBorehole3dDxf).mock.calls.length;
-  const beforePng = vi.mocked(writeBorehole3dPng).mock.calls.length;
-  vi.mocked(borehole3dScene).mockReturnValueOnce(null).mockReturnValueOnce(null);
-  await expect(dxf.run({ destPath: 'C:/o/a.dxf' })).rejects.toThrow(/三维/);
-  await expect(png.run({ destPath: 'C:/o/a.png' })).rejects.toThrow(/三维/);
-  expect(vi.mocked(writeBorehole3dDxf).mock.calls.length).toBe(beforeDxf);
-  expect(vi.mocked(writeBorehole3dPng).mock.calls.length).toBe(beforePng);
-});
 it('判定口径类的键必须被拒绝（prefs_update 只认界面偏好白名单，不是配置后门）', async () => {
   const op = CONTROL_OPS.find((o) => o.name === 'prefs_update')!;
   const before = vi.mocked(setSetting).mock.calls.length;
@@ -657,8 +504,6 @@ it('删除类必须做名称二次核对：对不上就中止，且删除函数�
   const cases: Array<[string, Record<string, unknown>, string]> = [
     ['project_delete', { projectId: 7, expectName: '别的项目' }, 'removeProject'],
     ['borehole_delete', { boreholeId: 3, expectNumber: 'ZK99' }, 'removeBorehole'],
-    ['section_line_delete', { lineId: 11, expectName: '画错的剖面' }, 'removeProfileLine'],
-    ['section_boundary_delete', { boundaryId: 61, expectKind: 'polygon' }, 'removeProfileBoundary'],
   ];
   for (const [name, args, key] of cases) {
     const op = CONTROL_OPS.find((o) => o.name === name)!;

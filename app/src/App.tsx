@@ -31,18 +31,15 @@ import { Sidebar } from './components/Sidebar';
 import { ImportFlowHost, startImport, useGlobalDrop } from './components/ImportFlow';
 
 // ── 视图全部懒加载（计划 14·S3）───────────────────────────────────────────
-// 九个视图原本全在首屏 chunk 里，连带把 three（三维）、echarts（图表）、exceljs（读写表）
-// 一起拖下来，产物是一个 2.6MB 的单体。改成懒加载后：首屏只下载外壳 + 当前视图，
+// 视图全在首屏 chunk 里会连带把 exceljs（读写表）这类重组件拖下来，产物是一个大单体。
+// 改成懒加载后：首屏只下载外壳 + 当前视图，
 // 重组件切到那个视图才拉；配合 vite.config.ts 的 manualChunks，浏览器缓存也才有效
-// （改业务代码不会让用户重下一遍 three）。
+// （改业务代码不会让用户重下一遍重组件）。
 // fallback 必须是骨架屏：懒加载边界没有兜底就会整片白屏，用户以为软件卡死。
 const RunStatsView = lazy(() => import('./views/RunStatsView').then((m) => ({ default: m.RunStatsView })));
 const SegmentsView = lazy(() => import('./views/SegmentsView').then((m) => ({ default: m.SegmentsView })));
-const Borehole3DView = lazy(() => import('./views/Borehole3DView').then((m) => ({ default: m.Borehole3DView })));
-const ColumnChartView = lazy(() => import('./views/ColumnChartView').then((m) => ({ default: m.ColumnChartView })));
 const StatsView = lazy(() => import('./views/StatsView').then((m) => ({ default: m.StatsView })));
 const ReportView = lazy(() => import('./views/ReportView').then((m) => ({ default: m.ReportView })));
-const SectionView = lazy(() => import('./views/SectionView').then((m) => ({ default: m.SectionView })));
 const SettingsView = lazy(() => import('./views/SettingsView').then((m) => ({ default: m.SettingsView })));
 const ManualView = lazy(() => import('./views/ManualView').then((m) => ({ default: m.ManualView })));
 
@@ -344,11 +341,8 @@ export default function App() {
               <Suspense fallback={<ViewSkeleton />}>
                 {activeTab === 'runs' && <RunStatsView />}
                 {activeTab === 'segments' && <SegmentsView />}
-                {activeTab === 'column' && <Borehole3DView />}
-                {activeTab === 'chart' && <ColumnChartView />}
                 {activeTab === 'stats' && <StatsView />}
                 {activeTab === 'report' && <ReportView />}
-                {activeTab === 'section' && <SectionView />}
                 {activeTab === 'settings' && <SettingsView />}
                 {activeTab === 'manual' && <ManualView />}
               </Suspense>

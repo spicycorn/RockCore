@@ -633,8 +633,8 @@ describe('regradeAutoIntegrity：一键重算', () => {
   });
 });
 
-describe('溯源列与报表抬头列的迁移（只加列，不改语义）', () => {
-  it('v5 旧库一路升到当前版本：只发幂等 ADD COLUMN，没有任何 DROP / RENAME / 改类型', async () => {
+describe('溯源列、抬头列与已退出表的迁移（加列的可空性有讲究，删表只删已退出的那两张）', () => {
+  it('v5 旧库一路升到当前版本：只发幂等 ADD COLUMN，删除只有剖面两张表，没有 RENAME / 改类型', async () => {
     const statements: string[] = [];
     let writtenVersion = 0;
     await ensureSchema(
@@ -654,12 +654,17 @@ describe('溯源列与报表抬头列的迁移（只加列，不改语义）', (
       "ALTER TABLE projects ADD COLUMN reviewer TEXT NOT NULL DEFAULT ''",
       'ALTER TABLE segments ADD COLUMN f02_profile TEXT',
     ]);
-    expect(statements.join(' ')).not.toMatch(/DROP|RENAME|MODIFY COLUMN/i);
+    // 删除面收窄到"已退出的两张表"：多一张、少一张、或者动到改名与改类型，都算事故
+    expect(statements.filter((s) => /DROP TABLE/.test(s))).toEqual([
+      'DROP TABLE IF EXISTS profile_boundaries',
+      'DROP TABLE IF EXISTS profile_lines',
+    ]);
+    expect(statements.join(' ')).not.toMatch(/RENAME|MODIFY COLUMN|DROP COLUMN|DROP DATABASE/i);
     // 抬头三列必须 NOT NULL DEFAULT ''：默认值写错的话，旧库那些行在报表里会变成第三种含义
     const header = alters.filter((s) => /ALTER TABLE projects/.test(s));
     expect(header).toHaveLength(3);
     expect(header.every((s) => /NOT NULL DEFAULT ''/.test(s))).toBe(true);
-    // v9 的溯源列正好相反：必须**可空、无默认**。改造前判的段就该是 NULL，
+    // 溯源列正好相反：必须**可空、无默认**。改造前判的段就该是 NULL，
     // 给个默认值等于替所有历史数据谎称"当时用的是某套方案"。
     const f02 = alters.filter((s) => /f02_profile/.test(s));
     expect(f02).toEqual(['ALTER TABLE segments ADD COLUMN f02_profile TEXT']);

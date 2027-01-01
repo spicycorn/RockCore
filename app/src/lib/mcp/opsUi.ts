@@ -6,7 +6,6 @@ import { invoke } from '@tauri-apps/api/core';
 import { useApp } from '../../store/app';
 import { REPORT_ROWS_PER_PAGE_KEY, parseReportRowsPerPage } from '../../engine/reportModel';
 import { setSetting } from '../../db';
-import { SECTION_RADIUS_KEY, parseSectionRadius } from '../../engine/sectionModel';
 import { STATS_HINT_HOLES_KEY, parseHintHoles } from '../../engine/statsModel';
 import { VIEW_ORDER } from '../views';
 import { num, obj, str } from './support';
@@ -21,13 +20,11 @@ export function snapshot() {
     activeTab: s.activeTab,
     projectId: s.projectId,
     boreholeId: s.boreholeId,
-    profileLineId: s.profileLineId,
     busy: s.busy,
     dataLoading: s.dataLoading,
     projects: s.projects.length,
     boreholes: s.boreholes.length,
     segments: s.segments.length,
-    profileLines: s.profileLines.length,
     fontScale: s.fontScale,
     dbStatus: s.dbStatus
       ? {
@@ -58,11 +55,6 @@ export async function updatePref(key: string, value: unknown) {
       await setSetting(s.db, REPORT_ROWS_PER_PAGE_KEY, String(v));
       return { key, value: v };
     }
-    case 'sectionRadius': {
-      const v = parseSectionRadius(raw);
-      await setSetting(s.db, SECTION_RADIUS_KEY, String(v));
-      return { key, value: v };
-    }
     case 'statsHintHoles': {
       const v = parseHintHoles(raw);
       const n = Array.isArray(v) ? v.length : Number(v);
@@ -81,7 +73,7 @@ export const UI_OPS: ControlOp[] = [
   {
     name: 'ui_state',
     description:
-      '读取界面当前状态：权限档、页签、当前项目/钻孔/剖面线、是否忙碌、库与备份概况。控制类调用后用它的回读证明生效。说法：「现在界面上停在哪个孔」「刚才那步生效了吗」',
+      '读取界面当前状态：权限档、页签、当前项目与钻孔、是否忙碌、库与备份概况。控制类调用后用它的回读证明生效。说法：「现在界面上停在哪个孔」「刚才那步生效了吗」',
     inputSchema: obj({}),
     requiredMode: 'read',
     run: async () => {
@@ -93,10 +85,9 @@ export const UI_OPS: ControlOp[] = [
   {
     name: 'ui_navigate',
     description:
-      '切换主视图。说法：「切到分段界面」「打开三维」「跳到报表」。view 取值：' +
-      'runs＝回次、segments＝分段、column＝三维模型/平面、chart＝柱状图、stats＝统计、' +
-      'report＝成果报表、section＝剖面图、settings＝设置、manual＝内置说明书。' +
-      '注意 column 是三维、chart 才是柱状图，别搞反；import 保留为兼容别名＝直接打开导入文件选择',
+      '切换主视图。说法：「切到分段界面」「跳到报表」。view 取值：' +
+      'runs＝回次明细、segments＝分段与围岩分类、stats＝统计、report＝成果报表、' +
+      'settings＝设置、manual＝内置说明书；import 保留为兼容别名＝直接打开导入文件选择',
     inputSchema: obj({ view: str('目标视图名') }, ['view']),
     requiredMode: 'read',
     run: async ({ view }: { view: string }) => {
@@ -120,14 +111,14 @@ export const UI_OPS: ControlOp[] = [
   {
     name: 'prefs_update',
     description:
-      '改一个**界面偏好**（不是判定口径）。key 只接受这三项：reportRowsPerPage＝报表每页段数；' +
-      'sectionRadius＝剖面里孔的显示半径 m；statsHintHoles＝统计页提示用几个孔。' +
+      '改一个**界面偏好**（不是判定口径）。key 只接受这两项：reportRowsPerPage＝报表每页段数；' +
+      'statsHintHoles＝统计页提示用几个孔。' +
       '值会按界面同一套解析函数校验后才落库。**判定阈值、判级表、F0.2 规则一律改不动**（不在白名单里，服务端直接拒绝）。说法：「报表每页改成 30 段」',
     inputSchema: obj(
       {
         key: {
           type: 'string',
-          enum: ['reportRowsPerPage', 'sectionRadius', 'statsHintHoles'],
+          enum: ['reportRowsPerPage', 'statsHintHoles'],
           description: '偏好名（白名单，别的键一律拒绝）',
         },
         value: { type: ['string', 'number'], description: '新值；按界面同款解析函数校验' },
@@ -137,13 +128,8 @@ export const UI_OPS: ControlOp[] = [
     // 写的是库里的设置，所以按写类对待：需要 data 档且本会话已有成功备份（服务端判定）
     requiredMode: 'data',
     requiresBackup: true,
-    run: async ({
-      key,
-      value,
-    }: {
-      key: 'reportRowsPerPage' | 'sectionRadius' | 'statsHintHoles';
-      value: string | number;
-    }) => updatePref(String(key), value),
+    run: async ({ key, value }: { key: 'reportRowsPerPage' | 'statsHintHoles'; value: string | number }) =>
+      updatePref(String(key), value),
   },
 
   {

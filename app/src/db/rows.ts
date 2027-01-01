@@ -115,46 +115,6 @@ export interface ProjectInput {
   reviewer?: string;
 }
 
-// ---------------------------------------------------------------------------
-// 剖面线与人工圈定的地层界线（计划 7）
-//
-// 这两张表只存"人画出来的几何"。软件不做地层推断，所以每条线都带 created_at /
-// updated_at：图上任何一条界线都能说清是谁在哪一次画的，改过也留得下时间。
-// ---------------------------------------------------------------------------
-
-/**
- * 点。同一个形状用在两处，**坐标空间不同，别再混**：
- * · profile_lines.polyline_json：平面坐标（米），与 boreholes.orifice_x / orifice_y 同一系，
- *   它决定哪些孔进剖面、每孔里程多少；
- * · profile_boundaries.points_json：**剖面图坐标**——x = 沿剖面线的里程（米），
- *   y = 高程（米）。地层界线必须画在剖面上才有地质含义（横里程纵高程），
- *   在平面上圈一条线铺到剖面里只剩"某个里程有界"，深度信息是空的。
- */
-export interface ProfilePoint {
-  x: number;
-  y: number;
-}
-
-/** polyline = 一条分界折线（地层、风化界、断层面）；polygon = 圈定一块范围（风化囊、破碎带） */
-export type ProfileBoundaryKind = 'polyline' | 'polygon';
-export interface ProfileLineRow {
-  id: number;
-  project_id: number;
-  name: string;
-  polyline_json: string;
-  note: string;
-  created_at: string;
-  updated_at: string;
-}
-export interface ProfileBoundaryRow {
-  id: number;
-  line_id: number;
-  kind: string;
-  points_json: string;
-  note: string;
-  created_at: string;
-  updated_at: string;
-}
 export interface BoreholeInput {
   number: string;
   orifice_elevation: number | null;

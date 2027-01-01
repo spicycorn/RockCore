@@ -9,7 +9,7 @@ describe('内置说明书内容守卫（重测需求 4）', () => {
   it('章节键非空不撞车、章章有内容，AI 接入章必须在（docs 已删、这里是唯一去处）', () => {
     const keys = MANUAL.map((c) => c.key);
     expect(new Set(keys).size).toBe(keys.length);
-    for (const need of ['start', 'import', 'grade', 'drawings', 'data', 'ai', 'faq']) {
+    for (const need of ['start', 'import', 'grade', 'deliverables', 'data', 'ai', 'faq']) {
       expect(keys, `缺章节 ${need}`).toContain(need);
     }
     for (const c of MANUAL) {

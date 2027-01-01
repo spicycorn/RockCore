@@ -14,36 +14,9 @@
  */
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import view3d from '../../views/Borehole3DView.tsx?raw';
-import dxfEngine from '../dxfExport.ts?raw';
-
 /** 只声明用到的两个函数，避免把 any 带进断言 */
 type NodeFsLike = { readFileSync(path: string, encoding: string): string };
 type NodeUrlLike = { fileURLToPath(url: string | URL): string };
-
-describe('DXF 类别层名只有一份映射（台账 E12 的收口成果）', () => {
-  it('三维页不再自己定义 segLayer', () => {
-    expect(view3d).not.toMatch(/function\s+segLayer/);
-    expect(view3d).not.toMatch(/const\s+segLayer\s*=/);
-  });
-
-  it('三维页用的是引擎那份 sectionBandLayer（import 与调用点都在）', () => {
-    expect(view3d).toMatch(/import\s*\{[^}]*sectionBandLayer[^}]*\}\s*from\s*'\.\.\/engine\/dxfExport'/s);
-    expect(view3d).toMatch(/sectionBandLayer\(/);
-  });
-
-  it('引擎那一份确实导出 sectionBandLayer（唯一真源不许消失）', () => {
-    expect(dxfEngine).toMatch(/export function sectionBandLayer/);
-  });
-
-  it('不许再出现「rock_class - 1」这种 1 基写法（S1 修掉的错一档 bug）', () => {
-    // RockClass 是 0 基（Ⅰ=0…Ⅴ=4）。旧副本写成 [...][rock_class-1]，
-    // 让三维导出的类别图层整体低一档、Ⅰ类掉进 SEG_UNK，剖面导出却一直是对的。
-    expect(dxfEngine).toMatch(/SEG_UNK/);
-    expect(dxfEngine).not.toMatch(/rock_class\s*-\s*1/);
-    expect(view3d).not.toMatch(/rock_class\s*-\s*1/);
-  });
-});
 
 describe('打包与发布：手动出单个安装包，标签与 Release 由人操作（2026-12-19 定的新流程）', () => {
   let workflow = '';
@@ -252,10 +225,6 @@ describe('写动作统一刷新库级计数（重测 R-07 回归锁）', () => {
     const writeActions = [
       'saveProject',
       'removeProject',
-      'saveProfileLine',
-      'removeProfileLine',
-      'saveProfileBoundary',
-      'removeProfileBoundary',
       'saveBorehole',
       'applyTemplateParams',
       'createBoreholeFromTemplate',

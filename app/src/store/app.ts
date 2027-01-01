@@ -9,7 +9,6 @@ import { loadsSlice } from './loads';
 import { backupSlice } from './backup';
 import { create } from 'zustand';
 import { getSetting, setSetting } from '../db';
-import { askConfirmAsync } from '../components/ui';
 import { backupSettings, remindText, shouldRemindBackup, sizeWarnText } from '../lib/backup';
 import { dbSizes, isTauri } from '../lib/tauri';
 import {
@@ -28,12 +27,6 @@ import {
   updateBoreholeParams,
   updateProject,
   templateParamsToPatch,
-  createProfileBoundary,
-  createProfileLine,
-  deleteProfileBoundary,
-  deleteProfileLine,
-  updateProfileBoundary,
-  updateProfileLine,
 } from '../db';
 import { commitBatchItems } from '../db/batchImport';
 import { loadConfig, openDatabase } from '../db/database';
@@ -78,12 +71,6 @@ export const useApp = create<AppState>((set, get, store) => {
     boreholes: [],
 
     boreholeId: null,
-
-    profileLines: [],
-
-    profileLineId: null,
-
-    profileBoundaries: [],
 
     batches: [],
 
@@ -177,8 +164,7 @@ export const useApp = create<AppState>((set, get, store) => {
     },
 
     async selectProject(id) {
-      // 切项目：剖面线是项目级的，旧的线留在内存里会让平面图画出别的工程的线
-      set({ projectId: id, profileLines: [], profileLineId: null, profileBoundaries: [] });
+      set({ projectId: id });
       await get().refreshBoreholes();
     },
 
@@ -199,91 +185,6 @@ export const useApp = create<AppState>((set, get, store) => {
       if (!db) return;
       await deleteProject(db, id);
       await get().refreshProjects();
-      await afterWrite();
-    },
-
-    async selectProfileLine(id) {
-      set({ profileLineId: id });
-      await get().refreshProfileBoundaries();
-    },
-
-    async saveProfileLine(id, name, points, note) {
-      const db = get().db;
-      const { projectId } = get();
-      if (!db || projectId == null) {
-        get().toast('error', '先选择一个项目，再保存剖面线。');
-        return null;
-      }
-      if (points.length < 2) {
-        get().toast('error', '剖面线至少要两个点：在平面图上点出转折点，再点一次结束。');
-        return null;
-      }
-      try {
-        let lineId = id;
-        if (id == null) lineId = await createProfileLine(db, projectId, name, points, note ?? '');
-        else await updateProfileLine(db, id, { name, points, note });
-        await get().refreshProfileLines();
-        await get().selectProfileLine(lineId);
-        get().toast('success', id == null ? '剖面线已保存。' : '剖面线已更新。');
-        await afterWrite();
-        return lineId;
-      } catch (ex) {
-        get().toast('error', `保存剖面线失败：${ex instanceof Error ? ex.message : String(ex)}`);
-        return null;
-      }
-    },
-
-    async removeProfileLine(id, skipConfirm = false) {
-      const db = get().db;
-      if (!db) return;
-      // 确认框只对"人正在界面上点"这条路径生效；MCP 侧由权限档 + 备份前置 + 审计 + 名称核对兜底，
-      // 不会因为免弹窗就降低门槛（见 lib/mcp/opsData.ts 的 section_line_delete）
-      const ok =
-        skipConfirm ||
-        (await askConfirmAsync({
-          title: '删除这条剖面线？',
-          detail:
-            '这条线上人工圈定的地层界线会一起删掉。剖面线本身只是画出来的辅助线，删除它不动任何钻孔、分段与回次数据。',
-          confirmText: '删除剖面线',
-          danger: true,
-        }));
-      if (!ok) return;
-      await deleteProfileLine(db, id);
-      await get().refreshProfileLines();
-      await afterWrite();
-    },
-
-    async saveProfileBoundary(id, kind, points, note) {
-      const db = get().db;
-      const { profileLineId } = get();
-      if (!db || profileLineId == null) {
-        get().toast('error', '先选一条剖面线，再画地层界线。');
-        return null;
-      }
-      const min = kind === 'polygon' ? 3 : 2;
-      if (points.length < min) {
-        get().toast('error', kind === 'polygon' ? '圈一块范围至少要三个点。' : '一条界线至少要两个点。');
-        return null;
-      }
-      try {
-        let boundaryId = id;
-        if (id == null) boundaryId = await createProfileBoundary(db, profileLineId, kind, points, note ?? '');
-        else await updateProfileBoundary(db, id, { kind, points, note });
-        await get().refreshProfileBoundaries();
-        get().toast('success', id == null ? '界线已保存（人工圈定：软件不做地层推断）。' : '界线已更新。');
-        await afterWrite();
-        return boundaryId;
-      } catch (ex) {
-        get().toast('error', `保存界线失败：${ex instanceof Error ? ex.message : String(ex)}`);
-        return null;
-      }
-    },
-
-    async removeProfileBoundary(id) {
-      const db = get().db;
-      if (!db) return;
-      await deleteProfileBoundary(db, id);
-      await get().refreshProfileBoundaries();
       await afterWrite();
     },
 

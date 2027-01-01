@@ -12,18 +12,14 @@ import {
   type SegmentClassificationWrite,
   type SegmentRow,
   type SplitPreview,
-  type ProfileBoundaryKind,
-  type ProfileBoundaryRow,
-  type ProfileLineRow,
-  type ProfilePoint,
 } from '../db';
 import { type BatchCommitItem, type BatchCommitResult } from '../db/batchImport';
 import { type ProgressTask } from '../engine/perfUtils';
 import type { RockSpecificationConfig } from '../engine/config';
 import { type ImportPreview, type TemplateHoleParams } from '../engine/excelImport';
 
-/** 'column' 是三维模型的历史键名；柱状图用 'chart'（两者不是一回事，别混）；报表 'report'、剖面 'section' */
-export type TabKey = 'runs' | 'segments' | 'column' | 'chart' | 'stats' | 'report' | 'section' | 'settings' | 'manual';
+/** 页面键：Ctrl+数字 与 MCP ui_navigate 的契约真源，顺序即快捷键顺序 */
+export type TabKey = 'runs' | 'segments' | 'stats' | 'report' | 'settings' | 'manual';
 
 export interface Toast {
   id: number;
@@ -100,13 +96,6 @@ export interface AppState {
   /** 切孔取数中：界面保留旧数据继续显示，只提示载入中（不闪白） */
   dataLoading: boolean;
 
-  /** 剖面线（计划 7）：平面图与剖面图共用同一份，切项目就清空 */
-  profileLines: ProfileLineRow[];
-  /** 当前剖面线；null = 这个项目还没有剖面线 */
-  profileLineId: number | null;
-  /** 当前剖面线上人工圈定的地层界线 */
-  profileBoundaries: ProfileBoundaryRow[];
-
   activeTab: TabKey;
   toasts: Toast[];
 
@@ -132,30 +121,6 @@ export interface AppState {
   refreshBoreholeData(): Promise<void>;
   /** 首次进入回次明细页时才拉该孔的记录段（已拉过不重复） */
   ensureRunStats(): Promise<void>;
-
-  /** 读项目的剖面线（进剖面视图或切项目后调用） */
-  refreshProfileLines(): Promise<void>;
-  /** 读当前剖面线上的人工界线 */
-  refreshProfileBoundaries(): Promise<void>;
-  selectProfileLine(id: number | null): Promise<void>;
-  /** 新建或修改剖面线；点数不足或写库失败返回 null，界面据此决定退不退绘制态 */
-  saveProfileLine(
-    id: number | null,
-    name: string,
-    points: readonly ProfilePoint[],
-    note?: string,
-  ): Promise<number | null>;
-  /** 删剖面线（软件内确认：这条线上人工圈的界线一起删） */
-  /** skipConfirm 仅供程序化调用（MCP）使用：人在界面上点删除时永远不传，确认框照旧弹 */
-  removeProfileLine(id: number, skipConfirm?: boolean): Promise<void>;
-  /** 新建或修改一条人工地层界线；同样返回 null 表示没存 */
-  saveProfileBoundary(
-    id: number | null,
-    kind: ProfileBoundaryKind,
-    points: readonly ProfilePoint[],
-    note?: string,
-  ): Promise<number | null>;
-  removeProfileBoundary(id: number): Promise<void>;
 
   /** 解析 Excel → 预览（不落库）；startDepth 锚定起始深度 */
   previewFile(path: string, startDepth: number): Promise<ImportPreview>;

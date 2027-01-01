@@ -39,10 +39,31 @@ export function openDatabase(): Promise<Sql> {
         return first && key != null ? Number(first[key]) : 0;
       },
       (v) => db.execute(`PRAGMA user_version = ${Math.trunc(v)}`),
+      () => backupBeforeDrop(db),
     );
     return db;
   })();
   return dbPromise;
+}
+
+/**
+ * v10 会删掉剖面线与人工地层界线两张表。表里真画过东西的库，先按软件自己的备份方式
+ * （VACUUM INTO 单文件，含未落盘的 WAL 写入）在库旁边留一份 `pre-migrate-v10-*.db`。
+ * 留不下来就抛错中止启动——宁可不迁移，也不能让人丢数据。
+ */
+async function backupBeforeDrop(db: Sql): Promise<void> {
+  const tables = await db.select<{ n: number }>(
+    "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('profile_lines', 'profile_boundaries')",
+  );
+  if (Number(tables[0]?.n ?? 0) === 0) return;
+  const rows = await db.select<{ n: number }>(
+    'SELECT (SELECT count(*) FROM profile_lines) + (SELECT count(*) FROM profile_boundaries) AS n',
+  );
+  if (Number(rows[0]?.n ?? 0) === 0) return;
+  const sizes = await invoke<{ dbPath: string }>('db_sizes');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const dir = sizes.dbPath.replace(/[\\/][^\\/]*$/, '');
+  await invoke('backup_database', { dest: `${dir}/pre-migrate-v10-${stamp}.db` });
 }
 
 /** 读取判定配置（缺失字段补默认；用户改过的不覆盖） */

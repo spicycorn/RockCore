@@ -21,27 +21,23 @@ export default defineConfig({
     sourcemap: false,
     /**
      * 分块体积警告阈值。提到 1000 kB 只为了让构建输出保持干净，**不是放松要求**：
-     * 超 500 kB 的三个块是 three(554) / echarts(512) / exceljs(940) 这三个库本身，
-     * 单个库没法再拆，而且它们都是**按需加载**——不在首屏路径上。
-     * 真正该盯的是首屏那个 index 块（计划 14·S3 之后 462.65 kB / gzip 145.74 kB），
+     * 超 500 kB 的块是 exceljs 这类库本身，单个库没法再拆，而且它们都是**按需加载**——不在首屏路径上。
+     * 真正该盯的是首屏那个 index 块，
      * 它的数字写在 README 与 docs/最终测试说明.md 里，验收时按文档核对，别只看有没有警告。
      */
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
       output: {
-        // 把几个真正的大依赖各自切成独立 chunk（计划 14·S3）。两个目的：
+        // 把真正的大依赖各自切成独立 chunk。两个目的：
         // ① 首屏不再下载用不到的东西——配合 App.tsx 的视图懒加载与 excelImport 的按需取表，
-        //    three / echarts / exceljs 只在真要用到时才拉；
+        //    exceljs 只在真要用到时才拉；
         // ② 这些包名与内容很少变，切开后改业务代码不会让用户（和 Tauri 本地缓存）重下一遍。
         // 匹配的是 node_modules 里的包名本身；Windows 路径先归一成正斜杠再比。
         manualChunks: (id) => {
           if (!id.includes('node_modules')) return;
           const norm = id.split('\\').join('/');
           const pkg = /\/node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(norm)?.[1] ?? '';
-          if (pkg === 'three') return 'vendor-three';
-          if (pkg === 'echarts' || pkg === 'zrender') return 'vendor-echarts';
           if (pkg === 'exceljs') return 'vendor-exceljs';
-          if (pkg === 'dxf-writer') return 'vendor-dxf';
           return;
         },
       },
