@@ -11,7 +11,7 @@ import { memo, useEffect, useRef } from 'react';
 import clsx from 'clsx';
 import { Select, showContextMenu, bumpRenderCounter } from './ui';
 import type { SegmentRow } from '../db';
-import { KEEP, opts, type Edit } from '../lib/segmentEdit';
+import { hardnessOptions, KEEP, opts, type Edit } from '../lib/segmentEdit';
 import { availableStructures, type RockSpecificationConfig } from '../engine/config';
 import { classificationDisplayText, type SegmentClassification, type SegmentF02 } from '../engine/classify';
 import { segmentRowChanged, type SegmentRenderKey } from '../engine/perfUtils';
@@ -24,7 +24,6 @@ import {
   RockHardnessLevel,
   RockHomogeneity,
   rockHomogeneityLabel,
-  rockHardnessLabel,
   RockStructureType,
   rockStructureLabel,
   RockType,
@@ -239,7 +238,7 @@ function SegmentEditRowBase({
           className={clsx('h-6 text-xs', f02.hardnessLevel === RockHardnessLevel.NotSet && 'border-amber-400')}
           value={String(f02.hardnessLevel)}
           onChange={(e) => onPatch(row.id, { hardness: Number(e.target.value) as RockHardnessLevel })}
-          options={opts(rockHardnessLabel, '未选')}
+          options={hardnessOptions(f02.rockType, f02.hardnessLevel)}
         />
       </td>
       <td>

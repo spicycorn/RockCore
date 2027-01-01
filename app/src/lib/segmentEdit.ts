@@ -12,6 +12,8 @@ import {
   RockStructureType,
   RockType,
 } from '../engine/enums';
+import { rockHardnessLabel } from '../engine/enums';
+import { allowedHardness } from '../engine/fieldRules';
 
 /** 单段编辑草稿（undefined = 未改动） */
 export interface Edit {
@@ -33,5 +35,23 @@ export function opts(labels: Record<number, string>, withUnsetLabel?: string): {
     .map(([k, v]) => ({ value: k, label: v }))
     .filter((o) => o.value !== '0');
   if (withUnsetLabel != null) list.unshift({ value: '0', label: withUnsetLabel });
+  return list;
+}
+
+/**
+ * 坚硬程度下拉（P-01）：岩质填了就只给该岩质允许的档位，没填给全部四档。
+ * current（库里或草稿的现值）即使不在允许集合里也照样列出——老数据的矛盾组合显示成空白，
+ * 等于替用户把问题藏起来；拒绝写入由数据层的一致性断言负责。
+ */
+export function hardnessOptions(rockType: RockType, current: RockHardnessLevel): { value: string; label: string }[] {
+  const allowed = allowedHardness(rockType);
+  const list =
+    allowed.length > 0
+      ? allowed.map((h) => ({ value: String(h), label: rockHardnessLabel[h] }))
+      : opts(rockHardnessLabel);
+  list.unshift({ value: '0', label: '未选' });
+  if (current !== RockHardnessLevel.NotSet && !list.some((o) => o.value === String(current))) {
+    list.push({ value: String(current), label: rockHardnessLabel[current] });
+  }
   return list;
 }

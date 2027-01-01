@@ -4,6 +4,7 @@ import { autoGroundwater, boreholeCaveAngle } from '../engine/boreholeGeometry';
 import { classifySegments, type ClassifiableSegment, type SegmentF02 } from '../engine/classify';
 import type { RockSpecificationConfig } from '../engine/config';
 import { judgeIntegrity } from '../engine/integrity';
+import { fieldConsistencyErrors } from '../engine/fieldRules';
 import {
   GroundwaterCondition,
   IntegrityLevel,
@@ -90,6 +91,16 @@ export async function saveSegmentClassifications(
   writes: readonly SegmentClassificationWrite[],
 ): Promise<void> {
   if (writes.length === 0) return;
+
+  // 写入前的一致性断言（P-01）：矛盾组合一律拒写，整批不落库。
+  // 为什么必须拦在这里：表 F.0.2 只有一部分规则看坚硬程度，「硬质岩 + 较软岩」这种组合判级引擎
+  // 照样能给出一个类别，靠判级本身拦不住；而界面保存与 MCP 的 segment_save_edits 都汇到这一个入口。
+  const conflict: string[] = [];
+  for (const w of writes) {
+    for (const msg of fieldConsistencyErrors(w)) conflict.push(`段 #${w.id}：${msg}`);
+  }
+  if (conflict.length > 0) throw new Error(`E_FIELD_CONSISTENCY｜${conflict.join('；')}`);
+
   const now = new Date().toISOString();
   await runOps(
     db,

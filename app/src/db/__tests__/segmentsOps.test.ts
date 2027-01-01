@@ -429,6 +429,42 @@ describe('splitSegment：人工拆段', () => {
     const dirty = f.writes.filter((w) => /run_stats|import_batches/.test(w.sql) && !/FROM/.test(w.sql));
     expect(dirty).toEqual([]);
   });
+
+  it('矛盾组合进不了库：点名报错、整批不落库，合法组合照常能存（P-01 写入层）', async () => {
+    const f = setup();
+    const legal = {
+      id: 11,
+      integrityOverride: null,
+      rockType: 1, // 硬质岩
+      structureType: 1, // 整体状或巨厚层状结构（两边通用）
+      hardness: 1, // 坚硬岩
+      homogeneity: 1,
+      groundwater: 1,
+      caveAngleLt30: false,
+      rockClass: 3,
+      basis: '自动',
+      f02Profile: null,
+    };
+    const before = f.writes.length;
+
+    // 报告里的病根组合：硬质岩 + 较软岩
+    await expect(saveSegmentClassifications(f.sql, [{ ...legal, hardness: 3 }])).rejects.toThrow(
+      /E_FIELD_CONSISTENCY｜段 #11：坚硬程度「较软岩」与岩质「硬质岩」矛盾/,
+    );
+    // 两段各有各的矛盾，两句都点名（不能只报第一个就放过第二个）
+    await expect(
+      saveSegmentClassifications(f.sql, [
+        { ...legal, hardness: 3 },
+        { ...legal, id: 12, structureType: 11 }, // 碎块状或碎屑状结构属软质岩
+      ]),
+    ).rejects.toThrow(/段 #11：[\s\S]*段 #12：[\s\S]*结构「块状或次块状结构」属软质岩/);
+    expect(f.writes.length, '被拒的写语句一条都不许发出去').toBe(before);
+    expect(JSON.stringify(f.segments)).toContain('"id":11'); // 原段还在，没被半写坏
+
+    // 合法组合必须能存：否则这道断言就成了"什么都写不进"的假绿
+    await saveSegmentClassifications(f.sql, [legal]);
+    expect(f.writes.length).toBeGreaterThan(before);
+  });
 });
 
 describe('mergeSegments：人工合并', () => {

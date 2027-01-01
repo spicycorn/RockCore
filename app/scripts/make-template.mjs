@@ -109,6 +109,12 @@ const SOFT_STRUCTS = [
 ];
 const ALL_STRUCTS = [...new Set([...HARD_STRUCTS, ...SOFT_STRUCTS])]; // 14 项
 
+// 坚硬程度的档位：与 engine/fieldRules.ts 的允许集合逐字一致（模板与引擎同源由用例锁死，
+// 改一处忘另一处就红）。硬质岩只出坚硬岩/中硬岩，软质岩只出较软岩/软岩。
+const HARD_HARDNESS = ['坚硬岩', '中硬岩'];
+const SOFT_HARDNESS = ['较软岩', '软岩'];
+const ALL_HARDNESS = [...HARD_HARDNESS, ...SOFT_HARDNESS];
+
 const wb = new ExcelJS.Workbook();
 wb.creator = 'RockCore';
 wb.lastModifiedBy = 'RockCore';
@@ -173,7 +179,8 @@ const guideLines = [
   ],
   ['    不够就在右边继续加列，软件按实际用到的列读，不限制段数。'],
   ['  · RQD(%) 列自动计算（只统计≥10厘米的段），仅供现场参考、不要改公式；软件导入一律重算，以软件为准。'],
-  ['  · D/E/F 三列（岩质/岩体结构类型/坚硬程度）选填，只认下拉值；先选「岩质」，结构类型下拉只出对应选项；'],
+  ['  · D/E/F 三列（岩质/岩体结构类型/坚硬程度）选填，只认下拉值；先选「岩质」，结构类型与坚硬程度'],
+  ['    的下拉只出该岩质对应的选项（矛盾组合选不出来）；'],
   ['    不填也能正常导入，回头在软件里补。'],
   [''],
   ['三、闭合校核（软件逐回次自动检查）'],
@@ -321,8 +328,10 @@ dv(
 );
 dv(
   `${HARD_COL}${FIRST_DATA_ROW}:${HARD_COL}${LAST_ROW}`,
-  ['"坚硬岩,中硬岩,较软岩,软岩"'],
-  '坚硬程度只能选：坚硬岩/中硬岩/较软岩/软岩',
+  [
+    `INDIRECT(IF($${ROCK_COL}${FIRST_DATA_ROW}="硬质岩","选项!$E$3:$E$4",IF($${ROCK_COL}${FIRST_DATA_ROW}="软质岩","选项!$F$3:$F$4","选项!$G$3:$G$6")))`,
+  ],
+  '坚硬程度只能选该岩质对应的档位：硬质岩=坚硬岩/中硬岩，软质岩=较软岩/软岩（先选岩质可只看对应选项）',
 );
 
 // —— 打印版式：A4 横向 + 每页重复参数区/表头/前 6 列 + 页码 ——
@@ -344,12 +353,15 @@ ws.pageSetup.printTitlesColumn = `A:${colLetter(FIXED_COLS)}`; // 前 6 列：�
 ws.headerFooter.oddFooter = `&L钻孔编号与孔参数见每页顶部参数区&C第 &P 页 / 共 &N 页&R每页约 ${colsPerPage} 段列`;
 
 // ---------------------------------------------------------------------------
-// 选项（隐藏表：结构类型 INDIRECT 联动的数据源；内容与 v12 逐字一致）
+// 选项（隐藏表：结构类型与坚硬程度两组 INDIRECT 联动下拉的数据源）
 // ---------------------------------------------------------------------------
 const wsOpt = wb.addWorksheet('选项', { state: 'hidden' });
 wsOpt.getCell(2, 2).value = '硬岩结构类型';
 wsOpt.getCell(2, 3).value = '软岩结构类型';
 wsOpt.getCell(2, 4).value = '全部结构类型';
+wsOpt.getCell(2, 5).value = '硬岩坚硬程度';
+wsOpt.getCell(2, 6).value = '软岩坚硬程度';
+wsOpt.getCell(2, 7).value = '全部坚硬程度';
 HARD_STRUCTS.forEach((v, i) => {
   wsOpt.getCell(3 + i, 2).value = v;
 });
@@ -358,6 +370,15 @@ SOFT_STRUCTS.forEach((v, i) => {
 });
 ALL_STRUCTS.forEach((v, i) => {
   wsOpt.getCell(3 + i, 4).value = v;
+});
+HARD_HARDNESS.forEach((v, i) => {
+  wsOpt.getCell(3 + i, 5).value = v;
+});
+SOFT_HARDNESS.forEach((v, i) => {
+  wsOpt.getCell(3 + i, 6).value = v;
+});
+ALL_HARDNESS.forEach((v, i) => {
+  wsOpt.getCell(3 + i, 7).value = v;
 });
 
 await wb.xlsx.writeFile(outPath);

@@ -3,6 +3,7 @@
 // 每页重复参数区与前 6 列、页码页脚）。任何一项不符 → exit 1，阻断发布。
 // 规格常量与 make-template.mjs 同源（./template-fields.mjs），两个脚本不允许各写一份。
 import ExcelJS from 'exceljs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -102,6 +103,42 @@ const wsOpt = wb.getWorksheet('选项');
 if (wsOpt) need(wsOpt.state === 'hidden', '「选项」表必须隐藏');
 
 const text = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v));
+
+// ── 引擎口径（唯一出处在 src/engine/）───────────────────────────────
+// .mjs 没法 import TS，就按原文取；**读不到就抛错**，绝不因为"取不到"而放行错表。
+const engineSrc = (f) => readFileSync(join(appDir, 'src/engine', f), 'utf8');
+const fieldRulesSrc = engineSrc('fieldRules.ts');
+const HARDNESS_LABEL = new Map(
+  [...engineSrc('enums.ts').matchAll(/\[RockHardnessLevel\.(\w+)\]:\s*'([^']+)'/g)].map((m) => [m[1], m[2]]),
+);
+/** 表 F.0.2 某一侧岩质允许的坚硬程度档位（标签取自 enums，与界面/导入同一套词） */
+const allowedHardnessLabels = (rock) => {
+  const m = fieldRulesSrc.match(new RegExp(`\\[RockType\\.${rock}\\]:\\s*\\[([^\\]]+)\\]`));
+  if (!m) throw new Error(`engine/fieldRules.ts 里读不到 RockType.${rock} 的坚硬程度允许集合（判据本身坏了）`);
+  const names = [...m[1].matchAll(/RockHardnessLevel\.(\w+)/g)].map((x) => x[1]);
+  if (names.length === 0) throw new Error(`RockType.${rock} 的坚硬程度允许集合是空的（一致性锁不许被删空）`);
+  return names.map((n) => {
+    const label = HARDNESS_LABEL.get(n);
+    if (!label) throw new Error(`fieldRules.ts 引用的 RockHardnessLevel.${n} 在 enums.ts 里没有标签`);
+    return label;
+  });
+};
+
+// 「选项」表里坚硬程度的三块联动数据源：档位本身就是软件侧的一致性口径（engine/fieldRules.ts），
+// 模板与引擎不同源就等于给人留了一条能填出矛盾组合的路。
+if (wsOpt) {
+  const optCol = (c) => [3, 4, 5, 6].map((r) => text(wsOpt.getCell(r, c).value)).filter((v) => v.length > 0);
+  const hard = allowedHardnessLabels('HardRock');
+  const soft = allowedHardnessLabels('SoftRock');
+  const wantHardness = { 5: hard, 6: soft, 7: [...hard, ...soft] };
+  for (const [c, list] of Object.entries(wantHardness)) {
+    const got = optCol(Number(c));
+    need(
+      got.join('|') === list.join('|'),
+      `「选项」表第 ${c} 列（坚硬程度档位）与 engine/fieldRules.ts 不同源：应为 ${list.join('/')}，实际「${got.join('/') || '空'}」`,
+    );
+  }
+}
 
 // 填写说明首行必须带「（vNN）」版本标记（账实门禁据此核对 README 与使用说明的口径）
 const guide = wb.getWorksheet('填写说明');
@@ -270,10 +307,14 @@ if (ws) {
     '「岩心记录」结构类型列缺少 INDIRECT 联动下拉（驱动格应为 $D4）',
   );
   const dvHard = dvAt(`F${FIRST_DATA_ROW}`);
+  const hardFormula = String(dvHard?.formulae?.[0] ?? '');
   need(
-    dvHard != null && String(dvHard.formulae?.[0] ?? '').includes('坚硬岩'),
-    '「岩心记录」坚硬程度列缺少坚硬程度下拉验证',
+    dvHard != null && hardFormula.includes('INDIRECT') && hardFormula.includes('$D4'),
+    '「岩心记录」坚硬程度列缺少 INDIRECT 联动下拉（驱动格应为 $D4）——不联动就等于放行「硬质岩 + 较软岩」',
   );
+  for (const ref of ['$E$3:$E$4', '$F$3:$F$4', '$G$3:$G$6']) {
+    need(hardFormula.includes(ref), `「岩心记录」坚硬程度下拉的 INDIRECT 缺了选项区 ${ref}`);
+  }
   for (const col of ['D', 'E', 'F']) {
     need(dvAt(`${col}${LAST_ROW}`) != null, `「岩心记录」${col} 列下拉验证未覆盖到第 ${LAST_ROW} 行`);
   }

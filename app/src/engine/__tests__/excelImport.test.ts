@@ -831,9 +831,18 @@ describe('模板 v13：钻孔编号与选填三列', () => {
     );
     expect(hardWithSoftStruct.rows[0].messages.some((m) => m.includes('属软质岩') && m.includes('矛盾'))).toBe(true);
 
+    // 共享结构两边通用（不算矛盾），但「硬质岩·碎裂结构」在表 F.0.2 里只有「较破碎」一行；
+    // 这段岩心记录算不出较破碎，预览就该点名"导入后会是未分类"（P-02）。以前这里期待 'ok'，
+    // 等于把报告的盲点当成正确行为钉住了。
     const shared = await previewWorkbook(await buildWorkbook([[1, 2.0]], [[1, C, 2.0, '硬质岩', '碎裂结构']]), config);
-    expect(shared.rows[0].status).toBe('ok');
+    expect(shared.rows[0].status).toBe('warning');
     expect(shared.rows[0].structureType).toBe(RockStructureType.Cataclastic);
+    expect(shared.rows[0].messages.some((m) => m.includes('无对应围岩类别') && m.includes('碎裂结构'))).toBe(true);
+
+    // 对照：同一段数据不填岩质与结构，就不该冒出这条预警（预警是查表查出来的，不是一律警告）
+    const blank = await previewWorkbook(await buildWorkbook([[1, 2.0]], [[1, C, 2.0]]), config);
+    expect(blank.rows[0].status).toBe('ok');
+    expect(blank.rows[0].messages.some((m) => m.includes('无对应围岩类别'))).toBe(false);
   });
 
   it('选填列表头错位 → 整表拒收', async () => {

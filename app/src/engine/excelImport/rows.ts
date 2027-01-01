@@ -1,18 +1,15 @@
 // 记录段与岩体段生成：一个回次的格子 → 记录段（破碎格独立成段）→ 岩体段归并（口径见 engine/segments.ts）。
 
 import {
-  hardRockOnlyStructures,
   IntegrityLevel,
   RockHardnessLevel,
   RockStructureType,
   RockType,
-  softRockOnlyStructures,
   parseHardnessLabel,
   parseRockTypeLabel,
   parseStructureLabel,
-  rockStructureLabel,
-  rockTypeLabel,
 } from '../enums';
+import { f02NoRowHint, hardnessMismatch, structureMismatch } from '../fieldRules';
 import { judgeIntegrity } from '../integrity';
 import { buildOnePerRun, buildRockSegments, type RockMassRunInput } from '../segments';
 import type { RockSpecificationConfig } from '../config';
@@ -121,15 +118,13 @@ export function emitRun(
   if (run.hardText.length > 0 && hardness == null) {
     errors.push(`${runLabel}：坚硬程度「${run.hardText}」无法识别（下拉选：坚硬岩/中硬岩/较软岩/软岩）`);
   }
-  if (rockType === RockType.HardRock && structureType != null && softRockOnlyStructures.has(structureType)) {
-    errors.push(
-      `${runLabel}：结构「${rockStructureLabel[structureType]}」属软质岩，与岩质「${rockTypeLabel[RockType.HardRock]}」矛盾，请核对下拉选择`,
-    );
-  }
-  if (rockType === RockType.SoftRock && structureType != null && hardRockOnlyStructures.has(structureType)) {
-    errors.push(
-      `${runLabel}：结构「${rockStructureLabel[structureType]}」属硬质岩，与岩质「${rockTypeLabel[RockType.SoftRock]}」矛盾，请核对下拉选择`,
-    );
+  // 岩质↔结构、岩质↔坚硬程度这两条专业一致性都在 engine/fieldRules.ts 一处定义，
+  // 这里只负责把点名结果落到具体回次上（措辞与导入前一字不变，改了会被既有用例抓到）。
+  for (const msg of [
+    structureMismatch(rockType ?? RockType.NotSet, structureType ?? RockStructureType.NotSet),
+    hardnessMismatch(rockType ?? RockType.NotSet, hardness ?? RockHardnessLevel.NotSet),
+  ]) {
+    if (msg) errors.push(`${runLabel}：${msg}`);
   }
   const params = {
     rockType: rockType ?? RockType.NotSet,
@@ -295,6 +290,15 @@ export function emitRun(
         row.messages.push('平均间距 >500cm，疑似长度按 cm 误填（模板单位米）');
       }
     }
+
+    // 无 F.0.2 行的组合：预览阶段就点名预警（完整程度已按表 F.0.4 算在上面，这里只查表，
+    // 不重复判级、不改口径）。不预警的话，这些段要等重算后才显出"未分类"。
+    const noRow = f02NoRowHint(config.f02Rules, {
+      rockType: row.rockType,
+      structureType: row.structureType,
+      integrity: row.level,
+    });
+    if (noRow) warns.push(`${runLabel}：${noRow}`);
 
     row.messages.push(...errors);
     row.messages.push(...warns);

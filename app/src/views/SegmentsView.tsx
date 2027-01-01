@@ -337,6 +337,10 @@ export function SegmentsView() {
       await saveSegmentEdits(writes);
       setDirty(false);
       toast('success', '分段参数与分类结果已保存');
+    } catch (ex) {
+      // 数据层的一致性断言（E_FIELD_CONSISTENCY）在这里落地成人话：不接住就是静默失败，
+      // 用户会以为已经保存了。脏标记保持，改完可以直接再存一次。
+      toast('error', `没有保存：${ex instanceof Error ? ex.message : String(ex)}（库未改动）`);
     } finally {
       setSaving(false);
     }
