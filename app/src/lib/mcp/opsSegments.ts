@@ -56,7 +56,9 @@ export const SEGMENT_OPS: ControlOp[] = [
     name: 'segment_save_edits',
     description:
       '提交分段编辑（与界面「保存」同一入口）。只收输入字段（岩质/结构/坚硬程度/均一性/地下水/洞轴夹角/' +
-      '完整性覆盖）；围岩类别与判定依据由软件按当前口径算，不要也不能替它填。说法：「把刚才改的分段保存」',
+      '完整性覆盖）；围岩类别与判定依据由软件按当前口径算，不要也不能替它填。' +
+      '取值来自岩心照片时先调 photo_assess_guide 取准则（岩质与坚硬程度必须互相咬合、完整程度只是建议值、' +
+      '每段要带箱号与图内位置）。说法：「把刚才改的分段保存」',
     inputSchema: obj({ writes: { type: 'array', items: { type: 'object' }, description: '分段编辑写入项' } }, [
       'writes',
     ]),

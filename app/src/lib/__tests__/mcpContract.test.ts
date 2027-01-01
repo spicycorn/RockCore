@@ -228,6 +228,7 @@ const CASES: Array<{
   { name: 'attachment_read', args: { attachmentId: 81, destPath: 'C:/o/岩心.jpg' }, expectLib: 'writeFileBytes' },
   { name: 'attachment_add', args: { filePath: 'C:/o/编录.pdf' }, expectLib: 'addAttachments' },
   { name: 'attachment_remove', args: { attachmentId: 81, expectFileName: '岩心.jpg' }, expectLib: 'deleteAttachment' },
+  { name: 'photo_assess_guide', args: {} },
   { name: 'template_download', args: { destPath: 'C:/o/模板.xlsx' }, expectLib: 'writeFileBytes' },
   {
     name: 'import_issues_export',

@@ -13,6 +13,7 @@ import {
   maxAttachmentBytes,
   readAttachment,
 } from '../attachments';
+import { PHOTO_GUIDE_FIELDS, PHOTO_GUIDE_FORBIDDEN, PHOTO_GUIDE_TEXT, PHOTO_GUIDE_WRITEBACK } from '../photoGuide';
 import { int, num, obj, str } from './support';
 import type { ControlOp } from './types';
 
@@ -91,7 +92,8 @@ export const ATTACHMENT_OPS: ControlOp[] = [
   {
     name: 'attachment_read',
     description:
-      '把一个附件写到指定路径（落盘给人看或用其它工具打开）。不把二进制回给调用方，避免上下文被图片/文档撑爆。说法：「把那张岩心照片导出来看看」',
+      '把一个附件写到指定路径（落盘给人看或用其它工具打开）。不把二进制回给调用方，避免上下文被图片/文档撑爆。' +
+      '要看照片评岩心：先调 photo_assess_guide 取准则（一次就够），按它的固定字段回报。说法：「把那张岩心照片导出来看看」',
     inputSchema: obj({ attachmentId: int('附件 id（用 attachment_list 查）'), destPath: str('目标文件绝对路径') }, [
       'attachmentId',
       'destPath',
@@ -312,5 +314,21 @@ export const ATTACHMENT_OPS: ControlOp[] = [
         warning: staleWarning,
       };
     },
+  },
+
+  {
+    name: 'photo_assess_guide',
+    description:
+      '取「AI 看岩心照片做评估」的准则全文（与软件内说明书那一节同一出处）：位置与比例尺、采取率与丢失段、' +
+      'RQD 目测口径（±5%，不写精确值）、结构面逐条带证据、岩质与坚硬程度必须互相咬合（矛盾组合软件写入时会拒）、' +
+      '完整程度只给建议值而围岩类别由软件算、含水只描现象、固定输出字段与低置信留空、禁止事项与怎么落库。' +
+      '看照片之前先取这一份，别凭印象写。说法：「按你的识图准则来看这批岩心照片」「你评估照片的口径是什么」',
+    inputSchema: obj({}),
+    run: async () => ({
+      text: PHOTO_GUIDE_TEXT,
+      fields: PHOTO_GUIDE_FIELDS,
+      writeback: PHOTO_GUIDE_WRITEBACK,
+      forbidden: PHOTO_GUIDE_FORBIDDEN,
+    }),
   },
 ];

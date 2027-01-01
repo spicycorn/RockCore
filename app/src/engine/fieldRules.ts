@@ -42,11 +42,18 @@ export function allowedHardness(rockType: RockType): readonly RockHardnessLevel[
   return HARDNESS_ALLOWED[rockType] ?? [];
 }
 
+/** 「硬质岩只能配坚硬岩或中硬岩」里那半句话：界面向导、AI 识图准则与拒写文案都用它，不各抄一份 */
+export function allowedHardnessLabel(rockType: RockType): string {
+  return allowedHardness(rockType)
+    .map((h) => rockHardnessLabel[h])
+    .join('或');
+}
+
 /** 坚硬程度与岩质矛盾 → 点名的一句话；一致、未填或岩质未填 → null */
 export function hardnessMismatch(rockType: RockType, hardness: RockHardnessLevel): string | null {
-  const allowed = allowedHardness(rockType);
-  if (allowed.length === 0 || hardness === RockHardnessLevel.NotSet || allowed.includes(hardness)) return null;
-  const names = allowed.map((h) => rockHardnessLabel[h]).join('或');
+  if (hardness === RockHardnessLevel.NotSet || allowedHardness(rockType).includes(hardness)) return null;
+  const names = allowedHardnessLabel(rockType);
+  if (names === '') return null;
   return `坚硬程度「${rockHardnessLabel[hardness]}」与岩质「${rockTypeLabel[rockType]}」矛盾：${rockTypeLabel[rockType]}的坚硬程度应为${names}，请核对下拉选择`;
 }
 

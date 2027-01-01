@@ -4,6 +4,8 @@
  * 每条一行、一节不超过八行——界面直接渲染本数据，不再另写一份。
  */
 
+import { PHOTO_GUIDE_MANUAL_LINES } from '../lib/photoGuide';
+
 export interface ManualSection {
   title: string;
   lines: string[];
@@ -260,6 +262,10 @@ export const MANUAL: ManualChapter[] = [
           '操作界面：ui_navigate 切视图、选择项目孔、触发导出；ui_state 回读当前状态（停在哪个孔、是否在忙）。',
           '判定口径文件（阈值、F.0.4/F.0.2）AI 侧没有任何写入口。',
         ],
+      },
+      {
+        title: 'AI 识图（看照片评岩心）',
+        lines: PHOTO_GUIDE_MANUAL_LINES,
       },
       {
         title: '接不上怎么查',
