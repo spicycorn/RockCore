@@ -1,7 +1,7 @@
 /**
  * 仓库文本守卫：把「某些文本必须出现 / 绝不允许出现」钉成长期断言。
  *
- * 盯的都是只在干净检出或装机上才暴露的事——文档口径、产物落点、CI 构建顺序。
+ * 盯的都是只在干净检出或装机上才暴露的事——文档口径、产物落点、CI 门禁步骤。
  * 一次性 grep 拦不住，所以全部跑在 `npm test` 与 CI 里。
  *
  * 读文件优先走 Vite 的 `?raw`：本项目 tsconfig 的 types 只开了 `vite/client`
@@ -20,13 +20,6 @@ type NodeUrlLike = { fileURLToPath(url: string | URL): string };
 
 describe('打包与发布：手动出单个安装包，标签与 Release 由人操作（2026-12-19 定的新流程）', () => {
   let workflow = '';
-
-  /** 完整 prepare 的 run 行（行尾不带任何参数；带 --placeholder 之类占位尾巴的不算「完整」） */
-  const PREPARE_RUN = /^\s*run:\s*node scripts\/prepare-evolve-runtime\.mjs\s*$/;
-
-  /** 从某行往上找本步骤自己的 "- name:" 行，用来按步骤切块（判断这一步自己有没有带 if:） */
-  const stepStart = (lines: string[], idx: number) =>
-    lines.slice(0, idx).reduce((acc, l, i) => (/^\s*-\s+name:/.test(l) ? i : acc), -1);
 
   beforeAll(async () => {
     const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as NodeFsLike;
@@ -85,130 +78,8 @@ describe('打包与发布：手动出单个安装包，标签与 Release 由人�
     expect(block).not.toMatch(/使用说明/);
   });
 
-  // 下面三条锁住 CI 的构建顺序。tauri 的 build script（cargo check 也会跑它）会校验
-  // bundle.resources 里**每条** glob 至少命中一个文件，而 evolve-runtime/ 是 gitignore 的
-  // 构建产物：干净检出时没有，所以必须先 prepare 再碰 cargo，否则 CI 报
-  //   glob pattern evolve-runtime/**/* path not found or didn't match any files.
-  // 这三条里任何一条被改掉，那个红就会回来——而且本机 tauri build 完全看不出来。
-
-  it('自进化运行时在任何 cargo 调用之前生成（build script 会校验 resources 的 glob）', () => {
-    const lines = workflow.split(/\r?\n/);
-    const prep = lines.findIndex((l) => PREPARE_RUN.test(l));
-    const cargo = lines.findIndex((l) => /^\s*-\s+name:.*Rust 代码检查/.test(l));
-    expect(prep).toBeGreaterThan(-1);
-    expect(cargo).toBeGreaterThan(-1);
-    expect(prep).toBeLessThan(cargo);
-  });
-
-  it('准备运行时的步骤不许带条件（cargo check 对 PR 也跑，prepare 有 if 就照样红）', () => {
-    const lines = workflow.split(/\r?\n/);
-    const prep = lines.findIndex((l) => PREPARE_RUN.test(l));
-    expect(prep).toBeGreaterThan(-1);
-    const start = stepStart(lines, prep);
-    expect(start).toBeGreaterThan(-1);
-    expect(lines.slice(start, prep + 1).some((l) => /^\s*if:\s*/.test(l))).toBe(false);
-  });
-
-  it('node zip 的缓存步骤在准备运行时之前（否则每个 PR 都白下一遍约 35 MB）', () => {
-    const lines = workflow.split(/\r?\n/);
-    const cache = lines.findIndex((l) => /^\s*path:\s*app\/\.evolve-runtime-cache\s*$/.test(l));
-    const prep = lines.findIndex((l) => PREPARE_RUN.test(l));
-    expect(cache).toBeGreaterThan(-1);
-    expect(prep).toBeGreaterThan(-1);
-    expect(cache).toBeLessThan(prep);
-  });
-});
-
-/**
- * 自进化守卫的保护清单只能有一份（计划 E 的同源锁）。
- * guard.ts 在 Vite root（app/）之外，`?raw` 会被拒，所以沿用本文件既有的运行时动态 import 取 node fs。
- */
-describe('自进化守卫的保护清单只有一份（口径文件硬拦、其余 engine 文件放开）', () => {
-  let guardText = '';
-  let prepareText = '';
-  let runtimeText = '';
-
-  beforeAll(async () => {
-    const urlMod = await import('node:' + 'url');
-    const pathMod = await import('node:' + 'path');
-    const fsMod = (await import('node:' + 'fs')) as unknown as NodeFsLike;
-    const path = pathMod as unknown as {
-      dirname(p: string): string;
-      resolve(p: string, to: string): string;
-      join(...parts: string[]): string;
-    };
-    const here = path.dirname((urlMod as unknown as NodeUrlLike).fileURLToPath(import.meta.url));
-    // __tests__ → engine → src → app → 仓库根
-    const root = path.resolve(here, '../../../..');
-    guardText = fsMod.readFileSync(path.join(root, 'evolve/src/guard.ts'), 'utf8');
-    prepareText = fsMod.readFileSync(path.join(root, 'app/scripts/prepare-evolve-runtime.mjs'), 'utf8');
-    runtimeText = fsMod.readFileSync(path.join(root, 'app/src/lib/evolveRuntime.ts'), 'utf8');
-  });
-
-  const arrayOf = (src: string, name: string): string[] => {
-    const m = src.match(new RegExp(`(?:export )?const ${name} = \\[([\\s\\S]*?)\\n?\\]`));
-    return m ? [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1]) : [];
-  };
-
-  it('PROTECTED_PREFIXES 里不再有整条 src/engine/ 目录（否则不定义口径的文件被连坐）', () => {
-    const prefixes = arrayOf(guardText, 'PROTECTED_PREFIXES');
-    expect(prefixes).not.toContain('src/engine/');
-    expect(prefixes).toEqual(
-      expect.arrayContaining(['scripts/perfBaseline.mjs', 'scripts/perfBaseline.hash.json', 'evolve/src/']),
-    );
-  });
-
-  it('guard 的口径清单与 prepare 写进随包基线的那份逐字相同（不同源就是假绿）', () => {
-    const fromGuard = arrayOf(guardText, 'PROTECTED_FILES');
-    const fromPrepare = arrayOf(prepareText, 'PROTECTED_APP_FILES');
-    expect(fromGuard).toHaveLength(7);
-    expect(fromPrepare.sort()).toEqual([...fromGuard].sort());
-    expect(fromGuard).toContain('src/engine/integrity.ts');
-  });
-
-  it('evolveRuntime 按清单采集受保护哈希，不再整条扫 src/engine 目录', () => {
-    expect(runtimeText).toMatch(/PROTECTED_FILES/);
-    expect(runtimeText).not.toMatch(/joinWin\([^)]*'src\/engine'/);
-  });
-});
-
-describe('随包前端的版本记账不能被悄悄改掉（PLAN-my0ullwn：旧 web/ 不得遮住新前端）', () => {
-  // 随包前端的清单与校验在 webdeploy.rs，装载与补货在 webasset.rs
-  let webText = '';
-
-  beforeAll(async () => {
-    const urlMod = await import('node:' + 'url');
-    const pathMod = await import('node:' + 'path');
-    const fsMod = (await import('node:' + 'fs')) as unknown as NodeFsLike;
-    const path = pathMod as unknown as {
-      dirname(p: string): string;
-      resolve(p: string, to: string): string;
-      join(...parts: string[]): string;
-    };
-    const here = path.dirname((urlMod as unknown as NodeUrlLike).fileURLToPath(import.meta.url));
-    // __tests__ → engine → src → app → 仓库根
-    const root = path.resolve(here, '../../../..');
-    webText = ['webdeploy.rs', 'webasset.rs']
-      .map((f) => fsMod.readFileSync(path.join(root, 'app/src-tauri/src', f), 'utf8'))
-      .join('\n');
-  });
-
-  it('清单里必须登记程序版本 appVersion（缺了它，升级后旧 web/ 会静默遮住新内置 dist）', () => {
-    expect(webText).toMatch(/fn write_web_manifest\(root: &Path, app_version: &str\)/);
-    expect(webText).toMatch(/"appVersion"\s*:\s*app_version/);
-    // 任何一处调用退回"只传路径"的老签名，都会丢掉版本记账 —— 必须是 0 处
-    expect(webText).not.toMatch(/write_web_manifest\(&web\)/);
-  });
-
-  it('resolve_web_url 必须先比对版本、不一致就用随包种子重铺；铺不动要回退内置 dist', () => {
-    expect(webText).toMatch(
-      // 从函数头起 3000 字内依次出现：读版本 → 比对 → 重铺 → 铺不动才返回 None
-      /fn resolve_web_url[\s\S]{0,3000}?web_manifest_app_version[\s\S]{0,3000}?restock_web_from_seed[\s\S]{0,3000}?return None/,
-    );
-    // 重铺实现自身必须"清干净再复制、并当场重建清单后自证"，否则会出现铺一半继续用的脏状态
-    expect(webText).toMatch(
-      /fn restock_web_from_seed[\s\S]{0,1200}?clear_dir[\s\S]{0,1200}?copy_dir_all[\s\S]{0,1200}?write_web_manifest[\s\S]{0,1200}?verify_web_tree/,
-    );
+  it('CI 里不再有任何自进化步骤：便携 node 缓存、运行时准备、evolve 资源都不许回潮', () => {
+    expect(workflow).not.toMatch(/evolve/i);
   });
 });
 

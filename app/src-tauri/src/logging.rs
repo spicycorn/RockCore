@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::webdeploy::app_base_dir;
+use crate::paths::app_base_dir;
 
 /// 前端诊断日志。刻意只接受文本行：落盘路径在这里固定拼出来，调用方无法指定目录或文件名，
 /// 所以不存在"前端传个 ../ 写到别处"的口子。每条压成一行（内嵌换行换成 ⏎ 标记，方便按行 grep）、
@@ -27,8 +27,8 @@ fn flatten_log_line(raw: &str) -> String {
 }
 
 #[tauri::command]
-pub(crate) fn save_front_log(app: tauri::AppHandle, lines: Vec<String>) -> bool {
-    let dir = app_base_dir(&app).join("logs");
+pub(crate) fn save_front_log(lines: Vec<String>) -> bool {
+    let dir = app_base_dir().join("logs");
     if let Err(e) = fs::create_dir_all(&dir) {
         eprintln!("建日志目录失败（{}）：{e}", dir.display());
         return false;

@@ -2,7 +2,6 @@
  * 界面状态与导航、显示偏好（人看得见摸得着的那部分）。
  * 每条 `run()` 只调界面已经在用的同一个 store action 或 lib 函数，不复制业务逻辑。
  */
-import { invoke } from '@tauri-apps/api/core';
 import { useApp } from '../../store/app';
 import { REPORT_ROWS_PER_PAGE_KEY, parseReportRowsPerPage } from '../../engine/reportModel';
 import { setSetting } from '../../db';
@@ -64,7 +63,7 @@ export async function updatePref(key: string, value: unknown) {
     default:
       // 白名单外一律拒绝：不给"顺手改口径"留任何口子
       throw new Error(
-        `E_READONLY_SETTING｜不允许写入的设置键：${key}。判定阈值、判级表 F.0.4、F0.2 定名规则只读，任何权限档都改不动`,
+        `E_READONLY_SETTING｜不允许写入的设置键：${key}。判定阈值、判级表 F.0.4、F0.2 定名规则只读，AI 侧没有任何写入口`,
       );
   }
 }
@@ -73,13 +72,9 @@ export const UI_OPS: ControlOp[] = [
   {
     name: 'ui_state',
     description:
-      '读取界面当前状态：权限档、页签、当前项目与钻孔、是否忙碌、库与备份概况。控制类调用后用它的回读证明生效。说法：「现在界面上停在哪个孔」「刚才那步生效了吗」',
+      '读取界面当前状态：页签、当前项目与钻孔、是否忙碌、库与备份概况。控制类调用后用它的回读证明生效。说法：「现在界面上停在哪个孔」「刚才那步生效了吗」',
     inputSchema: obj({}),
-    requiredMode: 'read',
-    run: async () => {
-      const pol = (await invoke('policy_get')) as { mode?: string } | undefined;
-      return { ...snapshot(), mode: pol?.mode ?? 'read' };
-    },
+    run: async () => snapshot(),
   },
 
   {
@@ -89,7 +84,6 @@ export const UI_OPS: ControlOp[] = [
       'runs＝回次明细、segments＝分段与围岩分类、stats＝统计、report＝成果报表、' +
       'settings＝设置、manual＝内置说明书；import 保留为兼容别名＝直接打开导入文件选择',
     inputSchema: obj({ view: str('目标视图名') }, ['view']),
-    requiredMode: 'read',
     run: async ({ view }: { view: string }) => {
       const key = String(view);
       if (key === 'import') {
@@ -126,7 +120,6 @@ export const UI_OPS: ControlOp[] = [
       ['key', 'value'],
     ),
     // 写的是库里的设置，所以按写类对待：需要 data 档且本会话已有成功备份（服务端判定）
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ key, value }: { key: 'reportRowsPerPage' | 'statsHintHoles'; value: string | number }) =>
       updatePref(String(key), value),
@@ -137,7 +130,6 @@ export const UI_OPS: ControlOp[] = [
     description:
       '改界面字号档位（比例值，与设置页那排按钮一致）。说法：「字体调大一号」。判定阈值与判级表不在此列、也改不动',
     inputSchema: obj({ ratio: num('字号比例') }, ['ratio']),
-    requiredMode: 'read',
     run: async ({ ratio }: { ratio: number }) => {
       await useApp.getState().setFontScale(ratio);
       return { fontScale: useApp.getState().fontScale };

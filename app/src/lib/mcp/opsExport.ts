@@ -100,7 +100,6 @@ export const EXPORT_OPS: ControlOp[] = [
       },
       ['destPath'],
     ),
-    requiredMode: 'read',
     run: async ({ destPath, scope }: { destPath: string; scope?: 'hole' | 'project' }) =>
       writeSegmentFile('xlsx', String(destPath), scope),
   },
@@ -115,7 +114,6 @@ export const EXPORT_OPS: ControlOp[] = [
       },
       ['destPath'],
     ),
-    requiredMode: 'read',
     run: async ({ destPath, scope }: { destPath: string; scope?: 'hole' | 'project' }) =>
       writeSegmentFile('csv', String(destPath), scope),
   },
@@ -136,7 +134,6 @@ export const EXPORT_OPS: ControlOp[] = [
       },
       ['destPath'],
     ),
-    requiredMode: 'read',
     run: async ({
       destPath,
       scope,

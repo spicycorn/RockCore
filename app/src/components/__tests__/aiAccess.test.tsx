@@ -23,10 +23,7 @@ import { AiAccessCard } from '../AiAccessCard';
 
 function stub(opts: { mode?: string; audit?: unknown[] } = {}) {
   invoke.mockImplementation(async (cmd: string) => {
-    if (cmd === 'policy_get')
-      return { mode: opts.mode ?? 'read', path: 'D:\\Tools\\RockCore\\mcp-policy.json', note: '' };
     if (cmd === 'audit_tail') return { path: 'D:\\Tools\\RockCore\\mcp-audit.jsonl', items: opts.audit ?? [] };
-    if (cmd === 'policy_set') return { ok: true, mode: 'data', path: 'p' };
     return {};
   });
 }
@@ -55,18 +52,17 @@ describe('AiAccessCard（说明书版）', () => {
     expect(rockcoreExePath(undefined)).not.toMatch(/software/i);
   });
 
-  it('红线：全流程绝不调用被裁定的检测/自检命令（detect/selftest/一键写入/撤销）', async () => {
+  it('红线：整张卡片只碰审计这一个轻命令，绝不出现检测/自检/写配置/撤销', async () => {
     stub();
     render(<AiAccessCard />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cursor' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Cursor' }));
-    fireEvent.click(screen.getByRole('button', { name: '可改数据' }));
-    fireEvent.click(screen.getByRole('button', { name: '确定切换' }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('policy_set', { mode: 'data' }));
     const names = invoke.mock.calls.map((c) => String(c[0]));
     for (const banned of ['detect_clients', 'mcp_selftest', 'install_client_config', 'uninstall_client_config']) {
       expect(names).not.toContain(banned);
     }
+    // 白名单锁死：这条比逐个点名更硬——任何新命令（包括已经删掉的档位读写）都会让它红
+    expect(new Set(names)).toEqual(new Set(['audit_tail']));
     expect(screen.queryByText(/自检中/)).toBeNull();
     expect(screen.queryByText(/检测中/)).toBeNull();
   });
@@ -94,19 +90,20 @@ describe('AiAccessCard（说明书版）', () => {
     expect(text).toContain('--stdio');
   });
 
-  it('改权限档必须二次确认，确认后才调 policy_set', async () => {
+  it('数据权限只有一档：界面上没有档位按钮，也不许出现"可改软件"这种能力', async () => {
     stub();
     render(<AiAccessCard />);
-    await waitFor(() => expect(screen.getByRole('button', { name: '可改数据' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: '可改数据' }));
-    expect(screen.getByText(/确定切到「可改数据」吗/)).toBeTruthy();
-    expect(invoke).not.toHaveBeenCalledWith('policy_set', expect.anything());
-    fireEvent.click(screen.getByRole('button', { name: '确定切换' }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('policy_set', { mode: 'data' }));
+    await waitFor(() => expect(screen.getByText(/数据权限 · 只有一档/)).toBeTruthy());
+    for (const gone of ['只读', '可改数据', '可改软件']) {
+      expect(screen.queryByRole('button', { name: gone })).toBeNull();
+    }
+    expect(screen.queryByText(/可改软件/)).toBeNull();
+    // 唯一的前置讲清楚：改数据要先备份
+    expect(screen.getByText(/先成功备份/)).toBeTruthy();
   });
 
   it('审计有记录时按时间列出工具与结果', async () => {
-    stub({ audit: [{ at: 1797000000, tool: 'segment_update', outcome: 'ok', ms: 7, mode: 'data' }] });
+    stub({ audit: [{ at: 1797000000, tool: 'segment_update', outcome: 'ok', ms: 7 }] });
     render(<AiAccessCard />);
     await waitFor(() => expect(screen.getByText(/segment_update/)).toBeTruthy());
   });

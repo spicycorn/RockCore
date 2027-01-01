@@ -45,10 +45,6 @@ Desktop.ini
 ##### 临时文件 #####
 .tmp-*
 
-##### 自进化运行时（构建时生成，不进仓库） #####
-app/src-tauri/evolve-runtime/
-app/.evolve-runtime-cache/
-
 # 仓库里只放软件本身：开发工具的临时目录、个人笔记与可再生产物一律不进仓库。
 # （临时目录已在上面的「临时文件」段用 .tmp-* 覆盖。）
 

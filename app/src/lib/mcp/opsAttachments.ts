@@ -106,7 +106,6 @@ export const ATTACHMENT_OPS: ControlOp[] = [
     description:
       '列出某个钻孔的附件（只给元信息：id、文件名、类型、大小、上传时间——不把二进制塞进对话）。说法：「ZK3 有哪些照片和 PDF」',
     inputSchema: obj({ boreholeId: int('钻孔 id；省略＝当前钻孔') }),
-    requiredMode: 'read',
     run: async ({ boreholeId }: { boreholeId?: number }) => {
       const { db, holeId } = attachmentTarget(boreholeId);
       const rows = await listAttachments(db, holeId);
@@ -122,7 +121,6 @@ export const ATTACHMENT_OPS: ControlOp[] = [
       'attachmentId',
       'destPath',
     ]),
-    requiredMode: 'read',
     run: async ({ attachmentId, destPath }: { attachmentId: number; destPath: string }) => {
       const s = useApp.getState();
       if (s.db == null) throw new Error('数据库尚未就绪');
@@ -146,7 +144,6 @@ export const ATTACHMENT_OPS: ControlOp[] = [
       },
       ['filePath'],
     ),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ filePath, boreholeId, fileName }: { filePath: string; boreholeId?: number; fileName?: string }) => {
       if (!isTauri()) throw new Error('读本机文件要桌面版：浏览器开发模式访问不了文件系统');
@@ -171,7 +168,6 @@ export const ATTACHMENT_OPS: ControlOp[] = [
       'attachmentId',
       'expectFileName',
     ]),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ attachmentId, expectFileName }: { attachmentId: number; expectFileName: string }) => {
       const s = useApp.getState();
@@ -204,7 +200,6 @@ export const ATTACHMENT_OPS: ControlOp[] = [
       },
       ['dir'],
     ),
-    requiredMode: 'read',
     run: async ({
       dir,
       depth,
@@ -263,7 +258,6 @@ export const ATTACHMENT_OPS: ControlOp[] = [
       },
       ['dir'],
     ),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({
       dir,

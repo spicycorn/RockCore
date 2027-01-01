@@ -164,22 +164,6 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 import { CONTROL_OPS, controlToolList, handleControlInvoke, mountMcpBridge } from '../mcp';
 
-// 改软件类工具必须走 evolveRuntime 那一份真源（读写、门禁、热更、回滚）；整体替身化后逐条断言被调到
-const rtMock = vi.hoisted(() => ({
-  env: vi.fn(async () => ({ app_dir: 'C:/RockCore/app', web_dir: 'C:/RockCore/web' })),
-  readMeta: vi.fn(async () => null),
-  listSource: vi.fn(async () => ['src/App.tsx', 'src/views/StatsView.tsx']),
-  readSource: vi.fn(async () => 'const label = "保存";\n'),
-  writeSource: vi.fn(async () => undefined),
-  sourceDiff: vi.fn(async () => ({ diff: { changed: ['src/App.tsx'] }, changedProtected: [] })),
-  guard: vi.fn(async () => ({ report: { ok: true, steps: [{ name: 'tsc', status: 'pass' }] }, env: {} })),
-  run: vi.fn(async () => ({ ok: true, code: 0, output: 'built in 1s' })),
-  deploy: vi.fn(async () => ({ backupId: 'b1', bytes: 10, pruned: [] })),
-  backups: vi.fn(async () => [{ id: 'b1', files: 3, bytes: 10 }]),
-  restore: vi.fn(async () => undefined),
-  reload: vi.fn(async () => 'reloaded'),
-}));
-vi.mock('../evolveRuntime', () => ({ getEvolveRuntime: vi.fn(() => rtMock) }));
 import { listProjectSegments } from '../../db';
 import { addAttachments, deleteAttachment, listAttachments, setSetting } from '../../db';
 import { writeSegmentExport } from '../exports';
@@ -198,13 +182,6 @@ const CASES: Array<{
     | 'listProjectSegments'
     | 'writeSegmentExport'
     | 'buildReportWorkbook'
-    | 'writeColumnChartSvg'
-    | 'writeColumnChartPng'
-    | 'writeSectionDxf'
-    | 'writeSectionSvg'
-    | 'writeSectionPng'
-    | 'writeBorehole3dDxf'
-    | 'writeBorehole3dPng'
     | 'setSetting'
     | 'listFilesInDir'
     | 'stageRestore'
@@ -212,8 +189,6 @@ const CASES: Array<{
     | 'listAttachments'
     | 'addAttachments'
     | 'deleteAttachment';
-  /** 改软件类工具：断言真调到了 evolveRuntime 的那份真源方法 */
-  expectRuntime?: string;
 }> = [
   { name: 'ui_state', args: {} },
   { name: 'ui_navigate', args: { view: 'stats' }, expect: 'setTab' },
@@ -251,22 +226,6 @@ const CASES: Array<{
     expectLib: 'writeFileBytes',
   },
   { name: 'batch_attach_commit', args: { dir: 'C:/o/照片' }, expectLib: 'addAttachments' },
-  { name: 'code_env', args: {}, expectRuntime: 'env' },
-  { name: 'source_list', args: {}, expectRuntime: 'listSource' },
-  { name: 'source_read', args: { path: 'src/views/StatsView.tsx' }, expectRuntime: 'readSource' },
-  { name: 'source_write', args: { path: 'src/App.tsx', content: 'x' }, expectRuntime: 'writeSource' },
-  {
-    name: 'source_patch',
-    args: { path: 'src/App.tsx', oldText: 'const label = "保存";', newText: 'const label = "写入";' },
-    expectRuntime: 'writeSource',
-  },
-  { name: 'source_diff', args: {}, expectRuntime: 'sourceDiff' },
-  { name: 'guard_run', args: {}, expectRuntime: 'guard' },
-  { name: 'build_frontend', args: {}, expectRuntime: 'run' },
-  { name: 'web_apply', args: {}, expectRuntime: 'deploy' },
-  { name: 'web_backups', args: {}, expectRuntime: 'backups' },
-  { name: 'web_rollback', args: { backupId: 'b1' }, expectRuntime: 'restore' },
-  { name: 'source_rollback', args: { path: 'src/App.tsx', stamp: '20261222-231100' }, expectRuntime: 'writeSource' },
   { name: 'attachment_list', args: {}, expectLib: 'listAttachments' },
   { name: 'attachment_read', args: { attachmentId: 81, destPath: 'C:/o/岩心.jpg' }, expectLib: 'writeFileBytes' },
   { name: 'attachment_add', args: { filePath: 'C:/o/编录.pdf' }, expectLib: 'addAttachments' },
@@ -289,12 +248,11 @@ afterEach(() => {
 });
 
 describe('控制类注册表逐条可行性', () => {
-  it('声明的工具数与注册表一致，且每条都有七项字段', () => {
+  it('声明的工具数与注册表一致，且每条该有的字段都在', () => {
     expect(CONTROL_OPS.length).toBe(CASES.length);
     for (const op of CONTROL_OPS) {
       expect(op.name).toBeTruthy();
       expect(op.description.length).toBeGreaterThan(20);
-      expect(['read', 'data', 'code']).toContain(op.requiredMode);
       const schema = op.inputSchema as { type?: string; properties?: object };
       expect(schema.type).toBe('object');
       expect(schema.properties).toBeTruthy();
@@ -328,9 +286,6 @@ describe('控制类注册表逐条可行性', () => {
       if (c.expectLib === 'listAttachments') expect(listAttachments).toHaveBeenCalled();
       if (c.expectLib === 'addAttachments') expect(addAttachments).toHaveBeenCalled();
       if (c.expectLib === 'deleteAttachment') expect(deleteAttachment).toHaveBeenCalled();
-      if (c.expectRuntime) {
-        expect((rtMock as unknown as Record<string, ReturnType<typeof vi.fn>>)[c.expectRuntime]).toHaveBeenCalled();
-      }
       if (c.name === 'stats_export_excel') expect(listProjectSegments).toHaveBeenCalled();
     });
   }
@@ -440,7 +395,7 @@ describe('工具表名字全局唯一', () => {
 
   it('抽取器没空转：两表都拿到有规模的名单', () => {
     expect(rustNames.length).toBeGreaterThanOrEqual(10);
-    expect(bridgeNames.length).toBeGreaterThanOrEqual(50);
+    expect(bridgeNames.length).toBeGreaterThanOrEqual(38);
   });
   it('Rust 表内名字唯一', () => {
     expect(new Set(rustNames).size).toBe(rustNames.length);
@@ -533,129 +488,6 @@ it('attachment_remove 文件名对不上必须中止；空文件不许入库', a
   vi.mocked(readFileBytes).mockResolvedValueOnce(new ArrayBuffer(0));
   await expect(add.run({ filePath: 'C:/o/空.pdf' })).rejects.toThrow(/空/);
   expect(vi.mocked(addAttachments).mock.calls.length).toBe(beforeAdd);
-});
-
-it('判定口径与门禁文件必须被拒：source_write / source_patch 一次都不许写它', async () => {
-  const write = CONTROL_OPS.find((o) => o.name === 'source_write')!;
-  const patch = CONTROL_OPS.find((o) => o.name === 'source_patch')!;
-  const before = rtMock.writeSource.mock.calls.length;
-  for (const rel of [
-    'src/engine/integrity.ts',
-    'src/engine/classify.ts',
-    'src/engine/f02Rules.ts',
-    'src/engine/classificationTable.ts',
-    'package.json',
-    'src-tauri/tauri.conf.json',
-  ]) {
-    await expect(write.run({ path: rel, content: 'x' })).rejects.toThrow(/E_PROTECTED/);
-    await expect(patch.run({ path: rel, oldText: 'a', newText: 'b' })).rejects.toThrow(/E_PROTECTED/);
-  }
-  expect(rtMock.writeSource.mock.calls.length).toBe(before);
-  // 越界路径也不许通过
-  await expect(write.run({ path: '../../etc/passwd', content: 'x' })).rejects.toThrow(/E_PARAM/);
-  expect(rtMock.writeSource.mock.calls.length).toBe(before);
-});
-
-it('source_patch 的 oldText 找不到或有歧义时必须报错且不写文件', async () => {
-  const patch = CONTROL_OPS.find((o) => o.name === 'source_patch')!;
-  const before = rtMock.writeSource.mock.calls.length;
-  await expect(patch.run({ path: 'src/App.tsx', oldText: '这段文字不存在', newText: 'y' })).rejects.toThrow(
-    /E_PATCH_MISS/,
-  );
-  rtMock.readSource.mockResolvedValueOnce('dup\ndup\n');
-  await expect(patch.run({ path: 'src/App.tsx', oldText: 'dup', newText: 'y' })).rejects.toThrow(/E_PATCH_AMBIGUOUS/);
-  expect(rtMock.writeSource.mock.calls.length).toBe(before);
-});
-
-it('source_read 是读不是写：能看不能改的文件（package.json）必须读得到（PLAN-my278l3l S1）', async () => {
-  const read = CONTROL_OPS.find((o) => o.name === 'source_read')!;
-  rtMock.readSource.mockResolvedValueOnce('{"name":"rockcore","version":"0.0.1"}\n');
-  const r = (await read.run({ path: 'package.json' })) as { path: string; content: string };
-  expect(r.path).toBe('package.json');
-  expect(r.content).toContain('"rockcore"');
-});
-
-it('source_read 的只读校验不是敞口：.. 穿越仍必须 E_PARAM 拒掉（PLAN-my278l3l S1 反例）', async () => {
-  const read = CONTROL_OPS.find((o) => o.name === 'source_read')!;
-  const before = rtMock.readSource.mock.calls.length;
-  await expect(read.run({ path: '../../etc/passwd' })).rejects.toThrow(/E_PARAM/);
-  await expect(read.run({ path: 'src/../..x' })).rejects.toThrow(/E_PARAM/);
-  expect(rtMock.readSource.mock.calls.length).toBe(before);
-});
-
-it('web_apply 重载失败必须自动回滚到刚才那份备份', async () => {
-  const apply = CONTROL_OPS.find((o) => o.name === 'web_apply')!;
-  // 前置：换前端必须先过门禁与构建，否则走不到 deploy。
-  // 下面断言的契约——"重载失败必须自动回滚到刚才那份备份"——没有任何改变。
-  rtMock.guard.mockResolvedValueOnce({ report: { ok: true, steps: [] }, env: {} } as never);
-  await CONTROL_OPS.find((o) => o.name === 'guard_run')!.run({});
-  rtMock.run.mockResolvedValueOnce({ ok: true, code: 0, output: 'built' } as never);
-  await CONTROL_OPS.find((o) => o.name === 'build_frontend')!.run({});
-  const beforeRestore = rtMock.restore.mock.calls.length;
-  rtMock.reload.mockRejectedValueOnce(new Error('WebView 重载失败'));
-  await expect(apply.run({})).rejects.toThrow(/已自动回滚到备份 b1/);
-  expect(rtMock.restore.mock.calls.length).toBe(beforeRestore + 1);
-  expect((rtMock.restore.mock.calls[beforeRestore] as unknown[])[0]).toBe('b1');
-});
-
-it('门禁为红时不许换前端：web_apply 必须报 E_GUARD_NOT_GREEN，且一次 deploy 都不许发生', async () => {
-  const apply = CONTROL_OPS.find((o) => o.name === 'web_apply')!;
-  const guard = CONTROL_OPS.find((o) => o.name === 'guard_run')!;
-  const build = CONTROL_OPS.find((o) => o.name === 'build_frontend')!;
-  const beforeDeploy = rtMock.deploy.mock.calls.length;
-  // 门禁红 → 即便后面构建成功，也不允许换前端（坏 dist 上线只能靠重装解决）
-  rtMock.guard.mockResolvedValueOnce({ report: { ok: false, steps: [] }, env: {} } as never);
-  await guard.run({});
-  rtMock.run.mockResolvedValueOnce({ ok: true, code: 0, output: 'built' } as never);
-  await build.run({});
-  await expect(apply.run({})).rejects.toThrow(/E_GUARD_NOT_GREEN/);
-  expect(rtMock.deploy.mock.calls.length).toBe(beforeDeploy);
-});
-
-it('构建失败时 web_apply 必须不可用；源码一改，之前的门禁结论立刻作废', async () => {
-  const apply = CONTROL_OPS.find((o) => o.name === 'web_apply')!;
-  const guard = CONTROL_OPS.find((o) => o.name === 'guard_run')!;
-  const build = CONTROL_OPS.find((o) => o.name === 'build_frontend')!;
-  const write = CONTROL_OPS.find((o) => o.name === 'source_write')!;
-  const beforeDeploy = rtMock.deploy.mock.calls.length;
-  // 1) 构建红 → 拒
-  rtMock.guard.mockResolvedValueOnce({ report: { ok: true, steps: [] }, env: {} } as never);
-  await guard.run({});
-  rtMock.run.mockResolvedValueOnce({ ok: false, code: 2, output: 'vite build failed' } as never);
-  await build.run({});
-  await expect(apply.run({})).rejects.toThrow(/E_GUARD_NOT_GREEN/);
-  // 2) 重新走绿一次，确认可用（证明上一条是"因为红才拒"，不是永远拒）
-  rtMock.guard.mockResolvedValueOnce({ report: { ok: true, steps: [] }, env: {} } as never);
-  await guard.run({});
-  rtMock.run.mockResolvedValueOnce({ ok: true, code: 0, output: 'built' } as never);
-  await build.run({});
-  await apply.run({});
-  expect(rtMock.deploy.mock.calls.length).toBe(beforeDeploy + 1);
-  // 3) 改一次源码 → 之前的绿作废，必须重新过门禁才能再换
-  await write.run({ path: 'src/views/StatsView.tsx', content: 'export const x = 1;\n' });
-  await expect(apply.run({})).rejects.toThrow(/E_GUARD_NOT_GREEN/);
-  expect(rtMock.deploy.mock.calls.length).toBe(beforeDeploy + 1);
-});
-
-it('改软件类工具全部要求 code 档（不存在低档就能改源码的空门）', () => {
-  const codeTools = CONTROL_OPS.filter((o) =>
-    [
-      'source_list',
-      'source_read',
-      'source_write',
-      'source_patch',
-      'source_rollback',
-      'source_diff',
-      'guard_run',
-      'build_frontend',
-      'web_apply',
-      'web_backups',
-      'web_rollback',
-      'code_env',
-    ].includes(o.name),
-  );
-  expect(codeTools).toHaveLength(12);
-  for (const t of codeTools) expect(t.requiredMode).toBe('code');
 });
 
 it('batch_import_issues_export 没有问题行时不产出空清单文件；没有文件时直接拒', async () => {

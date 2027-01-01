@@ -6,11 +6,12 @@
  *
  * 故意**不注册**的东西（红线，别加回来）：
  * - 判定阈值、判级表 F.0.4、F0.2 定名规则的任何写入口（判定口径只读）；
- * - 权限档切换、MCP 接入/撤销/自检（AI 不得自我提权、不得自我接入）；
+ * - 改软件本身的任何入口（读源码、打补丁、热更、回滚都不在这里）；
+ * - MCP 接入/撤销/自检（AI 不得自我接入）；
  * - 会弹系统对话框/确认框的动作（如带确认的删除、备份、恢复）——要先有免对话框入口才能注册。
  *
  * 本文件只做三件事：装配工具表、分发一次调用、挂/摘事件桥。
- * 具体工具按域放在同目录的 ops*.ts 里，共用助手在 support.ts / input.ts / gates.ts。
+ * 具体工具按域放在同目录的 ops*.ts 里，共用助手在 support.ts / input.ts。
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -18,25 +19,16 @@ import { ATTACHMENT_OPS } from './opsAttachments';
 import { DATA_OPS } from './opsData';
 import { EXPORT_OPS } from './opsExport';
 import { SEGMENT_OPS } from './opsSegments';
-import { SELF_EVOLVE_OPS } from './opsSelfEvolve';
 import { UI_OPS } from './opsUi';
 import type { ControlOp, ControlSpec } from './types';
 
-export const CONTROL_OPS: ControlOp[] = [
-  ...UI_OPS,
-  ...DATA_OPS,
-  ...SEGMENT_OPS,
-  ...EXPORT_OPS,
-  ...ATTACHMENT_OPS,
-  ...SELF_EVOLVE_OPS,
-];
+export const CONTROL_OPS: ControlOp[] = [...UI_OPS, ...DATA_OPS, ...SEGMENT_OPS, ...EXPORT_OPS, ...ATTACHMENT_OPS];
 
 export function controlToolList(): ControlSpec[] {
-  return CONTROL_OPS.map(({ name, description, inputSchema, requiredMode, requiresBackup }) => ({
+  return CONTROL_OPS.map(({ name, description, inputSchema, requiresBackup }) => ({
     name,
     description,
     inputSchema,
-    requiredMode,
     requiresBackup: requiresBackup === true,
   }));
 }

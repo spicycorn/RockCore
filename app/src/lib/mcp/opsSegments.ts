@@ -16,7 +16,6 @@ export const SEGMENT_OPS: ControlOp[] = [
     name: 'segments_refresh',
     description: '重新读取当前钻孔的回次与分段（改过分段页或导完数据后要刷新）。说法：「把这个孔的数据重载」',
     inputSchema: obj({}),
-    requiredMode: 'read',
     run: async () => {
       await useApp.getState().refreshBoreholeData();
       const s = useApp.getState();
@@ -28,7 +27,6 @@ export const SEGMENT_OPS: ControlOp[] = [
     name: 'run_stats_ensure',
     description: '按需加载当前孔的回次明细（大孔只在真要用时才拉）。说法：「把回次明细取出来」',
     inputSchema: obj({}),
-    requiredMode: 'read',
     run: async () => ({ runStats: (await useApp.getState().ensureRunStats(), useApp.getState().runStats.length) }),
   },
 
@@ -36,7 +34,6 @@ export const SEGMENT_OPS: ControlOp[] = [
     name: 'segment_split',
     description: '在指定深度把一段拆成两段（拆分点必须落在该段内）。说法：「在 12.5 米把这段切开」',
     inputSchema: obj({ segmentId: int('分段 id'), depth: num('拆分深度 m') }, ['segmentId', 'depth']),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ segmentId, depth }: { segmentId: number; depth: number }) => ({
       ok: await useApp.getState().splitSegmentAt(segmentId, depth),
@@ -49,7 +46,6 @@ export const SEGMENT_OPS: ControlOp[] = [
     inputSchema: obj({ segmentIds: { type: 'array', items: { type: 'integer' }, description: '≥2 且必须相邻' } }, [
       'segmentIds',
     ]),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ segmentIds }: { segmentIds: readonly number[] }) => ({
       ok: await useApp.getState().mergeSegmentsAt(segmentIds),
@@ -63,7 +59,6 @@ export const SEGMENT_OPS: ControlOp[] = [
     inputSchema: obj({ writes: { type: 'array', items: { type: 'object' }, description: '分段编辑写入项' } }, [
       'writes',
     ]),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ writes }: { writes: SegmentClassificationWrite[] }) => {
       await useApp.getState().saveSegmentEdits(writes);
@@ -77,7 +72,6 @@ export const SEGMENT_OPS: ControlOp[] = [
     description:
       '按当前判定口径重算分段等级（不修改口径本身）。scope：hole＝本孔，project＝整个项目。说法：「整项目重算一遍等级」',
     inputSchema: obj({ scope: { type: 'string', enum: ['hole', 'project'] } }, ['scope']),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ scope }: { scope: 'hole' | 'project' }) => ({
       result: await useApp.getState().regradeSegments(scope),
@@ -88,7 +82,6 @@ export const SEGMENT_OPS: ControlOp[] = [
     name: 'recompute_impact',
     description: '预览重算影响面（多少段会自动变化、多少已被人工覆盖），不写库。说法：「重算会动多少段」',
     inputSchema: obj({}),
-    requiredMode: 'read',
     run: async () => ({ impact: await useApp.getState().regradeImpact() }),
   },
 
@@ -105,7 +98,6 @@ export const SEGMENT_OPS: ControlOp[] = [
       },
       ['filePath'],
     ),
-    requiredMode: 'read',
     run: async ({
       filePath,
       startDepth,
@@ -134,7 +126,6 @@ export const SEGMENT_OPS: ControlOp[] = [
       },
       ['filePath'],
     ),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({
       filePath,
@@ -162,7 +153,6 @@ export const SEGMENT_OPS: ControlOp[] = [
     inputSchema: obj({ items: { type: 'array', items: { type: 'object' }, description: '与界面批量待提交项同结构' } }, [
       'items',
     ]),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ items }: { items: BatchCommitItem[] }) => {
       await useApp.getState().commitBatch(items);
@@ -176,7 +166,6 @@ export const SEGMENT_OPS: ControlOp[] = [
     description:
       '把软件内置的导入模板（Excel）写到指定路径，供现场按模板填数或发给协作方。与界面「下载导入模板」取的是同一份内置资源。说法：「给我一个空白导入模板」',
     inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .xlsx 后缀') }, ['destPath']),
-    requiredMode: 'read',
     run: async ({ destPath }: { destPath: string }) => {
       const p = String(destPath);
       if (!p.toLowerCase().endsWith('.xlsx')) throw new Error('destPath 必须以 .xlsx 结尾');
@@ -199,7 +188,6 @@ export const SEGMENT_OPS: ControlOp[] = [
       },
       ['filePath', 'destPath'],
     ),
-    requiredMode: 'read',
     run: async ({ filePath, destPath, startDepth }: { filePath: string; destPath: string; startDepth?: number }) => {
       const out = String(destPath);
       if (!out.toLowerCase().endsWith('.json')) throw new Error('destPath 必须以 .json 结尾');
@@ -225,7 +213,6 @@ export const SEGMENT_OPS: ControlOp[] = [
       },
       ['files', 'destPath'],
     ),
-    requiredMode: 'read',
     run: async ({ files, destPath }: { files: string[]; destPath: string }) => {
       const out = String(destPath);
       if (!out.toLowerCase().endsWith('.xlsx')) throw new Error('destPath 必须以 .xlsx 结尾');

@@ -1,7 +1,7 @@
-# 控制软件类 MCP 全量清单（对账基准 N=121）
+# 控制软件类 MCP 全量清单（对账基准 N=119）
 
 > 生成方式：`app/scripts/control-inventory.mjs` 从真实界面代码机械抽取全部事件入口
-> （198 条原始入口 → 按「文件 + 被调函数」聚为 121 条候选动作）。
+> （195 条原始入口 → 按「文件 + 被调函数」聚为 119 条候选动作）。
 > 这份文件是「有没有漏」的**唯一对账依据**：判据脚本会重跑抽取脚本，要求
 > 「已列工具条目数 + 已写明理由的剔除数 = N」，少一条就红。
 >
@@ -194,27 +194,25 @@
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 100 | ( | components/AiAccessCard.tsx:112#onClick、components/AiAccessCard.tsx:139#onClick | setPending | — | — | — | — | — | — | 剔除：权限档二次确认弹窗的「取消」，随权限档切换一起排除在 MCP 之外。 |
-| 101 |  | components/AiAccessCard.tsx:131#onClick | setPending,setMode | — | — | — | — | — | — | 剔除：**权限档切换（确定切换）**：整套设计里最关键的人类独占控制。任何情况下都不能成为 MCP 工具，否则等于 agent 可自我提权；tools/list 里出现 mode_set 类名字会被 C2 判据直接判红。 |
-| 102 | ( | components/AiAccessCard.tsx:52#onClick | setClientId |  |  |  |  |  |  | 剔除：说明书客户端选择按钮——展示层页签状态（切换显示哪段配置文本），无业务副作用。 |
-| 103 | 剪贴板不可用：请在上面文本框里手动全选复制 | components/AiAccessCard.tsx:74#onClick、components/AiAccessCard.tsx:81#onClick | copy |  |  |  |  |  |  | 剔除：说明书配置片段「复制到剪贴板」按钮——纯前端便捷；AI 侧本来就按 docs/AI接入说明书.md 自己写配置，不需要也不能由 agent 操作人机的剪贴板。 |
+| 100 | ( | components/AiAccessCard.tsx:52#onClick | setClientId |  |  |  |  |  |  | 剔除：说明书客户端选择按钮——展示层页签状态（切换显示哪段配置文本），无业务副作用。 |
+| 101 | 剪贴板不可用：请在上面文本框里手动全选复制 | components/AiAccessCard.tsx:74#onClick、components/AiAccessCard.tsx:81#onClick | copy |  |  |  |  |  |  | 剔除：说明书配置片段「复制到剪贴板」按钮——纯前端便捷；AI 侧本来就按 docs/AI接入说明书.md 自己写配置，不需要也不能由 agent 操作人机的剪贴板。 |
 
 ## views/segments/dialogs.tsx（4 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 104 | 应用 | views/segments/dialogs.tsx:171#onClick | <inline:应用> | — | — | — | — | — | — | 剔除：并入 segment_save_edits。证据：界面对话框的「应用」= 对一批 segmentIds 写同一组显式给了值的字段，等价于把同一组 fields 展开成多条 writes 交给 segment_save_edits。差异如实记录：对话框的 dryRun（先看不写）在 MCP 侧的等价做法是先用只读工具读回这些段、比对后再写，不再单开一条工具。 |
-| 105 | 取消 | views/segments/dialogs.tsx:179#onChange、views/segments/dialogs.tsx:182#onChange、views/segments/dialogs.tsx:185#onChange、views/segments/dialogs.tsx:188#onChange、views/segments/dialogs.tsx:193#onChange、views/segments/dialogs.tsx:203#onChange | set | — | — | — | — | — | — | 剔除：批量应用对话框里各下拉框的字段选择器（6 处入口）。参数收集过程，不是动作；其语义由 segment_batch_apply 的 fields 入参承担。 |
-| 106 | 取消 | views/segments/dialogs.tsx:75#onClick、views/segments/dialogs.tsx:78#onClick、views/segments/dialogs.tsx:170#onClick | <inline:取消> | — | — | — | — | — | — | 剔除：对话框「取消」按钮（拆分弹窗）。MCP 侧没有对话框，取消就等于不调用 segment_split；保留成工具只会让 agent 多点一次空操作。 |
-| 107 | 拆分深度（m） | views/segments/dialogs.tsx:95#onChange | onDepthText | — | — | — | — | — | — | 剔除：拆分深度输入框的受控 onChange，本身不产生业务动作；其语义由 segment_split 的 depth 入参承担。 |
+| 102 | 应用 | views/segments/dialogs.tsx:171#onClick | <inline:应用> | — | — | — | — | — | — | 剔除：并入 segment_save_edits。证据：界面对话框的「应用」= 对一批 segmentIds 写同一组显式给了值的字段，等价于把同一组 fields 展开成多条 writes 交给 segment_save_edits。差异如实记录：对话框的 dryRun（先看不写）在 MCP 侧的等价做法是先用只读工具读回这些段、比对后再写，不再单开一条工具。 |
+| 103 | 取消 | views/segments/dialogs.tsx:179#onChange、views/segments/dialogs.tsx:182#onChange、views/segments/dialogs.tsx:185#onChange、views/segments/dialogs.tsx:188#onChange、views/segments/dialogs.tsx:193#onChange、views/segments/dialogs.tsx:203#onChange | set | — | — | — | — | — | — | 剔除：批量应用对话框里各下拉框的字段选择器（6 处入口）。参数收集过程，不是动作；其语义由 segment_batch_apply 的 fields 入参承担。 |
+| 104 | 取消 | views/segments/dialogs.tsx:75#onClick、views/segments/dialogs.tsx:78#onClick、views/segments/dialogs.tsx:170#onClick | <inline:取消> | — | — | — | — | — | — | 剔除：对话框「取消」按钮（拆分弹窗）。MCP 侧没有对话框，取消就等于不调用 segment_split；保留成工具只会让 agent 多点一次空操作。 |
+| 105 | 拆分深度（m） | views/segments/dialogs.tsx:95#onChange | onDepthText | — | — | — | — | — | — | 剔除：拆分深度输入框的受控 onChange，本身不产生业务动作；其语义由 segment_split 的 depth 入参承担。 |
 
 ## components/SegmentEditRow.tsx（3 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 108 |  | components/SegmentEditRow.tsx:156#onContextMenu | preventDefault,showContextMenu,onApplyAll,onDiscard,onSplit,onMergeWithNext | — | — | — | — | — | — | 剔除：分段行右键菜单容器。四个真实动作分别由 integrity_apply_all（全部采用自动判级）、integrity_discard（丢弃人工改动）、segment_split（按指定深度拆段）、segment_merge（与下一段合并）承担，本条只登记入口不重复立工具。 |
-| 109 |  | components/SegmentEditRow.tsx:188#onChange | onToggleSelect | — | — | — | — | — | — | 剔除：表格行勾选状态，MCP 侧由目标工具的 segmentIds 入参表达。 |
-| 110 |  | components/SegmentEditRow.tsx:202#onChange、components/SegmentEditRow.tsx:225#onChange、components/SegmentEditRow.tsx:233#onChange、components/SegmentEditRow.tsx:241#onChange、components/SegmentEditRow.tsx:249#onChange、components/SegmentEditRow.tsx:257#onChange、components/SegmentEditRow.tsx:272#onChange | onPatch | — | — | — | — | — | — | 剔除：并入 segment_save_edits。证据：注册表 segment_save_edits 调 store.saveSegmentEdits(writes)，writes 为数组——单段改一个或多个字段（含把完整性从人工覆盖改回自动判级）就是长度为 1 的数组，字段与验证口径完全一致，不需要第二个入口。 |
+| 106 |  | components/SegmentEditRow.tsx:156#onContextMenu | preventDefault,showContextMenu,onApplyAll,onDiscard,onSplit,onMergeWithNext | — | — | — | — | — | — | 剔除：分段行右键菜单容器。四个真实动作分别由 integrity_apply_all（全部采用自动判级）、integrity_discard（丢弃人工改动）、segment_split（按指定深度拆段）、segment_merge（与下一段合并）承担，本条只登记入口不重复立工具。 |
+| 107 |  | components/SegmentEditRow.tsx:188#onChange | onToggleSelect | — | — | — | — | — | — | 剔除：表格行勾选状态，MCP 侧由目标工具的 segmentIds 入参表达。 |
+| 108 |  | components/SegmentEditRow.tsx:202#onChange、components/SegmentEditRow.tsx:225#onChange、components/SegmentEditRow.tsx:233#onChange、components/SegmentEditRow.tsx:241#onChange、components/SegmentEditRow.tsx:249#onChange、components/SegmentEditRow.tsx:257#onChange、components/SegmentEditRow.tsx:272#onChange | onPatch | — | — | — | — | — | — | 剔除：并入 segment_save_edits。证据：注册表 segment_save_edits 调 store.saveSegmentEdits(writes)，writes 为数组——单段改一个或多个字段（含把完整性从人工覆盖改回自动判级）就是长度为 1 的数组，字段与验证口径完全一致，不需要第二个入口。 |
 
 ## views/columnChart/ChartParamsDialog.tsx（3 条）
 
@@ -230,24 +228,24 @@
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 111 |  | views/settings/fields.tsx:29#onChange、views/settings/fields.tsx:69#onChange | setV | — | — | — | — | — | — | 剔除：通用数值输入框的受控 onChange（2 处入口），提交时才生效，提交语义已并入 prefs_update。 |
-| 112 |  | views/settings/fields.tsx:30#onBlur、views/settings/fields.tsx:70#onBlur | onCommit | — | — | — | — | — | — | 剔除：数值型设置项失焦时的提交，并入 prefs_update（按 key 做类型与范围校验）。 |
-| 113 |  | views/settings/fields.tsx:31#onKeyDown、views/settings/fields.tsx:71#onKeyDown | if,onCommit | — | — | — | — | — | — | 剔除：数值型设置项的回车提交入口，并入 prefs_update。 |
+| 109 |  | views/settings/fields.tsx:29#onChange、views/settings/fields.tsx:69#onChange | setV | — | — | — | — | — | — | 剔除：通用数值输入框的受控 onChange（2 处入口），提交时才生效，提交语义已并入 prefs_update。 |
+| 110 |  | views/settings/fields.tsx:30#onBlur、views/settings/fields.tsx:70#onBlur | onCommit | — | — | — | — | — | — | 剔除：数值型设置项失焦时的提交，并入 prefs_update（按 key 做类型与范围校验）。 |
+| 111 |  | views/settings/fields.tsx:31#onKeyDown、views/settings/fields.tsx:71#onKeyDown | if,onCommit | — | — | — | — | — | — | 剔除：数值型设置项的回车提交入口，并入 prefs_update。 |
 
 ## views/SettingsView.tsx（3 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 114 |  | views/SettingsView.tsx:181#onContextMenu | preventDefault,showContextMenu,setDraft,defaultIntegrityCriteria,defaultThresholds | — | — | — | — | — | — | 剔除：设置页右键菜单里的「恢复默认判级表 / 恢复默认阈值」。恢复默认同样是改判定口径，属禁改范围，不暴露给 MCP。 |
-| 115 | ( | views/SettingsView.tsx:208#onClick | setSection |  |  |  |  |  |  | 剔除：设置页四分区导航（显示/数据/AI 接入/判定）——纯展示层分组，agent 侧由 ui_navigate 的 settings 页级入口覆盖，分区不外开。 |
-| 116 |  | views/SettingsView.tsx:247#onClick、views/SettingsView.tsx:251#onClick | <inline:onClick> |  |  |  |  |  |  | 剔除：设置页组内子标签条的切换按钮——与既有「切到某视图」同一动作（ui_navigate 已覆盖页级），子条只是页签合并后的呈现层，不新增界面动作。 |
+| 112 |  | views/SettingsView.tsx:181#onContextMenu | preventDefault,showContextMenu,setDraft,defaultIntegrityCriteria,defaultThresholds | — | — | — | — | — | — | 剔除：设置页右键菜单里的「恢复默认判级表 / 恢复默认阈值」。恢复默认同样是改判定口径，属禁改范围，不暴露给 MCP。 |
+| 113 | ( | views/SettingsView.tsx:208#onClick | setSection |  |  |  |  |  |  | 剔除：设置页四分区导航（显示/数据/AI 接入/判定）——纯展示层分组，agent 侧由 ui_navigate 的 settings 页级入口覆盖，分区不外开。 |
+| 114 |  | views/SettingsView.tsx:247#onClick、views/SettingsView.tsx:251#onClick | <inline:onClick> |  |  |  |  |  |  | 剔除：设置页组内子标签条的切换按钮——与既有「切到某视图」同一动作（ui_navigate 已覆盖页级），子条只是页签合并后的呈现层，不新增界面动作。 |
 
 ## views/RunStatsView.tsx（2 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 117 | 载入中…（旧数据先留着显示，不闪白） | views/RunStatsView.tsx:57#onClick | setFilterRun | — | — | — | — | — | — | 剔除：「只看回次 N ✕」这个筛选标签的取消（置 null），并入 run_stats_get 的 runNo 参数（不传＝全部回次）。 |
-| 118 |  | views/RunStatsView.tsx:88#onContextMenu | rowMenu | — | — | — | — | — | — | 剔除：回次行右键菜单本身只是入口，唯一动作是「只看该回次」，已由 run_stats_get 的 runNo 参数承担。 |
+| 115 | 载入中…（旧数据先留着显示，不闪白） | views/RunStatsView.tsx:57#onClick | setFilterRun | — | — | — | — | — | — | 剔除：「只看回次 N ✕」这个筛选标签的取消（置 null），并入 run_stats_get 的 runNo 参数（不传＝全部回次）。 |
+| 116 |  | views/RunStatsView.tsx:88#onContextMenu | rowMenu | — | — | — | — | — | — | 剔除：回次行右键菜单本身只是入口，唯一动作是「只看该回次」，已由 run_stats_get 的 runNo 参数承担。 |
 
 ## views/section/BoundaryTable.tsx（2 条）
 
@@ -263,14 +261,14 @@
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 119 | 暂不重算 | views/settings/RegradePromptDialog.tsx:31#onClick | <inline:暂不重算> | — | — | — | — | — | — | 剔除：「改动影响判级，是否重算」对话框的「暂不重算」＝不调 recompute。recompute 工具本身带 scope 参数，无需保留这个取消入口。 |
-| 120 | 重算本孔 | views/settings/RegradePromptDialog.tsx:32#onClick、views/settings/RegradePromptDialog.tsx:37#onClick | onPick | recompute | 按判定口径重算分段等级：可只重算本孔，也可重算整个项目（对应「重算本孔 / 重算本项目」）；「改完阈值口径了，整个项目重算一遍」；「只把这个孔的等级重算」 | scope:'hole'&#124;'project' 必填；boreholeId?:number（scope=hole 必填） | data | 批量改写 segments.level；需先 backup_now；重算期间界面只读 | 重算前后 stats_get 的等级分布必须变化，且变化值与引擎按当前判级表算出的结果一致（与黄金哈希同一口径，不新写判定逻辑） | 已填 |
+| 117 | 暂不重算 | views/settings/RegradePromptDialog.tsx:31#onClick | <inline:暂不重算> | — | — | — | — | — | — | 剔除：「改动影响判级，是否重算」对话框的「暂不重算」＝不调 recompute。recompute 工具本身带 scope 参数，无需保留这个取消入口。 |
+| 118 | 重算本孔 | views/settings/RegradePromptDialog.tsx:32#onClick、views/settings/RegradePromptDialog.tsx:37#onClick | onPick | recompute | 按判定口径重算分段等级：可只重算本孔，也可重算整个项目（对应「重算本孔 / 重算本项目」）；「改完阈值口径了，整个项目重算一遍」；「只把这个孔的等级重算」 | scope:'hole'&#124;'project' 必填；boreholeId?:number（scope=hole 必填） | data | 批量改写 segments.level；需先 backup_now；重算期间界面只读 | 重算前后 stats_get 的等级分布必须变化，且变化值与引擎按当前判级表算出的结果一致（与黄金哈希同一口径，不新写判定逻辑） | 已填 |
 
 ## views/ManualView.tsx（1 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 121 | ( | views/ManualView.tsx:22#onClick | setChapterKey | — | — | — | — | — | — | — | — | 剔除：内置说明书左侧章节目录的纯展示切换（选中态变更），读文档内容不是界面控制动作，MCP 侧无对应工具必要。 |
+| 119 | ( | views/ManualView.tsx:22#onClick | setChapterKey | — | — | — | — | — | — | — | — | 剔除：内置说明书左侧章节目录的纯展示切换（选中态变更），读文档内容不是界面控制动作，MCP 侧无对应工具必要。 |
 
 ## 补充工具（无独立按钮，仅右键菜单或内部调用可达）
 

@@ -24,9 +24,6 @@
 mod sql;
 mod paths;
 mod backup;
-mod webdeploy;
-mod webasset;
-mod evolve;
 mod logging;
 mod mcp;
 mod access;
@@ -41,34 +38,14 @@ use std::fs;
 use std::sync::Mutex;
 use tauri::Manager;
 use sql::{Db, DbState};
-use paths::{resolve_db_path};
+use paths::{app_base_dir, resolve_db_path};
 use backup::{apply_pending_restore};
-use webdeploy::{app_base_dir};
-use webasset::{WEB_SCHEME, mime_of, resolve_web_url, web_asset, web_response, web_root_of};
-
-fn evolve_window(
-    app: &tauri::AppHandle,
-    external: Option<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let url = match external {
-        // CustomProtocol 而不是 External：External 会被判成远程来源（见 WEB_SCHEME 注释）
-        Some(url) => tauri::WebviewUrl::CustomProtocol(tauri::Url::parse(&url)?),
-        None => tauri::WebviewUrl::App("index.html".into()),
-    };
-    tauri::WebviewWindowBuilder::new(app, "main", url)
-        .title("RockCore · 岩心围岩评价")
-        .inner_size(1440.0, 900.0)
-        .min_inner_size(1100.0, 700.0)
-        .center()
-        .build()?;
-    Ok(())
-}
 
 /// 启动期失败的唯一出口：先把「哪一步、什么原因、日志在哪」写成可读证据，再弹原生对话框告知用户。
 /// 绝不能让错误一路冒到 tauri 的 setup 包装层——它只会 panic，用户看到的只是「双击没反应」，
 /// 而发布版又剥了符号，连崩溃栈都读不出任何东西。
 fn report_startup_failure(app: &tauri::AppHandle, stage: &str, detail: &str) {
-    let dir = app_base_dir(app).join("logs");
+    let dir = app_base_dir().join("logs");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("startup-error.log");
     let stamp = std::time::SystemTime::now()
@@ -92,6 +69,59 @@ fn report_startup_failure(app: &tauri::AppHandle, stage: &str, detail: &str) {
     app.dialog().message(&tip).title("RockCore 启动失败").blocking_show();
 }
 
+/// 把一次 panic 写成可读证据。**只建父目录**：这里曾经错把 panic.log 自己当目录建，
+/// 后面 open 必然失败，取证通道形同虚设。返回是否真的落盘。
+fn append_panic_log(path: &std::path::Path, loc: &str, msg: &str) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    if fs::create_dir_all(parent).is_err() {
+        return false;
+    }
+    match fs::OpenOptions::new().create(true).append(true).open(path) {
+        Ok(mut f) => {
+            use std::io::Write;
+            writeln!(f, "panic @ {loc}\n{msg}\n").is_ok()
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod panic_log_tests {
+    use super::append_panic_log;
+    use std::fs;
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("rc-panic-{}-{}", std::process::id(), name))
+    }
+
+    #[test]
+    fn 目录不存在时也要落盘且_panic_log_必须是文件() {
+        let base = tmp("land");
+        let _ = fs::remove_dir_all(&base);
+        let path = base.join("logs").join("panic.log");
+        assert!(append_panic_log(&path, "src/main.rs:83", "打开数据库失败"));
+        // 反例：create_dir_all 的目标若写成 panic.log 自己，这条就红（名字被目录占了）
+        assert!(path.is_file(), "panic.log 没落盘：崩溃取证通道又是空的");
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("src/main.rs:83") && text.contains("打开数据库失败"), "实际：{text}");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn 两次崩溃各留一条后一次不许覆盖前一次() {
+        let base = tmp("append");
+        let _ = fs::remove_dir_all(&base);
+        let path = base.join("logs").join("panic.log");
+        assert!(append_panic_log(&path, "a.rs:1", "第一次崩"));
+        assert!(append_panic_log(&path, "b.rs:2", "第二次崩"));
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("panic @").count(), 2, "实际：{text}");
+        let _ = fs::remove_dir_all(&base);
+    }
+}
+
 fn main() {
     // `rockcore.exe mcp --stdio`：只跑 MCP，不建窗口、不加载 WebView。
     // 这样任何 agent（Claude Desktop / opencode / goose / DSH）一条命令就能接手，
@@ -99,16 +129,12 @@ fn main() {
     if std::env::args().any(|a| a == "mcp") {
         std::process::exit(mcp::serve());
     }
-    // 定位"GUI 在 web_apply 之后自行退出"用：把 panic 的文案与位置落到 exe 同目录 logs/panic.log。
+    // 界面进程 panic 时用户只会看到"窗口自己没了"：把文案与位置落到 exe 同目录 logs/panic.log，事后查得到。
     // 只加 hook：不改变 panic 之后的退出语义（不会把"会退"改成"不退"），那需要另行决策。
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let path = dir.join("logs").join("panic.log");
             std::panic::set_hook(Box::new(move |info| {
-                let _ = fs::create_dir_all(&path);
-                if let Some(parent) = path.parent() {
-                    let _ = fs::create_dir_all(parent);
-                }
                 let loc = info
                     .location()
                     .map(|l| format!("{}:{}", l.file(), l.line()))
@@ -119,28 +145,13 @@ fn main() {
                     .cloned()
                     .or_else(|| info.payload().downcast_ref::<&str>().map(|s| s.to_string()))
                     .unwrap_or_else(|| "非字符串 panic".to_string());
-                if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
-                    use std::io::Write;
-                    let _ = writeln!(f, "panic @ {loc}\n{msg}\n");
-                }
+                let _ = append_panic_log(&path, &loc, &msg);
             }));
         }
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        // 热更后的前端从这个协议加载（本地来源），不再依赖回环 HTTP 服务
-        .register_uri_scheme_protocol(WEB_SCHEME, move |ctx, request| {
-            let root = web_root_of(ctx.app_handle());
-            let target = request.uri().path();
-            match web_asset(&root, target) {
-                None => web_response(400, "text/plain; charset=utf-8", b"bad path".to_vec()),
-                Some(file) => match fs::read(&file) {
-                    Ok(bytes) => web_response(200, mime_of(&file), bytes),
-                    Err(_) => web_response(500, "text/plain; charset=utf-8", b"read failed".to_vec()),
-                },
-            }
-        })
         .setup(|app| {
             let handle = app.handle().clone();
             // 控制类 MCP 调用的通道；起不来也不影响 GUI 本身（控制类会退化成 E_APP_NOT_RUNNING）
@@ -165,14 +176,15 @@ fn main() {
                 })
             })();
             app.manage(state);
-            // 阶段 5：release 下优先用可写 web/（缺失时先用随包种子播种），不可用就回退内置 dist；
-            // dev（debug_assertions）始终走 devUrl（WebviewUrl::App("index.html")）。
-            let external = if cfg!(debug_assertions) {
-                None
-            } else {
-                resolve_web_url(&handle)
-            };
-            if let Err(err) = evolve_window(&handle, external) {
+            // 前端只有一份：随安装包的那份 dist。dev（debug_assertions）下 WebviewUrl::App
+            // 由 tauri 指向 devUrl，同一行代码两种运行方式都成立。
+            let window = tauri::WebviewWindowBuilder::new(&handle, "main", tauri::WebviewUrl::App("index.html".into()))
+                .title("RockCore · 岩心围岩评价")
+                .inner_size(1440.0, 900.0)
+                .min_inner_size(1100.0, 700.0)
+                .center()
+                .build();
+            if let Err(err) = window {
                 report_startup_failure(&handle, "创建主窗口失败", &err.to_string());
                 std::process::exit(1);
             }
@@ -188,21 +200,11 @@ fn main() {
             sql::db_transaction,
             backup::backup_database,
             backup::verify_backup,
-            access::policy_get,
-            access::policy_set,
             access::audit_tail,
             bridge::mcp_resolve,
             bridge::bridge_status,
             backup::stage_restore,
             backup::db_sizes,
-            evolve::evolve_env,
-            evolve::evolve_serve,
-            evolve::evolve_reload,
-            evolve::evolve_run,
-            evolve::evolve_backups,
-            evolve::evolve_deploy_web,
-            evolve::evolve_restore_backup,
-            evolve::evolve_prune_backups,
             logging::save_front_log
         ])
         .run(tauri::generate_context!())

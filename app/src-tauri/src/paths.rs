@@ -28,13 +28,7 @@ pub(crate) fn dir_writable(dir: &Path) -> bool {
 /// 跨盘符 rename 失败改复制，并把原文件改名 .db.bak 防止二次打开旧库）。
 pub(crate) fn resolve_db_path(app: &tauri::AppHandle) -> PathBuf {
     let appdata = app.path().app_config_dir().ok();
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
-    let dir = exe_dir
-        .filter(|d| dir_writable(d))
-        // 兜底走 data_root()——装机版数据在安装目录（.rc-installed 标记），开发态走 APPDATA
-        .unwrap_or_else(data_root);
+    let dir = app_base_dir();
     if let Some(ad) = &appdata {
         let old = ad.join("rockcore.db");
         let new = dir.join("rockcore.db");
@@ -56,6 +50,16 @@ pub(crate) fn resolve_db_path(app: &tauri::AppHandle) -> PathBuf {
         }
     }
     dir.join("rockcore.db")
+}
+
+/// 软件根目录：日志、备份这类运行期产物都落在这一层。exe 同目录可写就用它，
+/// 否则退回 `data_root()`（装机版=安装目录，开发态=%APPDATA%\com.rockcore.desktop）。
+/// 数据库位置与它同一口径，所以只有这一处判定。
+pub(crate) fn app_base_dir() -> PathBuf {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    exe_dir.filter(|d| dir_writable(d)).unwrap_or_else(data_root)
 }
 
 /// 读取任意路径的字节（前端已通过系统文件对话框取得用户明确选择的路径）。

@@ -22,12 +22,8 @@ pub const MIGRATE_WHITELIST: &[&str] = &[
     "rockcore.db-wal",
     "rockcore.db-shm",
     "mcp-bridge.json",
-    "mcp-policy.json",
     "mcp-audit.jsonl",
     "mcp-backups",
-    "mcp-snapshots",
-    "web",
-    "web-backups",
     "logs",
 ];
 

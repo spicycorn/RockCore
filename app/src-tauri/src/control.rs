@@ -4,8 +4,8 @@
 //! - 控制类工具的**清单由前端注册表提供**（`__list__`），不在 Rust 里再抄一份名字，
 //!   否则两边会漂；软件没运行时 tools/list 就只列数据类工具，直接调用控制类会得到
 //!   `E_APP_NOT_RUNNING` 而不是挂住或假成功。
-//! - 权限档与备份前置在这里按前端声明的 `requiredMode` / `requiresBackup` **在服务端**把关，
-//!   前端返回什么都不作数（前端可以被改，服务端判定不能信它）。
+//! - 备份前置在这里按前端声明的 `requiresBackup` **在服务端**把关：会改数据的动作，
+//!   本次会话没成功备份过就不放行。前端返回什么都不作数（前端可以被改，服务端判定不能信它）。
 
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -14,15 +14,6 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 static CACHE: OnceLock<Mutex<Option<Vec<Value>>>> = OnceLock::new();
-
-fn rank(mode: &str) -> u8 {
-    match mode {
-        "read" => 0,
-        "data" => 1,
-        "code" => 2,
-        _ => 9,
-    }
-}
 
 fn port_file() -> Option<std::path::PathBuf> {
     // 口径唯一真源在 data.rs（ROCKCORE_DATA_DIR → 安装目录 → AppData 兜底）
@@ -117,9 +108,8 @@ pub fn merge_tools(base: Vec<Value>) -> Vec<Value> {
 
 /// 由 mcp.rs 直连 SQLite 实现的工具，**永不转发**到前端。
 /// 前端注册表里若出现同名，视为注册表写错并忽略，避免把只读查询误路由到界面。
-const DATA_TOOLS: [&str; 12] = [
+const DATA_TOOLS: [&str; 11] = [
     "capability_list",
-    "mode_get",
     "version_get",
     "db_health",
     "logs_read",
@@ -143,9 +133,8 @@ fn lookup(name: &str) -> Option<Value> {
     registry().into_iter().find(|t| t.get("name").and_then(|n| n.as_str()) == Some(name))
 }
 
-/// 数据类工具名（这些绝不转发）。由调用方给出的已知集合判断，这里保守取反：
-/// 只要前端注册表里有同名条目，就当成控制类。
-pub fn try_forward(name: &str, args: &Value, mode: &str, backup_ok: bool) -> Option<Result<Value, String>> {
+/// 转发一次控制类调用；不是控制类（数据类内置工具）就返回 None 让 mcp.rs 自己处理。
+pub fn try_forward(name: &str, args: &Value, backup_ok: bool) -> Option<Result<Value, String>> {
     // 数据类工具由 mcp.rs 直连 SQLite 处理，这里必须**先**放行，绝不能进入下面的兜底分支
     // （真实翻过一次：兜底分支把 version_get 也报成了 E_APP_NOT_RUNNING）。
     if is_data_tool(name) {
@@ -167,13 +156,6 @@ pub fn try_forward(name: &str, args: &Value, mode: &str, backup_ok: bool) -> Opt
             }));
         }
     };
-    let need = spec.get("requiredMode").and_then(|m| m.as_str()).unwrap_or("data");
-    if rank(mode) < rank(need) {
-        return Some(Err(format!(
-            "E_MODE｜`{name}` 需要 {} 档，当前是 {} 档。权限档只能由人在软件「设置 → 接入 AI」里改，AI 无法自行提权。",
-            need, mode
-        )));
-    }
     let wants_backup = spec.get("requiresBackup").and_then(|b| b.as_bool()).unwrap_or(false);
     if wants_backup && !backup_ok {
         return Some(Err(
@@ -206,9 +188,9 @@ mod tests {
 
     #[test]
     fn data_tools_are_never_forwarded() {
-        for n in ["version_get", "segments_get", "backup_now", "mode_get"] {
+        for n in ["version_get", "segments_get", "backup_now", "db_health"] {
             assert!(
-                try_forward(n, &json!({}), "data", true).is_none(),
+                try_forward(n, &json!({}), true).is_none(),
                 "`{n}` 是数据类工具，绝不该被转发或报错"
             );
         }
@@ -217,7 +199,7 @@ mod tests {
     #[test]
     fn unknown_name_without_bridge_reports_app_not_running() {
         std::env::set_var("ROCKCORE_DATA_DIR", "C:/projects/RockCore/.build/tmp/control-unit-empty");
-        match try_forward("ui_state", &json!({}), "data", true) {
+        match try_forward("ui_state", &json!({}), true) {
             Some(Err(m)) => assert!(m.contains("E_APP_NOT_RUNNING"), "实际：{m}"),
             other => panic!("桥不存在时应返回 E_APP_NOT_RUNNING，实际：{other:?}"),
         }

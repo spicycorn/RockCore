@@ -183,14 +183,14 @@ describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
     const writes = [...seg.matchAll(/FileWrite \$0 "(.*)\$\\r\$\\n"/g)].map((m) => m[1]);
     expect(writes).toEqual(want);
   });
-  it('卸载清单覆盖全部运行期目录（data.rs 白名单目录项+code-snapshots+evolve-runtime，任一侧漂移必红）', () => {
-    // 用户实测卸载有残留：热更工作副本 evolve-runtime 不在卸载清单=删不净。
-    // 这里把"自家运行期会造的目录"钉成一个口径：数据根白名单（data.rs）∪ 热更专属目录，
+  it('卸载清单清掉现行与历版造过的每一个运行期目录（任一侧漂移必红）', () => {
+    // 卸载只删自家产物，但"自家产物"有两个来源：现行数据根白名单（data.rs），以及历版
+    // 造过、现在不再造的目录——从旧版升级上来的机器上它们还在，漏一项就是卸载后留残留。
     // hooks.nsh 的 POSTUNINSTALL 必须每一项都 RMDir；新增产物目录漏登记立刻红。
-    const dirs = new Set(['code-snapshots', 'evolve-runtime']);
+    const dirs = new Set(['web', 'web-backups', 'mcp-snapshots', 'code-snapshots', 'evolve-runtime']);
     const block = dataRs.slice(dataRs.indexOf('MIGRATE_WHITELIST'), dataRs.indexOf('];'));
     for (const m of block.matchAll(/"([A-Za-z0-9-]+)"/g)) if (!m[1].includes('.')) dirs.add(m[1]);
-    expect(dirs.size).toBeGreaterThanOrEqual(7); // 防空转：白名单被动过少到离谱也算红
+    expect(dirs.size).toBeGreaterThanOrEqual(7); // 防空转：两项来源都被动过少到离谱也算红
     const post = hooksNsh.slice(hooksNsh.indexOf('NSIS_HOOK_POSTUNINSTALL'));
     for (const d of dirs) {
       expect(post, `卸载清单缺 $INSTDIR\\${d}——新增产物目录必须同步登记`).toContain(`"$INSTDIR\\${d}"`);

@@ -23,7 +23,6 @@ export const DATA_OPS: ControlOp[] = [
     name: 'project_refresh',
     description: '重新读取项目列表。说法：「项目列表刷新一下」',
     inputSchema: obj({}),
-    requiredMode: 'read',
     run: async () => {
       await useApp.getState().refreshProjects();
       return { projects: useApp.getState().projects.map((p) => ({ id: p.id, name: p.name })) };
@@ -34,7 +33,6 @@ export const DATA_OPS: ControlOp[] = [
     name: 'project_select',
     description: '切换当前项目（后续页面都以它为目标）。说法：「切项目到 K12+300」',
     inputSchema: obj({ projectId: int('项目 id') }, ['projectId']),
-    requiredMode: 'read',
     run: async ({ projectId }: { projectId: number }) => {
       await useApp.getState().selectProject(projectId);
       return { projectId: useApp.getState().projectId };
@@ -65,7 +63,6 @@ export const DATA_OPS: ControlOp[] = [
       },
       ['input'],
     ),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ projectId, input }: { projectId?: number; input: unknown }) => {
       const id = await useApp.getState().saveProject(projectId ?? null, normalizeProjectInput(input));
@@ -78,7 +75,6 @@ export const DATA_OPS: ControlOp[] = [
     name: 'borehole_refresh',
     description: '重新读取当前项目的钻孔列表。说法：「钻孔列表刷新」',
     inputSchema: obj({}),
-    requiredMode: 'read',
     run: async () => {
       await useApp.getState().refreshBoreholes();
       return { boreholes: useApp.getState().boreholes.map((b) => ({ id: b.id, number: b.number })) };
@@ -89,7 +85,6 @@ export const DATA_OPS: ControlOp[] = [
     name: 'borehole_select',
     description: '把当前工作钻孔切到指定孔。说法：「切到 ZK5」',
     inputSchema: obj({ boreholeId: int('钻孔 id') }, ['boreholeId']),
-    requiredMode: 'read',
     run: async ({ boreholeId }: { boreholeId: number }) => {
       await useApp.getState().selectBorehole(boreholeId);
       return { boreholeId: useApp.getState().boreholeId };
@@ -125,7 +120,6 @@ export const DATA_OPS: ControlOp[] = [
       },
       ['input'],
     ),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ boreholeId, input }: { boreholeId?: number; input: unknown }) => {
       const id = await useApp.getState().saveBorehole(boreholeId ?? null, normalizeBoreholeInput(input));
@@ -142,7 +136,6 @@ export const DATA_OPS: ControlOp[] = [
       'number',
       'params',
     ]),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ number, params }: { number: string; params: TemplateHoleParams }) => ({
       boreholeId: await useApp.getState().createBoreholeFromTemplate(number, params),
@@ -154,7 +147,6 @@ export const DATA_OPS: ControlOp[] = [
     description:
       '把模板里的孔参数写入已有钻孔；模板空着的项不覆盖库里已有值（与界面「随表写入孔参数」同一条规则）。说法：「按表把这个孔的参数补上」',
     inputSchema: obj({ boreholeId: int('钻孔 id'), params: { type: 'object' } }, ['boreholeId', 'params']),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ boreholeId, params }: { boreholeId: number; params: TemplateHoleParams }) => ({
       written: await useApp.getState().applyTemplateParams(boreholeId, params),
@@ -169,7 +161,6 @@ export const DATA_OPS: ControlOp[] = [
       dir: str('备份目录绝对路径；省略＝mcp-backups'),
       maxFiles: num('最多列多少个文件，默认 200'),
     }),
-    requiredMode: 'read',
     run: async ({ dir, maxFiles }: { dir?: string; maxFiles?: number }) => {
       if (!isTauri()) throw new Error('列出备份要桌面版：浏览器开发模式访问不了本机文件');
       const d = dir == null ? await mcpBackupDir() : String(dir);
@@ -196,7 +187,6 @@ export const DATA_OPS: ControlOp[] = [
     description:
       '把一个备份文件排队为**下次启动时生效**的恢复（与界面「从备份恢复」同一条路径：先只读校验、不合格直接拒绝，再自动给当前库留底）。**不会立即覆盖当前数据**，返回里会说明需重启。说法：「用最早那个备份恢复，下次启动生效」',
     inputSchema: obj({ srcPath: str('备份文件绝对路径（必须是 .db 且能通过完整性校验）') }, ['srcPath']),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ srcPath }: { srcPath: string }) => {
       if (!isTauri()) throw new Error('恢复要桌面版：浏览器开发模式访问不了本机文件');
@@ -226,7 +216,6 @@ export const DATA_OPS: ControlOp[] = [
       'projectId',
       'expectName',
     ]),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ projectId, expectName }: { projectId: number; expectName: string }) => {
       const s = useApp.getState();
@@ -249,7 +238,6 @@ export const DATA_OPS: ControlOp[] = [
       'boreholeId',
       'expectNumber',
     ]),
-    requiredMode: 'data',
     requiresBackup: true,
     run: async ({ boreholeId, expectNumber }: { boreholeId: number; expectNumber: string }) => {
       const s = useApp.getState();

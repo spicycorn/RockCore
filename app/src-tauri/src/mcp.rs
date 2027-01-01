@@ -5,7 +5,8 @@
 //!
 //! 三条铁律（防止后来的人破坏）：
 //! 1. **stdout 只能有协议帧**，诊断与日志一律走 stderr，否则所有 MCP 客户端都解析失败；
-//! 2. **授权只在这里判**（`mcp-policy.json`），且**不提供任何让 agent 自己改档的工具**；
+//! 2. **写数据的安全前置只在这里判**（`mcp-policy.json` 的 `requireBackup` 清单 + 本次会话已成功备份），
+//!    且**不提供任何让 agent 自己放宽它的工具**；
 //! 3. 任何失败都返回 `isError: true` 的结构化结果，**绝不 panic**（panic 等于掐断 stdio）。
 
 use rusqlite::types::Value as SqlValue;
@@ -26,20 +27,19 @@ pub struct Session {
     pub backup_ok: bool,
 }
 
-// ───────────────────────── 权限策略（人写，agent 只读） ─────────────────────────
+// ───────────────────────── 备份前置（人写清单，agent 只读） ─────────────────────────
 
+/// AI 的能力只有一种形状：读数据、改数据。会改数据的工具必须先在**本次会话内**成功备份过，
+/// 这份清单由人在 `mcp-policy.json` 里维护，工具表里没有任何放宽它的入口。
 #[derive(Debug, Clone)]
-pub struct Policy {
-    pub mode: String,
+pub struct BackupPolicy {
     pub require_backup: Vec<String>,
     pub path: Option<PathBuf>,
 }
 
-fn rank(mode: &str) -> u8 {
-    match mode {
-        "data" => 1,
-        "code" => 2,
-        _ => 0,
+impl BackupPolicy {
+    fn needs_backup(&self, tool: &str) -> bool {
+        self.require_backup.iter().any(|r| r == tool)
     }
 }
 
@@ -51,8 +51,8 @@ fn default_require_backup() -> Vec<String> {
 }
 
 /// 查找顺序：`ROCKCORE_MCP_POLICY` → 数据目录里的 `mcp-policy.json`；
-/// **都读不到就按最保守的 read 档跑**（安全默认值，不是遗漏）。
-pub fn load_policy() -> Policy {
+/// 都读不到就用内置默认清单（保守值，不是遗漏）。
+pub fn load_backup_policy() -> BackupPolicy {
     if let Ok(p) = std::env::var("ROCKCORE_MCP_POLICY") {
         let path = PathBuf::from(&p);
         if let Ok(text) = std::fs::read_to_string(&path) {
@@ -69,8 +69,7 @@ pub fn load_policy() -> Policy {
             }
         }
     }
-    Policy {
-        mode: "read".into(),
+    BackupPolicy {
         require_backup: default_require_backup(),
         path: None,
     }
@@ -85,34 +84,17 @@ fn policy_search_note() -> String {
     for d in data_dirs() {
         tries.push(d.join("mcp-policy.json").display().to_string());
     }
-    format!("未找到策略文件，按最安全的 read 档运行。已尝试：{}", tries.join(" ; "))
+    format!("未找到策略文件，按内置默认备份清单运行。已尝试：{}", tries.join(" ; "))
 }
 
-fn parse_policy(text: &str, path: Option<PathBuf>) -> Option<Policy> {
+fn parse_policy(text: &str, path: Option<PathBuf>) -> Option<BackupPolicy> {
     let v: Value = serde_json::from_str(text).ok()?;
-    let mode = v.get("mode")?.as_str()?.to_string();
-    if !matches!(mode.as_str(), "read" | "data" | "code") {
-        return None;
-    }
     let require_backup = v
         .get("requireBackup")
         .and_then(|r| r.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
         .unwrap_or_else(default_require_backup);
-    Some(Policy {
-        mode,
-        require_backup,
-        path,
-    })
-}
-
-/// 每个工具要求的最低档。**没有 mode_set**：改档只能人在软件侧或策略文件里做。
-fn required_mode(tool: &str) -> u8 {
-    match tool {
-        "import_commit" | "segment_update" | "recompute" => rank("data"),
-        // 备份任何档都放行：它是写类操作的安全前置，挡住它等于挡住安全路径
-        _ => rank("read"),
-    }
+    Some(BackupPolicy { require_backup, path })
 }
 
 // ───────────────────────── 数据库访问（复用主程序口径） ─────────────────────────
@@ -214,13 +196,7 @@ fn columns_of(conn: &Connection, table: &str) -> Result<Vec<String>, String> {
 // ───────────────────────── 工具表 ─────────────────────────
 
 fn tool_specs() -> Vec<Value> {
-    let s = |name: &str, desc: &str, mode: &str, schema: Value| {
-        json!({
-            "name": name,
-            "description": format!("{desc}（需要 {mode} 档）"),
-            "inputSchema": schema
-        })
-    };
+    let s = |name: &str, desc: &str, schema: Value| json!({ "name": name, "description": desc, "inputSchema": schema });
     let empty = json!({ "type": "object", "properties": {}, "additionalProperties": false });
     let page = |extra: Value| {
         json!({ "type": "object", "properties": {
@@ -230,54 +206,47 @@ fn tool_specs() -> Vec<Value> {
         }, "additionalProperties": false })
     };
     vec![
-        s("capability_list", "列出全部工具与各自所需权限档", "read", empty.clone()),
-        s("mode_get", "读当前权限档与策略文件路径（agent 不能改档）", "read", empty.clone()),
-        s("version_get", "软件与数据库版本信息", "read", empty.clone()),
-        s("db_health", "库健康：表数、SQLite 版本、体积、integrity_check", "read", empty.clone()),
-        s("logs_read", "读启动/运行日志尾部（含 startup-error.log）", "read",
+        s("capability_list", "列出全部工具与各自的备份前置（改数据前须先 backup_now）", empty.clone()),
+        s("version_get", "软件与数据库版本信息", empty.clone()),
+        s("db_health", "库健康：表数、SQLite 版本、体积、integrity_check", empty.clone()),
+        s("logs_read", "读启动/运行日志尾部（含 startup-error.log）",
           json!({ "type": "object", "properties": { "lines": { "type": "integer", "minimum": 1, "maximum": 500 } }, "additionalProperties": false })),
-        s("project_list", "项目列表", "read", page(json!({ "type": "integer" }))),
-        s("borehole_list", "钻孔列表（可按项目过滤）", "read",
+        s("project_list", "项目列表", page(json!({ "type": "integer" }))),
+        s("borehole_list", "钻孔列表（可按项目过滤）",
           json!({ "type": "object", "properties": { "projectId": { "type": "integer" }, "limit": { "type": "integer" }, "offset": { "type": "integer" } }, "additionalProperties": false })),
-        s("segments_get", "分段与岩性（分页）", "read",
+        s("segments_get", "分段与岩性（分页）",
           json!({ "type": "object", "properties": { "id": { "type": "integer", "description": "钻孔 id" }, "limit": { "type": "integer" }, "offset": { "type": "integer" } }, "required": ["id"], "additionalProperties": false })),
-        s("stats_get", "统计原行 + 各表计数", "read",
+        s("stats_get", "统计原行 + 各表计数",
           json!({ "type": "object", "properties": { "id": { "type": "integer", "description": "可选：钻孔 id" } }, "additionalProperties": false })),
-        s("backup_now", "立即在线备份（VACUUM INTO），写类工具的安全前置", "read",
+        s("backup_now", "立即在线备份（VACUUM INTO），改数据类工具的安全前置",
           json!({ "type": "object", "properties": { "dest": { "type": "string" } }, "additionalProperties": false })),
-        s("segment_update", "修改一个分段（PATCH 只接受真实存在的列）", "data",
+        s("segment_update", "修改一个分段（PATCH 只接受真实存在的列）",
           json!({ "type": "object", "properties": { "id": { "type": "integer" }, "patch": { "type": "object" } }, "required": ["id", "patch"], "additionalProperties": false })),
     ]
 }
 
 // ───────────────────────── 调用实现 ─────────────────────────
 
-fn call_tool(name: &str, args: &Value, policy: &Policy, session: &mut Session) -> Result<Value, String> {
+fn call_tool(name: &str, args: &Value, policy: &BackupPolicy, session: &mut Session) -> Result<Value, String> {
     // 控制类工具：转给正在运行的前端执行。清单由前端注册表给出；软件没在跑就返回
-    // E_APP_NOT_RUNNING，绝不挂住、也不假装成功。权限档/备份前置在服务端判定，不信前端。
-    if let Some(r) = crate::control::try_forward(name, args, &policy.mode, session.backup_ok) {
+    // E_APP_NOT_RUNNING，绝不挂住、也不假装成功。备份前置在服务端判定，不信前端。
+    if let Some(r) = crate::control::try_forward(name, args, session.backup_ok) {
         return r;
     }
     match name {
-        // 与 tools/list 同源（含前端注册表）；档位/备份口径与闸门实际行为一致
+        // 与 tools/list 同源（含前端注册表）；requiresBackup 与实际闸门行为一致
         "capability_list" => Ok(json!({
-            "mode": policy.mode,
+            "capability": "读数据、改数据；改数据的工具要求本次会话内先成功备份",
+            "backupGate": {
+                "policyPath": policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(policy_search_note),
+                "requireBackup": policy.require_backup,
+                "backupDoneThisSession": session.backup_ok
+            },
             "tools": crate::control::merge_tools(tool_specs()).iter().map(|t| {
                 let name = t["name"].as_str().unwrap_or("");
                 let declared_backup = t.get("requiresBackup").and_then(|b| b.as_bool()).unwrap_or(false);
-                json!({
-                    "name": name,
-                    "requiresMode": t.get("requiredMode").and_then(|m| m.as_str()).unwrap_or(if required_mode(name) >= 1 { "data" } else { "read" }),
-                    "requiresBackup": policy.require_backup.iter().any(|r| r == name) || declared_backup,
-                })
+                json!({ "name": name, "requiresBackup": policy.needs_backup(name) || declared_backup })
             }).collect::<Vec<_>>()
-        })),
-        "mode_get" => Ok(json!({
-            "mode": policy.mode,
-            "policyPath": policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(policy_search_note),
-            "requireBackup": policy.require_backup,
-            "backupDoneThisSession": session.backup_ok,
-            "note": "权限档只能由人在软件侧或 mcp-policy.json 里修改；本服务不提供任何改档工具"
         })),
         "version_get" => {
             let conn = open_ro()?;
@@ -424,28 +393,25 @@ fn call_tool(name: &str, args: &Value, policy: &Policy, session: &mut Session) -
     }
 }
 
-// ───────────────────────── 授权闸门 + 审计 ─────────────────────────
+// ───────────────────────── 备份前置闸门 + 审计 ─────────────────────────
 
-fn gate(name: &str, args: &Value, policy: &Policy, session: &Session) -> Result<(), String> {
-    if rank(&policy.mode) < required_mode(name) {
-        let need = if required_mode(name) >= 2 { "code" } else { "data" };
+/// 服务端唯一的一道闸门：会改数据的工具，本次会话没成功备份过就不放行。
+/// 错误码与 `control.rs` 的转发路径同一个，agent 只需认一个。
+fn gate(name: &str, policy: &BackupPolicy, session: &Session) -> Result<(), String> {
+    if policy.needs_backup(name) && !session.backup_ok {
+        let where_ = policy
+            .path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "内置默认清单（写 mcp-policy.json 可改）".into());
         return Err(format!(
-            "E_MODE｜当前权限档为 {}，`{name}` 需要 {need} 档。权限档只能由用户在 RockCore「设置 → 接入 AI」或 {} 里修改（改完立即生效，无需重连），AI 无法自行提权。",
-            policy.mode,
-            policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(policy_search_note)
+            "E_BACKUP_REQUIRED｜`{name}` 会改数据，要求本次会话内先成功备份。请先调用 backup_now（它不受这道门槛限制）。清单在 {where_} 由人维护。"
         ));
     }
-    if policy.require_backup.iter().any(|r| r == name) && !session.backup_ok {
-        return Err(format!(
-            "E_NO_BACKUP｜`{name}` 要求本会话先成功备份。请先调用 backup_now（任何档都放行）。当前权限档：{}。",
-            policy.mode
-        ));
-    }
-    let _ = args;
     Ok(())
 }
 
-fn audit(name: &str, args: &Value, outcome: &str, ms: u128, policy: &Policy) {
+fn audit(name: &str, args: &Value, outcome: &str, ms: u128) {
     let dir = data_dirs().first().cloned().unwrap_or_else(|| PathBuf::from("."));
     let _ = std::fs::create_dir_all(&dir);
     let line = json!({
@@ -453,8 +419,7 @@ fn audit(name: &str, args: &Value, outcome: &str, ms: u128, policy: &Policy) {
         "tool": name,
         "argsSummary": summarize(args),
         "outcome": outcome,
-        "ms": ms,
-        "mode": policy.mode
+        "ms": ms
     });
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("mcp-audit.jsonl")) {
         let _ = f.write_all(format!("{line}\n").as_bytes());
@@ -497,22 +462,22 @@ fn emit(out: &mut impl Write, v: &Value) {
     }
 }
 
-fn handle_call(id: &Value, params: &Value, policy: &Policy, session: &mut Session) -> Value {
+fn handle_call(id: &Value, params: &Value, policy: &BackupPolicy, session: &mut Session) -> Value {
     let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
     let args = params.get("arguments").cloned().unwrap_or(json!({}));
     let started = std::time::Instant::now();
-    let outcome: Result<Value, String> = gate(&name, &args, policy, session).and_then(|_| call_tool(&name, &args, policy, session));
+    let outcome: Result<Value, String> = gate(&name, policy, session).and_then(|_| call_tool(&name, &args, policy, session));
     let ms = started.elapsed().as_millis();
     match outcome {
         Ok(v) => {
-            audit(&name, &args, "ok", ms, policy);
+            audit(&name, &args, "ok", ms);
             ok(
                 id,
                 &json!({ "content": [{ "type": "text", "text": v.to_string() }], "structuredContent": v, "isError": false }),
             )
         }
         Err(msg) => {
-            audit(&name, &args, &trunc(&msg), ms, policy);
+            audit(&name, &args, &trunc(&msg), ms);
             let code = msg.split('｜').next().unwrap_or("E_ERR").to_string();
             ok(
                 id,
@@ -527,13 +492,12 @@ fn handle_call(id: &Value, params: &Value, policy: &Policy, session: &mut Sessio
 }
 
 pub fn serve() -> i32 {
-    // 只为启动日志读一次；每次 tools/call 都重读策略（文件小），切档即生效无需重连
-    let boot_policy = load_policy();
+    // 只为启动日志读一次；每次 tools/call 都重读策略（文件小），人改完立即生效无需重连
+    let boot_policy = load_backup_policy();
     eprintln!(
-        "[mcp] RockCore MCP 启动｜权限档={}｜库={}｜策略={}",
-        boot_policy.mode,
+        "[mcp] RockCore MCP 启动｜库={}｜备份前置策略={}",
         db_path().display(),
-        boot_policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "<默认 read>".to_string())
+        boot_policy.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "<内置默认清单>".to_string())
     );
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -573,7 +537,7 @@ pub fn serve() -> i32 {
             "ping" => ok(&id, &json!({})),
             // 控制类工具由前端注册表在运行时提供；软件没开时只列数据类（描述里会写明）
             "tools/list" => ok(&id, &json!({ "tools": crate::control::merge_tools(tool_specs()) })),
-            "tools/call" => handle_call(&id, &params, &load_policy(), &mut session),
+            "tools/call" => handle_call(&id, &params, &load_backup_policy(), &mut session),
             "" => rpc_err(&id, -32600, "E_PARAM｜缺少 method"),
             other => rpc_err(&id, -32601, &format!("E_METHOD｜不支持的方法：{other}")),
         };
@@ -628,7 +592,7 @@ mod tool_table_tests {
 }
 
 #[cfg(test)]
-mod policy_hotreload_tests {
+mod backup_policy_tests {
     use super::*;
 
     #[test]
@@ -637,11 +601,16 @@ mod policy_hotreload_tests {
         let _ = std::fs::create_dir_all(&dir);
         let f = dir.join("p.json");
         std::env::set_var("ROCKCORE_MCP_POLICY", &f);
-        // 连切 10 次：load_policy 无缓存，每次都是文件现状
+        // 连改 10 次：load_backup_policy 无缓存，每次都是文件现状（人收紧或放宽都立即生效）
         for i in 0..10u32 {
-            let want = if i % 2 == 0 { "data" } else { "code" };
-            std::fs::write(&f, format!(r#"{{"mode":"{want}","requireBackup":[]}}"#)).unwrap();
-            assert_eq!(load_policy().mode, want, "第 {i} 次切档没读到新值");
+            let want: Vec<String> = if i % 2 == 0 {
+                vec!["segment_update".into()]
+            } else {
+                vec!["segment_update".into(), "recompute".into()]
+            };
+            let list = want.iter().map(|s| format!(r#""{s}""#)).collect::<Vec<_>>().join(",");
+            std::fs::write(&f, format!(r#"{{"requireBackup":[{list}]}}"#)).unwrap();
+            assert_eq!(load_backup_policy().require_backup, want, "第 {i} 次改清单没读到新值");
         }
         std::fs::remove_file(&f).ok();
         std::env::remove_var("ROCKCORE_MCP_POLICY");
@@ -649,16 +618,19 @@ mod policy_hotreload_tests {
 
     #[test]
     fn serve_loop_passes_fresh_policy_per_call() {
-        // 文本锁：曾经 serve 在循环外读一次 policy 造成"切档要重连"（测评 P0-01）。
+        // 文本锁：曾经 serve 在循环外读一次策略造成"人改完要重连"（测评 P0-01）。
         // 这里钉住 tools/call 每次现读，防止改回缓存形态。
         let src = include_str!("mcp.rs");
-        assert!(src.contains("handle_call(&id, &params, &load_policy()"), "tools/call 必须每次现读策略（P0-01 回归锁）");
+        assert!(
+            src.contains("handle_call(&id, &params, &load_backup_policy()"),
+            "tools/call 必须每次现读策略（P0-01 回归锁）"
+        );
     }
 
     #[test]
     fn capability_list_same_source_as_tools_list() {
         let mut session = Session::default();
-        let pol = load_policy();
+        let pol = load_backup_policy();
         let caps = call_tool("capability_list", &json!({}), &pol, &mut session).unwrap();
         let mut a: Vec<String> = caps["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         let mut b: Vec<String> = crate::control::merge_tools(tool_specs()).iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();

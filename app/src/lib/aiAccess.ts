@@ -1,24 +1,22 @@
 /**
  * 「接入 AI」设置块的前端接线。
  *
- * 只剩三样：**权限档、审计、说明书数据**。
+ * 只剩两样：**审计、接入说明书数据**。
  * 刻意不做「自动检测客户端 / 一键写配置 / 接入自检」：扫盘认不准本机的 AI 智能体，
  * 自检还得起子进程、会把设置界面卡住。接入由**用户照说明书自己贴配置**。
- * 因此本文件有一条硬约束：**不做任何扫盘、起进程或慢 IPC**——`refresh` 只有两个
- * 读文件的轻命令（policy_get / audit_tail）；配置片段是纯字符串生成，装没装客户端都渲染得出来。
+ * 因此本文件有一条硬约束：**不做任何扫盘、起进程或慢 IPC**——`refresh` 只有一个读文件的
+ * 轻命令（audit_tail）；配置片段是纯字符串生成，装没装客户端都渲染得出来。
  */
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../store/app';
 
-export type PolicyView = { mode: 'read' | 'data' | 'code'; path: string; note: string };
 export type AuditView = { path: string; items: AuditRow[] };
 export type AuditRow = {
   at: number | null;
   tool: string | null;
   outcome: string | null;
   ms: number | null;
-  mode: string | null;
 };
 
 /** Rust 侧结构体字段是 snake_case，这里统一转成前端用的驼峰。 */
@@ -28,12 +26,6 @@ function pick<T extends Record<string, unknown>>(raw: unknown, map: Record<strin
   for (const [to, from] of Object.entries(map)) out[to] = src[from] ?? src[to];
   return out as T;
 }
-
-export const MODE_HINT: Record<PolicyView['mode'], string> = {
-  read: '只读：AI 只能查数据、出计划、做备份。默认，也是现场推荐档。',
-  data: '可改工程数据：提交导入、改分段、批量应用、重算、导出成果表都要先备份才放行。',
-  code: '可改前端源码：仍受四步门禁与受保护文件清单约束，判定口径任何档都改不动。',
-};
 
 // ───────────────────────── 说明书数据（纯静态，不检测） ─────────────────────────
 
@@ -106,24 +98,19 @@ export const MANUAL_CLIENTS: ManualClient[] = [
   },
 ];
 
-// ───────────────────────── 权限档 + 审计（只这两个轻 IPC） ─────────────────────────
+// ───────────────────────── 审计（唯一的轻 IPC） ─────────────────────────
 
 export function useAiAccess() {
-  const [policy, setPolicy] = useState<PolicyView | null>(null);
   const [audit, setAudit] = useState<AuditView | null>(null);
-  const [busy, setBusy] = useState<string>('');
   const [error, setError] = useState<string>('');
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
-      const [p, a] = await Promise.all([invoke<unknown>('policy_get'), invoke<unknown>('audit_tail', { lines: 20 })]);
-      setPolicy(pick<PolicyView>(p, { mode: 'mode', path: 'path', note: 'note' }));
+      const a = await invoke<unknown>('audit_tail', { lines: 20 });
       const av = pick<{ path: string; items: unknown[] }>(a, { path: 'path', items: 'items' });
       setAudit({
         path: av.path,
-        items: (av.items || []).map((x) =>
-          pick<AuditRow>(x, { at: 'at', tool: 'tool', outcome: 'outcome', ms: 'ms', mode: 'mode' }),
-        ),
+        items: (av.items || []).map((x) => pick<AuditRow>(x, { at: 'at', tool: 'tool', outcome: 'outcome', ms: 'ms' })),
       });
       setError('');
     } catch (e) {
@@ -135,24 +122,9 @@ export function useAiAccess() {
     void refresh();
   }, [refresh]);
 
-  const setMode = useCallback(
-    async (mode: PolicyView['mode']): Promise<void> => {
-      setBusy(`mode:${mode}`);
-      try {
-        await invoke('policy_set', { mode });
-      } catch (e) {
-        setError(String(e));
-      } finally {
-        setBusy('');
-        void refresh();
-      }
-    },
-    [refresh],
-  );
-
   /** 装机态 exe 路径：跟着库路径走（同目录口径），库没开就用默认安装位。 */
   const dbPath = useApp((s) => s.dbStatus?.dbPath);
   const exePath = rockcoreExePath(dbPath);
 
-  return { policy, audit, busy, error, refresh, setMode, exePath };
+  return { audit, error, refresh, exePath };
 }

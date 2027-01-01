@@ -265,15 +265,3 @@ pub(crate) fn apply_pending_restore(db: &Path) -> Option<String> {
         }
     }
 }
-
-// ─────────────────────── 阶段 5：自进化（前端热更运行时）───────────────────────
-// 前端有两个来源，按优先级：可写目录下的 `web/`（经**应用自注册的 `rockcore` 协议**读盘返回，
-// 窗口用 `WebviewUrl::CustomProtocol` 指向它），以及内置 dist（`WebviewUrl::App`，打进 exe）。
-// 原先在 127.0.0.1 随机端口起手搓 TCP 静态服务、再用 `WebviewUrl::External` 加载的做法已删除：
-// 那条路在 Tauri 2 里必然是远程来源，而且多开一个本机端口没有必要性。
-// `web/` 缺失时用随包种子（evolve-runtime/source/initial-web）播种；播种也失败就回退内置 dist。
-// **加载前必须过完整性自证**（见 verify_web_tree）：清单缺失或任一文件哈希不符 → 不加载磁盘这份，
-// 回退内置 dist 并写日志（fail closed）。清单在播种 / 上线 / 回滚成功后由本进程当场生成。
-// AI 改的是 source/app 工作副本；门禁（guard_run）全绿且 build_frontend 成功后，
-// evolve_deploy_web 把该工作副本构建出的 dist 整体换进 web/（先把旧 web/ 备份到 web-backups/<id>/），
-// evolve_reload 让主窗口重新加载该协议地址；evolve_restore_backup / evolve_prune_backups 负责回滚。

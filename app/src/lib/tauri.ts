@@ -51,8 +51,8 @@ export function listFilesInDir(dir: string, maxDepth: number, maxFiles: number):
   // Tauri v2 的 invoke 参数默认按 **camelCase** 映射到 Rust 的 snake_case 形参
   // （Rust：`fn list_files_in_dir(dir, max_depth, max_files)`）。
   // 形参名必须写 camelCase：写成 `max_depth`/`max_files` 会让命令因缺参直接失败，而调用方
-  // `listDirSafe()` 把异常吞成 `[]`，装机上任何目录扫描就静默返回空——守卫还会把仍存在的
-  // `evolve/src/**` 报成「被删除」。本文件只有这一处多参数 invoke，这类错误不会被别的调用顺带暴露。
+  // 把异常吞成 `[]`，装机上任何目录扫描就静默返回空。本文件只有这一处多参数 invoke，
+  // 所以它由 lib/__tests__/tauriBridge.test.ts 单独钉住键名。
   return invoke<DirListing>('list_files_in_dir', { dir, maxDepth, maxFiles });
 }
 
