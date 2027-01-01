@@ -265,7 +265,7 @@ describe('判定依据文本', () => {
   });
 });
 
-describe('查表入口的规则表入参（计划 10）', () => {
+describe('查表入口的规则表入参', () => {
   it('不传第二参就是内置 DL/T 5894-2025 口径（老调用点与性能基线脚本的行为不变）', () => {
     const i = input({ structureType: S.Cataclastic, integrityLevel: L.RelativelyBroken, groundwater: G.Wet });
     expect(classify(i).rockClass).toBe(RockClass.V);

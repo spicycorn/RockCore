@@ -64,7 +64,7 @@ export interface RockSpecificationConfig {
   /** 表 F.0.4 完整程度划分表；行序 = 优先级（首次匹配即返回） */
   integrityLevelCriteria: IntegrityLevelCriterion[];
   /**
-   * 表 F.0.2 判定规则（计划 10）。当前生效方案的那一套规则；
+   * 表 F.0.2 判定规则。当前生效方案的那一套规则；
    * 多套方案本身存在 settings 的 f02_profiles 键里，本字段只放"正在用"的这份，
    * 这样老库不带该字段时也能靠 ensureDefaults 补出内置口径，判定不空转。
    */
@@ -244,7 +244,7 @@ function allStructureTypes(): RockStructureType[] {
 }
 
 // ---------------------------------------------------------------------------
-// 判定方案（多套表 F.0.2 规则）—— 计划 10
+// 判定方案（多套表 F.0.2 规则）
 //
 // 存法：settings 键 f02_profiles 存自定义方案数组；当前生效那一套随 config.f02Rules
 // 存在 settings 键 specification 里（这样分段页与一键重算读同一个来源，不会分家）。

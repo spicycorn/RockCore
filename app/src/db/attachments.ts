@@ -1,4 +1,4 @@
-// 附件（扫描件、柱状图文件）的元数据与二进制读写。
+// 附件（岩心照片、扫描件、PDF）的元数据与二进制读写。
 
 import type { AttachmentFullRow, AttachmentRow } from './rows';
 import type { Sql } from './sql';

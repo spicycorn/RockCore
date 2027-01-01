@@ -52,7 +52,7 @@ export function cellRawText(value: ExcelJS.CellValue): string {
   if (value == null) return '';
   if (typeof value === 'string') return value.trim();
   // 数字与布尔必须还原成文本：B1 孔号经常被写成纯数字（如 12），返回空串会让孔号核对与
-  // 「按孔号自动匹配」整体失效（计划 2 的前置修复，计划 3 的批量匹配依赖它）。
+  // 「按孔号自动匹配」整体失效。
   // 日期仍按空处理，避免把序列值当成有效文本塞进判断。
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (value instanceof Date) return '';

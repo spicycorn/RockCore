@@ -1,5 +1,5 @@
 /**
- * 进度与取消门控的用例（计划 11·S7 对 S6 那套任务模型的验收依据）。
+ * 进度与取消门控的用例。
  *
  * 用户提的硬要求是"取消不能只改文案"：点了取消之后，进度不再往前推、
  * 结果不再往库里写。这类行为光看界面看不出来，必须有用例；
@@ -42,7 +42,7 @@ describe('任务模型：百分比与推进', () => {
 
   it('stepTask：step 累加、done 直接设定；其它任务的引用保持不变（多条并存互不打扰）', () => {
     const a = newTask(1, '导入', 10);
-    const b = newTask(2, '三维重建', 5);
+    const b = newTask(2, '重算分段', 5);
     const tasks = [a, b];
     const next = stepTask(tasks, 1, { phase: '写入数据库', step: 2 });
     expect(next[0]).not.toBe(a);

@@ -65,9 +65,9 @@ export interface ClassifiableSegment {
  * @param segments 岩体段（自动按 depthStart 排序）
  * @param integrityLevels 每段的最终完整性等级（key → IntegrityLevel；含用户覆盖）
  * @param f02Of 每段的 F.0.2 参数（key → SegmentF02）
- * @param f02Rules 生效的表 F.0.2 规则表（计划 10）。缺省 = 内置 DL/T 5894-2025 口径；
+ * @param f02Rules 生效的表 F.0.2 规则表。缺省 = 内置 DL/T 5894-2025 口径；
  *                 分段页与一键重算都传 settings 里当前方案那一份，两处必须同一个来源，
- *                 否则"重算"与"分段页显示"会按不同规则各算一遍（计划 4 定过的红线）。
+ *                 否则"重算"与"分段页显示"会按不同规则各算一遍。
  */
 export function classifySegments(
   segments: readonly ClassifiableSegment[],

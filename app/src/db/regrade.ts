@@ -128,7 +128,7 @@ export async function countRegradeTargets(
  * 一键重算既有分段的自动判级（改了判定表 / 完整性阈值后用，不必重新导入）。
  *
  * 关键：绝不只是改 integrity_level。围岩类别 rock_class 与判定依据 basis 是分段页保存时
- * 按"当时"的完整性算出来的，完整性一变类别必须同步重算，否则分段、三维、DXF、报表
+ * 按"当时"的完整性算出来的，完整性一变类别必须同步重算，否则分段页、统计、报表
  * 四处数字互相矛盾。分类要用 effectiveF02(段, 钻孔, 项目, 洞轴夹角阈值) 取生效参数
  * （含自动地下水与自动洞轴夹角），所以这里必须同时拿到钻孔行与项目行，不能只传 config。
  *
@@ -271,7 +271,7 @@ async function planHole(
   }
 
   // 规则表与分段页同源：都取当前生效方案那一套。一键重算若用了另一套规则，
-  // 分段页、统计页与报表的围岩类别就会互相矛盾（计划 4 定下的红线）
+  // 分段页、统计页与报表的围岩类别就会互相矛盾
   const summary = classifySegments(classifiable, levels, (s) => f02s.get(s.runs[0].key)!, config.f02Rules);
   const byId = new Map(segs.map((r) => [r.id, r] as const));
   return summary.classifications.flatMap((c) => {

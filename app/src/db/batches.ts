@@ -120,7 +120,7 @@ export async function listRunStats(db: Sql, boreholeId: number): Promise<RunStat
 }
 
 /**
- * 回次明细页用到的列（计划 11·S4）。
+ * 回次明细页用到的列。
  * 不写 SELECT rs.* 的原因：标尺是单孔上千行，表以后加列就会把用不上的数据整列拖进前端
  * （序列化 + 反序列化都按行数收费），显式列清单让"取多少"与"用多少"始终一致。
  */
@@ -146,7 +146,7 @@ const RUN_STAT_COLUMNS = [
 ].join(', ');
 
 /**
- * 记录段条数（计划 11·S4）：导入流程只显示一个数字，
+ * 记录段条数：导入流程只显示一个数字，
  * 不该为它把上千行（含 pieces JSON）拉进内存，所以单独一条 COUNT。
  */
 export async function countRunStats(db: Sql, boreholeId: number): Promise<number> {

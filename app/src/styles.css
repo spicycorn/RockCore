@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
 /* ==========================================================================
-   设计令牌（计划 12·S1）
+   设计令牌
    目标观感：AutoCAD / 理正那类现代工程软件——浅灰、低饱和、信息密度高但不刺眼。
    口径：颜色只用来表达「这件事需不需要你处理」，不用来装饰；
         警示一律「左侧色条 + 淡底」，不再整行涂大红大黄（见 .rc-row-blocked）。
@@ -29,7 +29,7 @@
   --color-line-strong: #c6d0dc;
 
   /* 状态色（语义色，单一来源）。TS 侧同名常量在 app/src/lib/theme.ts，
-     图例、三维着色、徽标都要从这里取值，不许在组件里各写一套 hex。 */
+     报表填色、图例、徽标都要从这里取值，不许在组件里各写一套 hex。 */
   --color-state-idle: #94a3b8; /* 还没做 / 无数据 */
   --color-state-info: #2f5b8f; /* 正常进行中 */
   --color-state-ok: #2f7d5a; /* 已确认无问题 */
@@ -303,18 +303,7 @@ main [role='tab'] {
   }
 }
 
-/* ---------------------------------------------------------------------------
-   柱状图（计划 5）：屏幕与打印共用同一份"纸面毫米"坐标的 SVG。
-   @page 的纸张与边距由组件按所选幅面动态注入（随 A4/A3 与纵横变化），
-   这里只负责两件事：屏幕上给每张纸一点投影，打印时让界面其它部分都不上纸。
-   毫米定位与分页的实测依据见 docs/打印能力结论.md——因此页面容器直接按毫米定尺寸，
-   SVG 铺满容器即可，绝不为打印做补偿缩放。
---------------------------------------------------------------------------- */
-.rc-chart-page {
-  display: block;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(15 23 42 / 0.18);
-}
+/* 打印：屏幕上不存在，只有「打印…」这一路会把 A4 预览挂进这条宿主 */
 .rc-print-host {
   display: none;
 }
@@ -327,7 +316,7 @@ main [role='tab'] {
     overflow: visible !important;
     background: #fff !important;
   }
-  /* 只让包含打印内容的那条分支上纸：菜单栏、侧栏、状态栏、标签页、工具条都不该印出来 */
+  /* 只让含打印内容的那条分支上纸：顶栏、图标条、项目树、工具条都不该印出来 */
   body > :not(#root) {
     display: none !important;
   }
@@ -372,7 +361,7 @@ main [role='tab'] {
 }
 
 /* ---------------------------------------------------------------------------
-   成果报表（计划 6）：预览与打印共用同一份 DOM，页面尺寸一律用毫米。
+   成果报表：预览与打印共用同一份 DOM，页面尺寸一律用毫米。
    屏幕上的 mm 按 96dpi 折算，所以"预览长这样"与"打印出来长这样"是同一件事，
    不做第二次排版——两次排版必然对不上，那是报表最不能犯的错误。
    字号用 pt 是刻意的：打印排版要绝对尺寸，不能用 rem（界面字号档位不该改动正式表的样子）。
@@ -515,67 +504,7 @@ main [role='tab'] {
   }
 }
 
-/* ---------------------------------------------------------------------------
-   剖面图（计划 7）：平面图与剖面画布。
-   出图尺度由界面上的"毫米/米"决定（纸面毫米是唯一尺度），这里只负责外观，
-   不做"缩放到窗口"——一缩放，比例尺就成了假话。
---------------------------------------------------------------------------- */
-.rc-plan-pane {
-  flex: none;
-  width: 320px;
-}
-.rc-plan-svg,
-.rc-section-svg {
-  background: #fbfcfd;
-  border: 1px solid var(--color-line, #d5dbe3);
-  border-radius: 2px;
-  display: block;
-}
-.rc-plan-svg-draw {
-  cursor: crosshair;
-}
-.rc-plan-label {
-  font-size: 0.75rem;
-  fill: #475569;
-}
-.rc-plan-line {
-  fill: none;
-  stroke: #0d9488;
-  stroke-width: 2;
-  stroke-dasharray: 6 3;
-}
-.rc-section-grid {
-  stroke: #e6eaf0;
-  stroke-width: 1;
-}
-.rc-section-tick {
-  font-size: 0.75rem;
-  fill: #64748b;
-}
-.rc-section-hole-label {
-  font-size: 0.75rem;
-  fill: #0f172a;
-  font-weight: 600;
-}
-/* 人工圈定的界线：虚线 + 半透明，一眼看出是画上去的解释，不是测量成果 */
-.rc-boundary {
-  fill: rgba(13, 148, 136, 0.07);
-  stroke: #0d9488;
-  stroke-width: 1.6;
-  stroke-dasharray: 7 4;
-  cursor: pointer;
-}
-.rc-boundary-sel {
-  stroke-width: 2.6;
-  stroke-dasharray: none;
-}
-.rc-boundary-draft {
-  fill: none;
-  stroke: #0d9488;
-  stroke-width: 1.2;
-  stroke-dasharray: 3 3;
-}
-.rc-row-sel {
+rc-row-sel {
   background: #eef4f6;
 }
 .rc-link {
@@ -587,7 +516,7 @@ main [role='tab'] {
 }
 
 /* ==========================================================================
-   外壳：顶栏 · 52px 图标导航条 · 240px 项目树 · 主工作区（0.2.0 起只有一层导航）
+   外壳：顶栏 · 52px 图标导航条 · 240px 项目树 · 主工作区（一层导航、六页）
    --------------------------------------------------------------------------
    这一屏的视觉规则只有四条，写在这里就是唯一出处：
    ① 字号 3 档：13px 正文与控件、12px 辅助与徽标、14px 表格里的数字。没有 11px/10px——

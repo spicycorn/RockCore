@@ -854,7 +854,7 @@ describe('模板 v13：钻孔编号与选填三列', () => {
   });
 });
 
-describe('v14 参数区与孔号读取（计划 2）', () => {
+describe('v14 参数区与孔号读取', () => {
   it('B1 孔号写成纯数字也要按原文读出（旧实现返回空串 → 孔号核对与按孔号匹配整体失效）', async () => {
     const p = await previewWorkbook(await buildWorkbook([[1, 2.0]], [[1, C, 2.0]], { holeNoRaw: 12 }), config);
     expect(p.error).toBeNull();
@@ -998,7 +998,7 @@ describe('v14 参数区与孔号读取（计划 2）', () => {
   });
 });
 
-describe('buildIssueList：体检问题清单（计划 3·S4）', () => {
+describe('buildIssueList：体检问题清单', () => {
   /** 2 红 1 黄的样本：1 回次多记超进尺、2 回次段格写法认不出、3 回次间距异常（疑似厘米当米） */
   async function dirtyPreview(): Promise<ImportPreview> {
     return previewWorkbook(
@@ -1116,7 +1116,7 @@ describe('buildIssueList：体检问题清单（计划 3·S4）', () => {
   });
 });
 
-describe('批量导入的孔号对上（计划 3·S7）', () => {
+describe('批量导入的孔号对上', () => {
   it('normalizeHoleNo：全半角、大小写、内部空格都归一到同一个键', () => {
     expect(normalizeHoleNo('ｚｋ３')).toBe(normalizeHoleNo('ZK3'));
     expect(normalizeHoleNo(' ZK 3 ')).toBe(normalizeHoleNo('zk3'));

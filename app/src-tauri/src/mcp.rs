@@ -17,7 +17,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 pub const SERVER_NAME: &str = "rockcore";
-pub const SERVER_VERSION: &str = "0.1.0";
+pub const SERVER_VERSION: &str = "0.2.0";
 /// 服务端支持的 MCP 协议版本（客户端请求别的值时按它自己传的回去）。
 const PROTOCOL: &str = "2024-11-05";
 

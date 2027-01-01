@@ -7,7 +7,7 @@ export function round(value: number, digits: number): number {
   return Math.round(value * f) / f;
 }
 
-/** 两位小数：报表与剖面模型的统一出图精度。 */
+/** 两位小数：报表与统计的统一数字精度。 */
 export function round2(value: number): number {
   return round(value, 2);
 }

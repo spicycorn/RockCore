@@ -28,7 +28,7 @@ export interface Toast {
   text: string;
 }
 
-/** 数据库状态快照：体积、附件占用、上次备份与提醒（计划 8·S5）。字段只在界面展示与判定时用。 */
+/** 数据库状态快照：体积、附件占用、上次备份与提醒。字段只在界面展示与判定时用。 */
 export interface DbStatus {
   dbPath: string;
   mainBytes: number;
@@ -66,7 +66,7 @@ export interface AppState {
   initError: string | null;
   /** 字号比例（settings 键 ui.fontScale；1=标准）。整棵树随 rem 缩放，125%/150% 缩放下靠它补 */
   fontScale: number;
-  /** 侧栏树是否折叠（计划 12·S6） */
+  /** 侧栏树是否折叠 */
   sidebarCollapsed: boolean;
   /** 数据库状态（体积、附件占用、上次备份、是否该提醒）；null = 还没查过 */
   dbStatus: DbStatus | null;
@@ -90,7 +90,7 @@ export interface AppState {
   batches: BatchRow[];
   runStats: RunStatRow[];
   segments: SegmentRow[];
-  /** 回次明细是否已按当前孔取过（计划 11·S4：没打开过那一页就不拉上千行） */
+  /** 回次明细是否已按当前孔取过 */
   runStatsLoaded: boolean;
   /** 记录段条数：导入流程只要一个数，用 COUNT 拿，不为它拉整表 */
   runStatsCount: number;

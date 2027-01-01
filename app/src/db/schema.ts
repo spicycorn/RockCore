@@ -4,10 +4,10 @@
  */
 
 /** 当前模式版本；后续结构变更时递增并补 migrate() 分支 */
-// v6：segments 增 adjust_note（计划 4·人工拆段/合并的溯源专用列）。
+// v6：segments 增 adjust_note（人工拆段/合并的溯源专用列）。
 // 为什么单独加列而不复用 basis：分段页 Ctrl+S 会把「分类依据」整段覆盖进 basis，
 // 人工调整来源写在那里第二天就没了——溯源必须是自己的列。
-// v7：projects 增 survey_unit / compiler / reviewer 三列（计划 6·成果报表的抬头字段）。
+// v7：projects 增 survey_unit / compiler / reviewer 三列（成果报表的抬头字段）。
 // 三列都可留空：报表抬头按「项目字段 > 全局默认 > 空串（导出后手签）」三层兜底，
 // 所以这里必须是 DEFAULT ''，不能拿 NULL 当"没填"——NULL 与空串在报表里是两种含义就糟了。
 // v11：段号 (borehole_id, seq) 加唯一索引，并把旧库里已经重号/缺号的 seq 按深度顺序重排一次
@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS segments (
   cave_angle_lt30    INTEGER,
   rock_class         INTEGER,
   basis              TEXT,
-  /** 判定出这条围岩类别时生效的表 F.0.2 方案名（计划 10 溯源专用列，v9 起）。
+  /** 判定出这条围岩类别时生效的表 F.0.2 方案名（溯源专用列，v9 起）。
    *  不能塞进 basis：分段页 Ctrl+S 会用分类依据整段覆盖 basis，方案名当天就被冲掉。 */
   f02_profile        TEXT,
   /** 人工拆分/合并的溯源说明（时间、来源段、跨拆分点按比例摊派的回次）；自动写入，分类保存不会覆盖它 */
@@ -182,7 +182,7 @@ export async function ensureSchema(
       await exec("ALTER TABLE projects ADD COLUMN compiler TEXT NOT NULL DEFAULT ''");
       await exec("ALTER TABLE projects ADD COLUMN reviewer TEXT NOT NULL DEFAULT ''");
     }
-    // v9（计划 10）：segments 增判定方案溯源列 f02_profile（只加列，不动任何既有列语义）。
+    // v9：segments 增判定方案溯源列 f02_profile（只加列，不动任何既有列语义）。
     //     旧库这一列是 NULL = 改造之前判的，界面显示"未记录方案"——不猜、不回填。
     if (v < 9) await exec('ALTER TABLE segments ADD COLUMN f02_profile TEXT');
     // v10：图件功能退出，剖面线与人工地层界线两张表一起删掉（先由 beforeMigrate 留一份备份）。

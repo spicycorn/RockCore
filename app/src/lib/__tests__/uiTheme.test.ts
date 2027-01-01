@@ -1,5 +1,5 @@
 /**
- * 界面口径守卫用例（计划 12·S3/S5/S6 的机器判据）。
+ * 界面口径守卫用例。
  *
  * 界面改动最难测，但有一类东西确实能机检：**约定**。这里守住三条：
  * ① 字号档位的解析与落点口径（空串不能变成"零号字"、必须落到 CSS 变量而不是某个组件 state）；
@@ -131,7 +131,7 @@ describe('字号档位：接进了 store、设置页与 CSS 变量', () => {
   });
 });
 
-// DSH 配置包必须一直随安装器进安装目录（用户裁定：随包放指定目录，绝不乱装）：
+// DSH 插件包必须一直随安装器进安装目录（用户裁定：随包放指定目录，绝不乱装）：
 // tauri.conf 的 resources 条目与 bundle 三个文件，少哪个这里就红。
 const conf =
   Object.values(
@@ -162,7 +162,7 @@ const dataRs =
     }) as Record<string, string>,
   )[0] ?? '';
 
-describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
+describe('随包 DSH 插件包（mcp-dsh-bundle）', () => {
   it('tauri.conf 的 resources 带着 bundle 目录，且三个文件都在仓库里', () => {
     expect(conf).toContain('resources/mcp-dsh-bundle/**/*');
     const names = Object.keys(bundle).map((k) => k.split('/').pop());
@@ -176,8 +176,8 @@ describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
     expect(yml).toContain('transport: stdio');
     expect(yml).toContain('rockcore.exe');
   });
-  it('hooks.nsh 安装时重写配置包的行序列与模板逐行一致（唯一差异 $INSTDIR 顶替占位）', () => {
-    // 安装目录由用户自选，配置包里的 exe 路径只能在安装那一刻写实（hooks.nsh POSTINSTALL）。
+  it('hooks.nsh 安装时重写插件包的行序列与模板逐行一致（唯一差异 $INSTDIR 顶替占位）', () => {
+    // 安装目录由用户自选，插件包里的 exe 路径只能在安装那一刻写实（hooks.nsh POSTINSTALL）。
     // 这里锁"安装器写的"与"仓库模板"逐行对应：任何一侧单独改动（措辞/顺序/漏行）都会红。
     const yml = Object.values(bundle).find((v) => v.includes('serverName')) ?? '';
     const want = yml
@@ -186,7 +186,7 @@ describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
       .filter((l) => l.length > 0)
       .map((l) => l.replaceAll('<安装目录>', '$INSTDIR'));
     const start = hooksNsh.indexOf('cordis.patch.yml" w');
-    expect(start, 'hooks.nsh 里找不到配置包重写段').toBeGreaterThan(-1);
+    expect(start, 'hooks.nsh 里找不到插件包重写段').toBeGreaterThan(-1);
     const seg = hooksNsh.slice(start, hooksNsh.indexOf('FileClose', start));
     // 注：匹配的是文件里的字面 "$\r$\n"（NSIS 换行常量），所以正则里反斜杠本身要再转义
     const writes = [...seg.matchAll(/FileWrite \$0 "(.*)\$\\r\$\\n"/g)].map((m) => m[1]);

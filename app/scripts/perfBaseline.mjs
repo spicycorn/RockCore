@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 性能基线（计划 11·S1）：把卡顿点先量出来，改完好对比。
+ * 性能基线：把卡顿点先量出来，改完好对比。
  *
  * 为什么能在 node 里跑：前端引擎是纯 TypeScript 无 DOM 依赖，这里用 vite 自带的
  * esbuild（项目已有依赖，不新增）把引擎临时打成 ESM 再 import，跑的就是软件里那套真函数。
@@ -300,16 +300,16 @@ await time(
   },
 );
 
-// 三维：每段一个网格 vs 每孔一个网格的**对象数量**对照（真实帧率要手测，见文档）
+// 分段规模：单孔段数 × 孔数（分段页与报表要扫的行数，用来估重算与出表的工作量）
 await time(
-  '三维对象规模：每段一个网格',
+  '分段行规模：孔数 × 段数',
   () => {
     let count = 0;
     for (let h = 0; h < HOLES; h++) count += segs.length; // 段网格数 = 孔数 × 段数
     return count;
   },
   (r) => {
-    console.log(`    → 场景网格对象 ${r.toLocaleString('en-US')} 个（每孔一个网格后应为 ${HOLES} 个）`);
+    console.log(`    → 要扫的分段行 ${r.toLocaleString('en-US')} 行`);
   },
 );
 

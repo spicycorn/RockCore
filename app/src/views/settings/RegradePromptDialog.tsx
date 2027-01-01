@@ -52,7 +52,7 @@ export function RegradePromptDialog({
         </div>
       )}
       <div className="rc-notice rc-notice-warn mt-3">
-        重算会同时更新完整性等级、围岩类别与判定依据（三者是一套结论，只改其一会让分段、三维、DXF、报表对不上）。
+        重算会同时更新完整性等级、围岩类别与判定依据（三者是一套结论，只改其一，分段页与报表就会各说一套）。
         带人工覆盖的段一律不动。段边界由「归并阈值」决定，那部分仍要重新导入才会变。
       </div>
     </AppDialog>

@@ -251,7 +251,7 @@ function scalarRow(sql: string): Row | null {
     };
   if (lower.includes('integrity_override'))
     return { total: tables.segments.length, auto: tables.segments.length, override: 0 };
-  // v10 迁移前的"剖面表里真画过东西吗"：夹具里没有那两张表，答 0 就对了
+  // 迁移前的"旧版图件表里真画过东西吗"：夹具里没有那两张表，答 0 就对了
   if (lower.includes('sqlite_master') || /count\(\*\)\s+as\s+n/.test(lower)) return { n: 0 };
   return null;
 }

@@ -1,5 +1,5 @@
 /**
- * 批量逐孔提交的硬要求测试（计划 3·S3 的验收依据）。
+ * 批量逐孔提交的硬要求测试。
  *
  * 不连真库：注入假 Sql 记录真实 SQL 与绑定值，直接验证两件最容易出事的事——
  * ① 孔与孔不串数据（最严重的失败模式：把 A 孔的回次写进 B 孔）；
@@ -221,7 +221,7 @@ describe('commitBatchItems：逐孔提交与失败隔离', () => {
   });
 });
 
-describe('commitBatchItems：取消门控（计划 11·S6/S7）', () => {
+describe('commitBatchItems：取消门控', () => {
   it('在第 2 个孔之前取消：已提交的孔保留，其余一个都不写，并写明"已取消，未写入"', async () => {
     const log = fakeSql();
     const results = await commitBatchItems(

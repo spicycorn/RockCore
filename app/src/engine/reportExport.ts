@@ -1,5 +1,5 @@
 /**
- * 成果报表的 Excel 生成（计划 6·S5）。
+ * 成果报表的 Excel 生成。
  *
  * 只吃 reportModel 装配好的结构，不在这里再算一遍占比或抬头；
  * 字节交给 UI 层的 saveFileAs + writeFileBytes 写盘（引擎不碰文件系统）。
@@ -10,7 +10,7 @@
  * · 表头行同时设了冻结与 printTitles：屏幕上滚动认得出列名，打印跨页时每页重复表头。
  *
  * 颜色口径复用 lib/colors（它只依赖 engine/enums，不构成环）：
- * 围岩五色带在统计页、三维、柱状图、这张表里必须是同一批颜色，抄一份 hex 迟早分家。
+ * 围岩五色带在统计页与这张表里必须是同一批颜色，抄一份 hex 迟早分家。
  */
 
 import ExcelJS from 'exceljs';
@@ -133,7 +133,7 @@ function pageSetup(ws: ExcelJS.Worksheet, orientation: 'landscape' | 'portrait')
 }
 
 function classFill(row: ReportRow): string {
-  // 未分类的灰也取自 rockClassColor(null)：与统计页、柱状图同一个灰，不在这里另挑一个色号
+  // 未分类的灰也取自 rockClassColor(null)：与统计页同一个灰，不在这里另挑一个色号
   return argb(rockClassColor(row.classKey == null ? null : (row.classKey as RockClass)));
 }
 

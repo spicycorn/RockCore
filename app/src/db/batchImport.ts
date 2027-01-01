@@ -1,5 +1,5 @@
 /**
- * 批量导入的逐孔提交（计划 3·S3）。
+ * 批量导入的逐孔提交。
  *
  * 单独成模块是为了能脱离界面与 Tauri 单测：假 Sql 注入进来就能验证
  * ① 孔与孔不串数据（每个预览只写自己的孔）、② 某一孔入库失败不中断其余孔、
@@ -47,7 +47,7 @@ export async function commitBatchItems(
   config: RockSpecificationConfig,
   items: BatchCommitItem[],
   onProgress?: (done: number, total: number, current: string) => void,
-  /** 取消门控（计划 11·S6）：返回 false 就在"下一个孔开始之前"停下 */
+  /** 取消门控：返回 false 就在"下一个孔开始之前"停下 */
   shouldContinue?: () => boolean,
 ): Promise<BatchCommitResult[]> {
   const results: BatchCommitResult[] = [];
