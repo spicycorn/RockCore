@@ -3,22 +3,18 @@
  * 每条 `run()` 只调界面已经在用的同一个 store action 或 lib 函数，不复制业务逻辑。
  */
 import { useApp } from '../../store/app';
-import { isTauri, listFilesInDir, readFileBytes, writeFileBytes } from '../tauri';
+import { isTauri, listFilesInDir, writeFileBytes } from '../tauri';
 import { matchHoleByFileName } from '../../engine/attachmentMatch';
 import { addAttachments, deleteAttachment, getAttachment, listAttachments } from '../../db';
-import { ATTACH_WRITE_BATCH, attachmentMime, readAttachment } from '../attachments';
+import {
+  ATTACH_TYPE_LABEL,
+  ATTACH_WRITE_BATCH,
+  attachmentMime,
+  maxAttachmentBytes,
+  readAttachment,
+} from '../attachments';
 import { int, num, obj, str } from './support';
 import type { ControlOp } from './types';
-
-/** 字节 → base64（分块处理，避免大文件一次性转换把栈与内存撑爆） */
-export function bytesToBase64(bytes: Uint8Array): string {
-  let out = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    out += String.fromCharCode(...Array.from(bytes.subarray(i, i + chunk)));
-  }
-  return btoa(out);
-}
 
 /** base64 → 字节 */
 export function base64ToBytes(b64: string): Uint8Array {
@@ -26,27 +22,6 @@ export function base64ToBytes(b64: string): Uint8Array {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
-}
-
-/** 按扩展名给 MIME；认不出来就标成 octet-stream，不编造类型 */
-export function guessMime(path: string): string {
-  const ext = (path.split('.').pop() || '').toLowerCase();
-  const map: Record<string, string> = {
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    png: 'image/png',
-    gif: 'image/gif',
-    webp: 'image/webp',
-    pdf: 'application/pdf',
-    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    xls: 'application/vnd.ms-excel',
-    csv: 'text/csv',
-    txt: 'text/plain',
-    md: 'text/markdown',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    dwg: 'application/acad',
-  };
-  return map[ext] ?? 'application/octet-stream';
 }
 
 /** 附件相关工具的共同前置：库必须就绪，且必须有目标钻孔 */
@@ -135,7 +110,9 @@ export const ATTACHMENT_OPS: ControlOp[] = [
   {
     name: 'attachment_add',
     description:
-      '把一个本机文件作为附件挂到指定钻孔（整批一个事务：要么全成要么全不入库）。需 data 档 + 已成功备份。说法：「把这份编录 PDF 挂到 ZK3 上」',
+      `把一个本机文件作为附件挂到指定钻孔。类型与大小口径与界面挂附件完全一致：只收 ${ATTACH_TYPE_LABEL}，` +
+      '单文件上限取设置里的 attachment.maxMb（出厂 30MB）；mp4、docx 这类一律拒收，不会先入库再想办法。' +
+      '整批一个事务：要么全成要么全不入库。需 data 档 + 已成功备份。说法：「把这份编录 PDF 挂到 ZK3 上」',
     inputSchema: obj(
       {
         filePath: str('本机文件绝对路径'),
@@ -149,14 +126,18 @@ export const ATTACHMENT_OPS: ControlOp[] = [
       if (!isTauri()) throw new Error('读本机文件要桌面版：浏览器开发模式访问不了文件系统');
       const { db, holeId } = attachmentTarget(boreholeId);
       const src = String(filePath);
-      const buf = await readFileBytes(src);
-      const bytes = new Uint8Array(buf);
-      if (bytes.byteLength === 0) throw new Error('文件是空的，不入库（避免留一个打不开的附件）');
-      const name = fileName == null ? src.split(/[\\/]/).pop() || src : String(fileName);
-      await addAttachments(db, holeId, [
-        { fileName: name, mime: guessMime(name), sizeBytes: bytes.byteLength, dataB64: bytesToBase64(bytes) },
-      ]);
-      return { boreholeId: holeId, fileName: name, bytes: bytes.byteLength };
+      // 校验、读取、转码全走界面那一个入口（报告 F-02：以前这边自己认一套类型，mp4 才挂得进来）
+      const out = await readAttachment(src, await maxAttachmentBytes(db));
+      if (!out.ok) throw new Error(`E_ATTACH_REJECT｜${out.reason}｜文件：${src}`);
+      const item = fileName == null ? out.item : { ...out.item, fileName: String(fileName) };
+      await addAttachments(db, holeId, [item]);
+      return {
+        boreholeId: holeId,
+        fileName: item.fileName,
+        mime: item.mime,
+        bytes: item.sizeBytes,
+        note: `入库显示名与来源文件名${fileName == null ? '一致' : '不同（来源 ' + out.item.fileName + '）'}`,
+      };
     },
   },
 

@@ -497,6 +497,42 @@ it('删除类必须做名称二次核对：对不上就中止，且删除函数�
   const op = CONTROL_OPS.find((o) => o.name === 'project_delete')!;
   await expect(op.run({ projectId: 999, expectName: '测试工点' })).rejects.toThrow(/找不到项目/);
 });
+
+it('选择类必须先查库：不存在的 id 返回 E_NOT_FOUND，界面选择一次都没被改动（报告 I-02）', async () => {
+  const cases: Array<[string, Record<string, unknown>, string]> = [
+    ['project_select', { projectId: 999999 }, 'selectProject'],
+    ['borehole_select', { boreholeId: 999999 }, 'selectBorehole'],
+  ];
+  for (const [name, args, key] of cases) {
+    const op = CONTROL_OPS.find((o) => o.name === name)!;
+    const f = state[key] as ReturnType<typeof vi.fn>;
+    const before = f.mock.calls.length;
+    await expect(op.run(args)).rejects.toThrow(/E_NOT_FOUND/);
+    expect(f.mock.calls.length, `${name} 不许在查不到时还去改界面选择`).toBe(before);
+  }
+  // 提示里要带上"现在库里到底有几个"，调用方才知道下一步该刷新还是该换项目
+  const op = CONTROL_OPS.find((o) => o.name === 'borehole_select')!;
+  await expect(op.run({ boreholeId: 999999 })).rejects.toThrow(/项目「测试工点」[\s\S]*1 个孔/);
+});
+
+it('选择类成功时回显名称：调用方能立刻核对停在哪个项目、哪个孔上', async () => {
+  const p = await CONTROL_OPS.find((o) => o.name === 'project_select')!.run({ projectId: 7 });
+  expect(p).toEqual({ projectId: 7, name: '测试工点' });
+  const b = await CONTROL_OPS.find((o) => o.name === 'borehole_select')!.run({ boreholeId: 3 });
+  expect(b).toEqual({ boreholeId: 3, number: 'ZK3' });
+  // ui_state 也一并把名字带出来（只有 id 时看不出自己停在不存在的对象上）
+  const s = await CONTROL_OPS.find((o) => o.name === 'ui_state')!.run({});
+  expect(s).toMatchObject({ projectName: '测试工点', boreholeNumber: 'ZK3' });
+});
+
+it('mp4 这类不在白名单里的文件挂不进来，且一条附件都没写（报告 F-02：单文件与批量必须同一口径）', async () => {
+  const op = CONTROL_OPS.find((o) => o.name === 'attachment_add')!;
+  const before = vi.mocked(addAttachments).mock.calls.length;
+  for (const bad of ['C:/o/岩心视频.mp4', 'C:/o/图纸.dwg', 'C:/o/说明.docx']) {
+    await expect(op.run({ filePath: bad })).rejects.toThrow(/E_ATTACH_REJECT｜不支持的类型/);
+  }
+  expect(vi.mocked(addAttachments).mock.calls.length).toBe(before);
+});
 it('template_download 后缀写错必须抛错，且不落盘', async () => {
   const op = CONTROL_OPS.find((o) => o.name === 'template_download')!;
   const before = vi.mocked(writeFileBytes).mock.calls.length;
@@ -536,15 +572,9 @@ vi.mock('../../engine/excelImport', () => ({
   buildIssueList: vi.fn(() => [{ row: 3, level: 'error', text: '深度重叠' }]),
   buildIssueWorkbook: vi.fn(async () => new Uint8Array([1, 2, 3])),
 }));
-vi.mock('../attachments', () => ({
-  ATTACH_WRITE_BATCH: 5,
-  // 真源同款判定口径的替身：图片/pdf 收，其余不收
-  attachmentMime: (name: string) => (/\.(jpe?g|png|gif|webp|bmp|pdf)$/i.test(name) ? 'image/jpeg' : null),
-  readAttachment: vi.fn(async () => ({
-    ok: true as const,
-    item: { fileName: 'ZK3-1.jpg', mime: 'image/jpeg', sizeBytes: 3, dataB64: 'YWJj' },
-  })),
-}));
+// 附件的类型口径不 mock：lib/attachments 的白名单、大小上限、转码全部跑真源，
+// 只有它底下的"读盘"落在 ../tauri 的替身上。报告 F-02 的病根就是 MCP 这边另写一套类型，
+// 所以这里再造一个假白名单等于把要守的东西 mock 掉了。
 it('batch_attach_commit 对不上孔号的文件一律跳过，绝不猜孔挂接', async () => {
   const op = CONTROL_OPS.find((o) => o.name === 'batch_attach_commit')!;
   const before = vi.mocked(addAttachments).mock.calls.length;

@@ -1,6 +1,7 @@
 /**
  * 项目级批量挂附件（计划 3·S6）：一次选一批岩心照片，按文件名自动配到各钻孔，
- * 配不上的列成清单由人选孔或跳过——绝不默认挂到当前选中孔，绝不猜。
+ * 配不上的列成清单由人选孔或跳过；也可以由人**明确指定一个默认孔**兜住这批未匹配的（报告 F-02）。
+ * 软件自己始终不猜孔：默认没设就是不挂。
  * 入口在侧栏项目节点右键（AttachmentDialog 是孔级对话框，跨孔必须另开入口）。
  * 计划 13·S4：可以真的把**整个文件夹**交进来了——拖到窗口上（桌面壳的拖拽事件由 Rust 给出路径），
  * 或点「选择文件夹…」；文件夹内容由 Rust 的只读列目录命令枚举，递归深度与扫描条数都在工具条上可调。
@@ -11,11 +12,12 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { AppDialog, Button, EmptyState, Select } from './ui';
 import { pickAttachmentFiles, pickFolder } from '../lib/dialogs';
 import { addAttachments, setSetting, type BoreholeRow } from '../db';
-import { matchHoleByFileName } from '../engine/attachmentMatch';
+import { SKIP_HOLE, matchHoleByFileName, resolveAttachHole } from '../engine/attachmentMatch';
 import {
   ATTACH_SCAN_DEPTH_KEY,
   ATTACH_SCAN_FILES_KEY,
   ATTACH_WRITE_BATCH,
+  ATTACH_TYPE_LABEL,
   filterAttachablePaths,
   maxAttachmentBytes,
   parseScanDepth,
@@ -47,9 +49,6 @@ interface Progress {
   phase: 'reading' | 'writing';
 }
 
-/** 下拉里「跳过这个文件」的选项值，不会与真实孔号冲突 */
-const SKIP = '__skip__';
-
 export function BatchAttachDialog({
   open,
   boreholes,
@@ -62,6 +61,7 @@ export function BatchAttachDialog({
   const db = useApp((s) => s.db);
   const toast = useApp((s) => s.toast);
   const refreshBoreholes = useApp((s) => s.refreshBoreholes);
+  const currentHoleId = useApp((s) => s.boreholeId);
   const [rows, setRows] = useState<AttachRow[]>([]);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [maxMb, setMaxMb] = useState(30);
@@ -69,12 +69,18 @@ export function BatchAttachDialog({
   const [scan, setScan] = useState<{ depth: number; maxFiles: number }>({ depth: 3, maxFiles: 5000 });
   /** 一次扫描的结果说明（列了多少、忽略了多少、有没有被上限截断） */
   const [notice, setNotice] = useState<string | null>(null);
+  /**
+   * 未匹配文件的默认孔（报告 F-02）：空＝不启用，逐个人工指定。
+   * 软件自己不会因为"当前正好选中某孔"就替人挂上去，所以这里必须由人主动选。
+   */
+  const [defaultHole, setDefaultHole] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setRows([]);
     setProgress(null);
     setNotice(null);
+    setDefaultHole('');
     void (async () => {
       setMaxMb(Math.round((await maxAttachmentBytes(db)) / 1048576));
       setScan(await scanSettings(db));
@@ -82,6 +88,13 @@ export function BatchAttachDialog({
   }, [open, db]);
 
   const holeNumbers = boreholes.map((b) => b.number);
+  const currentHole = boreholes.find((b) => b.id === currentHoleId) ?? null;
+  /** 默认孔下拉：当前孔排在最前并标明，省得在几十个孔里找 */
+  const defaultOptions = [
+    { value: '', label: '（逐个人工指定）' },
+    ...(currentHole != null ? [{ value: currentHole.number, label: `${currentHole.number}（当前孔）` }] : []),
+    ...boreholes.filter((b) => b.id !== currentHoleId).map((b) => ({ value: b.number, label: b.number })),
+  ];
 
   /**
    * 把选出来/拖进来的路径落成待挂行。
@@ -106,6 +119,10 @@ export function BatchAttachDialog({
       }
     }
     const { keep, skipped } = filterAttachablePaths(found);
+    // 类型不收的文件单独算一下"名字其实能配上孔号"的有几个（报告 F-02：只报一个忽略总数容易误读）
+    const matchedButUnsupported = skipped.filter(
+      (s) => matchHoleByFileName(s.path.replace(/^.*[\\/]/, ''), holeNumbers) != null,
+    ).length;
     setRows((prev) => {
       const seen = new Set(prev.map((r) => r.path));
       const added: AttachRow[] = [];
@@ -129,7 +146,11 @@ export function BatchAttachDialog({
       bits.push(`扫了 ${scanned} 个文件夹（${scan.depth === 0 ? '只看这一层' : `往里 ${scan.depth} 层`}）`);
     if (files.length > 0) bits.push(`直接选了 ${files.length} 个文件`);
     bits.push(`可挂 ${keep.length} 个`);
-    if (skipped.length > 0) bits.push(`忽略 ${skipped.length} 个非图片/PDF（类型不收）`);
+    if (skipped.length > 0)
+      bits.push(
+        `类型不收 ${skipped.length} 个（只收 ${ATTACH_TYPE_LABEL}）` +
+          (matchedButUnsupported > 0 ? `，其中 ${matchedButUnsupported} 个文件名能配上孔号、只是格式不收` : ''),
+      );
     if (truncated) bits.push(`已到扫描上限（${scanLimitLabel(scan.maxFiles)}），列表可能不全：把上限调大或分次挑`);
     if (failedDir != null) bits.push(failedDir);
     setNotice(bits.join(' · '));
@@ -168,12 +189,12 @@ export function BatchAttachDialog({
   }
 
   /** 这一行最终挂到哪个孔号；空串 = 跳过（选了跳过，或没配上也没人工指定） */
-  function targetOf(r: AttachRow): string {
-    const v = r.manual !== '' ? r.manual : (r.auto ?? '');
-    return v === SKIP ? '' : v;
+  function placeOf(r: AttachRow): { hole: string; via: 'manual' | 'auto' | 'default' | 'none' } {
+    return resolveAttachHole(r.auto, r.manual, defaultHole);
   }
-  const unmatched = rows.filter((r) => r.auto == null && r.manual === '');
-  const ready = rows.filter((r) => r.state === 'pending' && targetOf(r) !== '');
+  /** 真·没着落的行：既没配上也没人工指定，且没设默认孔 */
+  const unmatched = rows.filter((r) => r.state === 'pending' && placeOf(r).hole === '');
+  const ready = rows.filter((r) => r.state === 'pending' && placeOf(r).hole !== '');
 
   function setManual(path: string, value: string): void {
     setRows((prev) =>
@@ -183,7 +204,9 @@ export function BatchAttachDialog({
   function skipAllUnmatched(): void {
     setRows((prev) =>
       prev.map((r) =>
-        r.auto == null && r.manual === '' ? { ...r, state: 'skipped' as const, message: '已跳过（未配到钻孔）' } : r,
+        r.state === 'pending' && placeOf(r).hole === ''
+          ? { ...r, state: 'skipped' as const, message: '已跳过（没配上孔号，也没设默认孔）' }
+          : r,
       ),
     );
   }
@@ -191,7 +214,7 @@ export function BatchAttachDialog({
   async function run(): Promise<void> {
     if (db == null || progress != null) return;
     const maxBytes = maxMb * 1024 * 1024;
-    const queue = rows.filter((r) => r.state === 'pending' && targetOf(r) !== '');
+    const queue = rows.filter((r) => r.state === 'pending' && placeOf(r).hole !== '');
     setProgress({ total: queue.length, done: 0, currentName: '', phase: 'reading' });
     const byHole = new Map<string, { row: AttachRow; item: AttachmentItem }[]>();
     const failed: Array<{ path: string; reason: string }> = [];
@@ -203,7 +226,7 @@ export function BatchAttachDialog({
       if (!out.ok) {
         failed.push({ path: row.path, reason: out.reason });
       } else {
-        const hole = targetOf(row);
+        const hole = placeOf(row).hole;
         const list = byHole.get(hole) ?? [];
         list.push({ row, item: out.item });
         byHole.set(hole, list);
@@ -249,8 +272,8 @@ export function BatchAttachDialog({
         if (f != null) return { ...r, state: 'failed' as const, message: f.reason };
         const w = written.find((x) => x.path === r.path);
         if (w != null) return { ...r, state: 'done' as const, message: w.note };
-        if (r.state === 'pending' && targetOf(r) === '') {
-          return { ...r, state: 'skipped' as const, message: '未配到钻孔，已跳过' };
+        if (r.state === 'pending' && placeOf(r).hole === '') {
+          return { ...r, state: 'skipped' as const, message: '没配上孔号，已跳过' };
         }
         return r;
       }),
@@ -278,12 +301,13 @@ export function BatchAttachDialog({
             {progress != null
               ? `${progress.phase === 'writing' ? '正在写入钻孔' : '正在读取'} ${progress.done}/${progress.total}${progress.currentName ? `：${progress.currentName}` : ''}`
               : rows.length === 0
-                ? `匹配规则：文件名开头是孔号（ZK3-1.jpg 优先归 ZK3-1，其次 ZK3）；单文件上限 ${maxMb}MB · 扫描 ${scanLimitLabel(scan.maxFiles)}`
-                : `共 ${rows.length} 个文件：可挂 ${rows.filter((r) => targetOf(r) !== '').length} 个、待处理 ${unmatched.length} 个`}
+                ? `扫描 ${scanLimitLabel(scan.maxFiles)} · 递归 ${scan.depth} 层：还没有交进来的文件`
+                : `共 ${rows.length} 个：将挂 ${ready.length} 个、没着落 ${unmatched.length} 个` +
+                  (defaultHole !== '' ? `｜未匹配的按默认孔 ${defaultHole}` : '')}
           </span>
           <Button onClick={onClose}>关闭</Button>
           <Button variant="primary" disabled={progress != null || ready.length === 0} onClick={() => void run()}>
-            挂接到 {new Set(ready.map(targetOf)).size} 个钻孔（{ready.length} 个文件）
+            挂接到 {new Set(ready.map((r) => placeOf(r).hole)).size} 个钻孔（{ready.length} 个文件）
           </Button>
         </>
       }
@@ -316,13 +340,25 @@ export function BatchAttachDialog({
           选若干文件…
         </Button>
         <Button onClick={skipAllUnmatched} disabled={unmatched.length === 0 || progress != null}>
-          未匹配的全部跳过（{unmatched.length}）
+          没着落的全部跳过（{unmatched.length}）
         </Button>
         <Button onClick={() => setRows([])} disabled={rows.length === 0 || progress != null}>
           清空列表
         </Button>
         <label
           className="ml-auto flex items-center gap-1 text-xs text-slate-600"
+          title="文件名配不上孔号的那些，统一挂到哪个孔。留空＝逐个人工指定；软件自己不猜孔，选了什么就在列表里写明。"
+        >
+          未匹配的默认挂到
+          <Select
+            value={defaultHole}
+            onChange={(e) => setDefaultHole(e.target.value)}
+            options={defaultOptions}
+            className="h-7 min-w-28 text-xs"
+          />
+        </label>
+        <label
+          className="flex items-center gap-1 text-xs text-slate-600"
           title="把文件夹往里钻几层。0=只看这一层；现场常见 年份/孔号/日期 三级。"
         >
           递归深度
@@ -374,7 +410,7 @@ export function BatchAttachDialog({
       {rows.length === 0 ? (
         <EmptyState
           title="把岩心照片交进来"
-          hint="把文件夹拖到本窗口，或点「选择文件夹…」；文件名开头写钻孔编号即可自动归位。归位与未匹配的处理细则见使用说明。"
+          hint="把文件夹拖到本窗口，或点「选择文件夹…」；文件名开头写钻孔编号即可自动归位。"
         />
       ) : (
         <div className="max-h-[52vh] overflow-auto border border-line rounded">
@@ -405,16 +441,29 @@ export function BatchAttachDialog({
                       value={r.manual}
                       onChange={(e) => setManual(r.path, e.target.value)}
                       options={[
-                        { value: '', label: r.auto != null ? '（按自动匹配）' : '（请选择钻孔）' },
+                        {
+                          value: '',
+                          label:
+                            r.auto != null
+                              ? '（按自动匹配）'
+                              : defaultHole !== ''
+                                ? `（按默认孔 ${defaultHole}）`
+                                : '（请选择钻孔）',
+                        },
                         ...holeNumbers.map((n) => ({ value: n, label: n })),
-                        { value: SKIP, label: '跳过这个文件' },
+                        { value: SKIP_HOLE, label: '跳过这个文件' },
                       ]}
                       className="h-7 min-w-32 text-xs"
                     />
-                    {r.manual === SKIP && <span className="ml-1 text-xs text-slate-400">已标为跳过</span>}
+                    {r.manual === SKIP_HOLE && <span className="ml-1 text-xs text-slate-400">已标为跳过</span>}
                   </td>
                   <td className="whitespace-normal text-xs">
-                    {r.state === 'pending' && <span className="text-slate-400">待处理</span>}
+                    {r.state === 'pending' &&
+                      (placeOf(r).via === 'default' ? (
+                        <span className="text-sky-700">按默认孔 {defaultHole}</span>
+                      ) : (
+                        <span className="text-slate-400">待处理</span>
+                      ))}
                     {r.state === 'done' && <span className="text-emerald-700">{r.message}</span>}
                     {r.state === 'failed' && <span className="text-red-600">{r.message}</span>}
                     {r.state === 'skipped' && <span className="text-slate-400">{r.message}</span>}
@@ -426,7 +475,9 @@ export function BatchAttachDialog({
         </div>
       )}
       <div className="mt-2 text-xs text-slate-400 leading-5">
-        只写入数据库留档（不改动任何回次与分段数据）。同一个文件重复挂接会重复入库一份，请按文件名核对后再点挂接。
+        归位规则：文件名开头是孔号（DXK02-1.jpg 归
+        DXK02）；箱装原始名（如「第3箱5-7m.jpg」）配不上，用上面的默认孔或逐个改挂。 收 {ATTACH_TYPE_LABEL}，单文件 ≤
+        {maxMb}MB，原样入库不压缩；只写附件表，不动回次与分段，重复挂接会重复入库一份。
       </div>
     </AppDialog>
   );

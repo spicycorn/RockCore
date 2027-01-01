@@ -92,11 +92,91 @@ export type {
   IssueExportRow,
 } from './types';
 
+// ── 打开文件这一层：提示一律中文，且兼容第三方写入器重存过的 xlsx（报告 I-01） ───────────
+
+/** 把路径或文件名收成用户认得的那一段 */
+function displayName(sourceName: string | null): string {
+  const base = sourceName == null ? '' : (sourceName.split(/[\\/]/).pop() ?? '');
+  return base === '' ? '这个文件' : base;
+}
+
+/**
+ * 载入前的结构体检：扩展名与 zip 头两件事，任何一件不对就用人话说清下一步怎么办。
+ * 不先查的话，jpg/pdf 进 exceljs 只会吐一句 "Can't find end of central directory : is this a zip file ?"。
+ */
+function fileShapeError(sourceName: string | null, buffer: ArrayBuffer): string | null {
+  const name = displayName(sourceName);
+  if (sourceName != null && !sourceName.toLowerCase().endsWith('.xlsx')) {
+    return `「${name}」不是 .xlsx 台账，导入只认 .xlsx：老 .xls 或别的表格格式请先在 Excel/WPS 里「另存为 → xlsx」再导。`;
+  }
+  const head = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 4));
+  if (buffer.byteLength < 4 || head[0] !== 0x50 || head[1] !== 0x4b || head[2] !== 0x03 || head[3] !== 0x04) {
+    return (
+      `「${name}」不是一份 xlsx 工作簿（xlsx 本质是一个 zip 包，这个连包结构都没有）：` +
+      '多半选错了文件（照片、PDF、老 .xls），或文件还没下载完就断了。'
+    );
+  }
+  return null;
+}
+
+/** 批注部件与 VML：commentsN.xml 与 vmlDrawingN.vml（导入一个字都不读它们） */
+const COMMENT_PART = /(?:^|\/)(?:comments\d+[.]xml|vmlDrawing\d+[.]vml)$/i;
+const COMMENT_REL = /comments|vmlDrawing/i;
+
+/**
+ * 把批注部件与指向它们的关系从包里拆掉，再交给 exceljs。
+ *
+ * 为什么要拆：exceljs 4.4 读批注时按**字面量** `../commentsN.xml` 去查已解析的批注
+ * （worksheet-xform.js:453 `options.comments[rel.Target].comments`），而 openpyxl、WPS、各类
+ * 表格组件重存的文件里这个 Target 常常不是那个字面量（少 `../`、部件被丢掉只留关系、大小写不同），
+ * 于是整表打不开，报出一句 `Cannot read properties of undefined (reading 'comments')`。
+ * 导入只读格子里的值，批注是给人看的填写说明——所以拆掉批注对解析零影响，
+ * 而一次拆掉的是这一整类兼容问题，不是给某个写入器单独打补丁。
+ */
+async function stripCommentParts(buffer: ArrayBuffer): Promise<ArrayBuffer> {
+  const JSZip = (await import('jszip')).default;
+  const zip = await JSZip.loadAsync(buffer);
+  let touched = false;
+  for (const name of Object.keys(zip.files)) {
+    if (COMMENT_PART.test(name)) {
+      zip.remove(name);
+      touched = true;
+    }
+  }
+  for (const name of Object.keys(zip.files)) {
+    const file = zip.file(name);
+    if (file == null || !name.endsWith('.rels')) continue;
+    const text = await file.async('string');
+    const cut = text.replace(/<Relationship\b[^>]*[>]/gi, (m) => (COMMENT_REL.test(m) ? '' : m));
+    if (cut !== text) {
+      zip.file(name, cut);
+      touched = true;
+    }
+  }
+  if (!touched) return buffer;
+  return zip.generateAsync({ type: 'arraybuffer' });
+}
+
+/** 打不开时给现场的一句话：先说怎么办，再带一句技术原因（截断，别让英文堆满提示框） */
+function openError(sourceName: string | null, ex: unknown): string {
+  const raw = (ex instanceof Error ? ex.message : String(ex)).replace(/\s+/g, ' ').slice(0, 140);
+  return (
+    `打不开「${displayName(sourceName)}」：它不是一份能读的 xlsx 台账。` +
+    '请先用 Excel/WPS 打开确认没报错，再「另存为 → xlsx」重导一次。' +
+    `（技术原因：${raw}）`
+  );
+}
+
 /**
  * 解析模板工作簿（字节 → 预览）。config 提供判定表与归并阈值。
  * 返回 error ≠ null 表示整表拒收（版本不符/缺表/打不开）。
+ * sourceName 只用来把提示写清楚（带上用户看到的文件名），不参与任何判定。
  */
-export async function previewWorkbook(buffer: ArrayBuffer, config: RockSpecificationConfig): Promise<ImportPreview> {
+export async function previewWorkbook(
+  buffer: ArrayBuffer,
+  config: RockSpecificationConfig,
+  sourceName: string | null = null,
+): Promise<ImportPreview> {
   const preview: ImportPreview = {
     error: null,
     rows: [],
@@ -108,13 +188,36 @@ export async function previewWorkbook(buffer: ArrayBuffer, config: RockSpecifica
     dataQualityNotes: [],
   };
 
+  const shape = fileShapeError(sourceName, buffer);
+  if (shape != null) {
+    preview.error = shape;
+    return preview;
+  }
+
   // 读表时才把 exceljs 拉下来（首次导入会多一个按需加载的网络请求，界面已有进度反馈）
   const ExcelJS = (await import('exceljs')).default;
   let workbook = new ExcelJS.Workbook();
-  try {
-    await workbook.xlsx.load(buffer);
-  } catch (ex) {
-    preview.error = `无法打开 Excel 文件：${ex instanceof Error ? ex.message : String(ex)}`;
+  const load = async (buf: ArrayBuffer): Promise<void> => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    workbook = wb;
+  };
+  // 先试剥掉批注的那份，读不动再退回原始字节：这层兼容处理不可能把原本能开的文件弄坏。
+  const attempts: ArrayBuffer[] = [buffer];
+  const stripped = await stripCommentParts(buffer);
+  if (stripped !== buffer) attempts.unshift(stripped);
+  let loadError: unknown = null;
+  for (const buf of attempts) {
+    try {
+      await load(buf);
+      loadError = null;
+      break;
+    } catch (ex) {
+      loadError = ex;
+    }
+  }
+  if (loadError != null) {
+    preview.error = openError(sourceName, loadError);
     return preview;
   }
 

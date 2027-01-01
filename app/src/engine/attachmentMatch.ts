@@ -5,7 +5,7 @@
  *
  * 为什么不能简单用"包含"：3 号孔会被 30 号孔的照片吃掉（ZK3 命中 ZK30_1.jpg）。
  * 为什么要最长：项目里同时有 ZK3 和 ZK3-1 时，ZK3-1.jpg 应归 ZK3-1 而不是 ZK3。
- * 匹配不上的一律交给人处理，绝不默认挂到当前选中孔。
+ * 匹配不上的一律交给人处理：软件自己不猜孔，人也明确指定了默认孔才用默认孔（resolveAttachHole）。
  */
 
 import { normalizeHoleNo } from './excelImport';
@@ -59,4 +59,23 @@ export function matchHoleByFileName(fileName: string, holeNos: readonly string[]
     }
   }
   return best;
+}
+
+/** 界面下拉里「跳过这个文件」的选项值；不会与真实孔号冲突，也不会与"没选"（空串）冲突 */
+export const SKIP_HOLE = '__skip__';
+
+/**
+ * 一个文件最终归哪个孔（报告 F-02）：人工指定 > 文件名自动匹配 > 人设的默认孔 > 无孔（跳过）。
+ * 默认孔只有**人主动在界面上选了**才生效，软件不会因为"当前正好选中某个孔"就替他挂上去。
+ */
+export function resolveAttachHole(
+  auto: string | null,
+  manual: string,
+  defaultHole = '',
+): { hole: string; via: 'manual' | 'auto' | 'default' | 'none' } {
+  if (manual === SKIP_HOLE) return { hole: '', via: 'none' };
+  if (manual !== '') return { hole: manual, via: 'manual' };
+  if (auto != null) return { hole: auto, via: 'auto' };
+  if (defaultHole !== '' && defaultHole !== SKIP_HOLE) return { hole: defaultHole, via: 'default' };
+  return { hole: '', via: 'none' };
 }

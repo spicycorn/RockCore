@@ -4,7 +4,7 @@
  * ② 整词边界（ZK3 绝不能吃掉 ZK30——用"包含"匹配就会错，这正是最容易出的事故）。
  */
 import { describe, expect, it } from 'vitest';
-import { fileNameBase, matchHoleByFileName } from '../attachmentMatch';
+import { SKIP_HOLE, fileNameBase, matchHoleByFileName, resolveAttachHole } from '../attachmentMatch';
 
 describe('matchHoleByFileName：最长前缀 + 整词边界', () => {
   it('孔号在 ZK3 与 ZK3-1 并存时，ZK3-1 的照片归 ZK3-1', () => {
@@ -65,5 +65,31 @@ describe('matchHoleByFileName：最长前缀 + 整词边界', () => {
     expect(fileNameBase('C:\\照片\\ZK3-1.jpg')).toBe('ZK3-1');
     expect(fileNameBase('/tmp/ZK3.现场.png')).toBe('ZK3.现场');
     expect(fileNameBase('无扩展名')).toBe('无扩展名');
+  });
+});
+
+describe('resolveAttachHole：一个文件最终归哪个孔（报告 F-02）', () => {
+  it('没设默认孔时，配不上就是没着落——软件不因为"当前正选中某孔"替他挂', () => {
+    expect(resolveAttachHole(null, '')).toEqual({ hole: '', via: 'none' });
+    expect(resolveAttachHole(null, '', '')).toEqual({ hole: '', via: 'none' });
+  });
+
+  it('人明确设了默认孔才生效，而且不盖掉自动匹配的结果', () => {
+    expect(resolveAttachHole(null, '', 'DXK02')).toEqual({ hole: 'DXK02', via: 'default' });
+    expect(resolveAttachHole('ZK5', '', 'DXK02')).toEqual({ hole: 'ZK5', via: 'auto' });
+  });
+
+  it('人工指定的优先级最高：默认孔与自动匹配都得让路', () => {
+    expect(resolveAttachHole('ZK5', 'ZK7', 'DXK02')).toEqual({ hole: 'ZK7', via: 'manual' });
+    expect(resolveAttachHole(null, 'ZK7', 'DXK02')).toEqual({ hole: 'ZK7', via: 'manual' });
+  });
+
+  it('「跳过这个文件」一票否决：设了默认孔也不许挂', () => {
+    expect(resolveAttachHole('ZK5', SKIP_HOLE, 'DXK02')).toEqual({ hole: '', via: 'none' });
+    expect(resolveAttachHole(null, SKIP_HOLE, 'DXK02')).toEqual({ hole: '', via: 'none' });
+  });
+
+  it('默认孔本身被填成跳过值时不生效（防御：不把内部哨兵值当孔号挂上去）', () => {
+    expect(resolveAttachHole(null, '', SKIP_HOLE)).toEqual({ hole: '', via: 'none' });
   });
 });

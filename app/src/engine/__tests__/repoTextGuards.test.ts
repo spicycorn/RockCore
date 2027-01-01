@@ -15,7 +15,10 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 /** 只声明用到的两个函数，避免把 any 带进断言 */
-type NodeFsLike = { readFileSync(path: string, encoding: string): string };
+type NodeFsLike = {
+  readFileSync(path: string, encoding: string): string;
+  readdirSync(path: string, options: { recursive: true; encoding: 'utf8' }): string[];
+};
 type NodeUrlLike = { fileURLToPath(url: string | URL): string };
 
 describe('打包与发布：手动出单个安装包，标签与 Release 由人操作（2026-12-19 定的新流程）', () => {
@@ -129,5 +132,43 @@ describe('说明书首启自动打开（重测需求 4 回归锁）', () => {
     expect(storeTs).toContain('getSetting(db, MANUAL_SEEN_KEY)) !== MANUAL_SEEN_MARK');
     expect(storeTs).toContain('setSetting(db, MANUAL_SEEN_KEY, MANUAL_SEEN_MARK)');
     expect(storeTs).toContain("set({ activeTab: 'manual' })");
+  });
+});
+
+describe('附件的类型口径只有一处出处（报告 F-02 回归锁）', () => {
+  /** src 下全部源码文本（测试目录除外：样本值允许出现在那里） */
+  let sources: Array<{ path: string; text: string }> = [];
+
+  beforeAll(async () => {
+    const fsMod = (await import('node:' + 'fs')) as unknown as NodeFsLike;
+    const urlMod = (await import('node:' + 'url')) as unknown as NodeUrlLike;
+    const root = urlMod.fileURLToPath(new URL('../..', import.meta.url));
+    sources = fsMod
+      .readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((n) => /\.tsx?$/.test(n) && !n.includes('__tests__'))
+      .map((n) => ({ path: n.split('\\').join('/'), text: fsMod.readFileSync(`${root}/${n}`, 'utf8') }));
+    expect(sources.length, '扫描落空：src 下一个源码文件都没读到，这条守卫等于没跑').toBeGreaterThan(50);
+  });
+
+  it('白名单不许被抄第二份（抄了就会各认一套类型：mp4 一头能挂一头不能挂）', () => {
+    // 认的是"扩展名→MIME 的映射表"这件东西，不是 image/jpeg 这个词：
+    // lib/imageCompress.ts 把图片重存成 JPEG 是另一回事，那里没有第二份口径。
+    const owners = sources.filter((f) => /jpg:\s*['"]image\/jpeg['"]/.test(f.text)).map((f) => f.path);
+    expect(owners, '扩展名→MIME 的映射只该在 lib/attachments.ts 里有一份').toEqual(['lib/attachments.ts']);
+    for (const dead of ['guessMime', 'application/acad', 'bytesToBase64']) {
+      expect(
+        sources.filter((f) => f.text.includes(dead)).map((f) => f.path),
+        `${dead} 已经不该留在仓库里`,
+      ).toEqual([]);
+    }
+  });
+
+  it('文件选择器与单文件挂接都跟界面那一个入口走，不各自表述', () => {
+    const dialogs = sources.find((f) => f.path.endsWith('lib/dialogs.ts'));
+    expect(dialogs, '没读到 lib/dialogs.ts').toBeDefined();
+    expect(dialogs!.text).toContain('Object.keys(ATTACH_EXT_MIME)');
+    const ops = sources.find((f) => f.path.endsWith('lib/mcp/opsAttachments.ts'));
+    expect(ops, '没读到 lib/mcp/opsAttachments.ts').toBeDefined();
+    expect(ops!.text).toContain('readAttachment(');
   });
 });

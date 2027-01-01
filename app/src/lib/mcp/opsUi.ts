@@ -18,7 +18,10 @@ export function snapshot() {
     initError: s.initError,
     activeTab: s.activeTab,
     projectId: s.projectId,
+    // 名字与 id 一起回显（报告 I-02）：只给 id 时，调用方没法看出自己停在的是一个不存在的对象上
+    projectName: s.projects.find((p) => p.id === s.projectId)?.name ?? null,
     boreholeId: s.boreholeId,
+    boreholeNumber: s.boreholes.find((b) => b.id === s.boreholeId)?.number ?? null,
     busy: s.busy,
     dataLoading: s.dataLoading,
     projects: s.projects.length,
@@ -72,7 +75,8 @@ export const UI_OPS: ControlOp[] = [
   {
     name: 'ui_state',
     description:
-      '读取界面当前状态：页签、当前项目与钻孔、是否忙碌、库与备份概况。控制类调用后用它的回读证明生效。说法：「现在界面上停在哪个孔」「刚才那步生效了吗」',
+      '读取界面当前状态：页签、当前项目与钻孔（id 与名称一起给）、是否忙碌、库与备份概况。' +
+      '控制类调用后用它的回读证明生效。说法：「现在界面上停在哪个孔」「刚才那步生效了吗」',
     inputSchema: obj({}),
     run: async () => snapshot(),
   },

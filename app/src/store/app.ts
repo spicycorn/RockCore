@@ -258,7 +258,7 @@ export const useApp = create<AppState>((set, get, store) => {
         const { readFileBytes } = await import('../lib/tauri');
         const buffer = await readFileBytes(path);
         get().progressStep(taskId, { phase: '逐行解析与校验', step: 1 });
-        const preview = await previewWorkbook(buffer, config);
+        const preview = await previewWorkbook(buffer, config, path);
         get().progressStep(taskId, { phase: '重算分段与判级', step: 1 });
         if (!preview.error && startDepth !== 0) {
           applyDepthAnchor(preview, startDepth);

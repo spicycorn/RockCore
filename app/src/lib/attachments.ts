@@ -23,6 +23,12 @@ export const ATTACH_EXT_MIME: Record<string, string> = {
   pdf: 'application/pdf',
 };
 
+/**
+ * 支持类型的清单文本：界面文案、MCP 工具描述、拒收提示都拼这一句。
+ * 单一出处（报告 F-02 的病根就是单文件挂接与批量挂接各认一套类型，mp4 一头能进一头不能进）。
+ */
+export const ATTACH_TYPE_LABEL = Object.keys(ATTACH_EXT_MIME).join('/');
+
 /** settings 里可调的单文件上限（MB）；非法值回落默认 */
 export const ATTACH_MAX_MB_KEY = 'attachment.maxMb';
 
@@ -93,7 +99,7 @@ export function filterAttachablePaths(paths: string[]): {
   const skipped: { path: string; reason: string }[] = [];
   for (const p of paths) {
     if (attachmentMime(p) == null) {
-      skipped.push({ path: p, reason: `类型不收（只收 ${Object.keys(ATTACH_EXT_MIME).join('/')}）` });
+      skipped.push({ path: p, reason: `类型不收（只收 ${ATTACH_TYPE_LABEL}）` });
     } else {
       keep.push(p);
     }
@@ -140,7 +146,7 @@ export async function readAttachment(path: string, maxBytes: number): Promise<Re
   const fileName = path.replace(/^.*[\\/]/, '');
   const mime = attachmentMime(fileName);
   if (mime == null) {
-    return { ok: false, reason: `不支持的类型（只收 ${Object.keys(ATTACH_EXT_MIME).join('/')}）` };
+    return { ok: false, reason: `不支持的类型（只收 ${ATTACH_TYPE_LABEL}）` };
   }
   let bytes: Uint8Array;
   try {

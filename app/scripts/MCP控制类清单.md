@@ -1,7 +1,7 @@
-# 控制软件类 MCP 全量清单（对账基准 N=119）
+# 控制软件类 MCP 全量清单（对账基准 N=120）
 
 > 生成方式：`app/scripts/control-inventory.mjs` 从真实界面代码机械抽取全部事件入口
-> （195 条原始入口 → 按「文件 + 被调函数」聚为 119 条候选动作）。
+> （195 条原始入口 → 按「文件 + 被调函数」聚为 120 条候选动作）。
 > 这份文件是「有没有漏」的**唯一对账依据**：判据脚本会重跑抽取脚本，要求
 > 「已列工具条目数 + 已写明理由的剔除数 = N」，少一条就红。
 >
@@ -70,7 +70,7 @@
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
 
-## components/BatchAttachDialog.tsx（9 条）
+## components/BatchAttachDialog.tsx（10 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
@@ -83,18 +83,18 @@
 | 41 | 递归深度 | components/BatchAttachDialog.tsx:337#onChange | parseScanDepth,setScan,if,setSetting | — | — | — | — | — | — | 剔除：递归扫描深度的输入框，并入 batch_attach_* 的 depth 入参；其默认值持久化属设置项，由 prefs_update 承担。 |
 | 42 | 扫描上限 | components/BatchAttachDialog.tsx:356#onChange | parseScanFiles,setScan,if,setSetting | — | — | — | — | — | — | 剔除：最多扫描文件数的输入框，并入 batch_attach_* 的 maxFiles 入参；默认值同上由 prefs_update 承担。 |
 | 43 | 没配上 | components/BatchAttachDialog.tsx:406#onChange | setManual | — | — | — | — | — | — | 剔除：为单个文件人工指定目标孔的下拉框，并入 batch_attach_commit 的 manualMap 入参。 |
-
+| 44 | 未匹配的默认挂到 | components/BatchAttachDialog.tsx:355#onChange | setDefaultHole | — | — | — | — | — | — | 剔除：把"没配上孔号的那批文件"统一挂到人选定的默认孔，只改这批文件的落点、不产生独立持久动作；真正入库仍由 batch_attach_commit 承担。MCP 侧刻意不提供默认孔：提交时匹配不上就跳过并报名单，绝不替人猜孔。 |
 ## components/Sidebar.tsx（7 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 44 | ＋ 项目 | components/Sidebar.tsx:123#onClick、components/Sidebar.tsx:145#onClick、components/Sidebar.tsx:158#onDoubleClick | setProjectDialog | — | — | — | — | — | — | 剔除：「＋ 项目」与双击项目名同理，只是打开对话框；实际动作由 EntityDialogs 批次的 project_create / project_update 承担。 |
-| 45 | ＋ 项目 | components/Sidebar.tsx:134#onClick | startImport | — | — | — | — | — | — | — | 剔除：左栏顶部「导入 Excel 数据」主按钮（重测 Q1=A：导入页签改按钮后的常驻入口）。打开的是**系统文件选择对话框**，agent 没有也不该有文件对话框；导入意图由 import_preview(filePath) 直接承担（与旧导入页按钮同一口径；页签改按钮后视图切换由 ui_navigate 承担，import 是其兼容别名）。菜单「文件→导入」与 Ctrl+I 同为此动作的重复入口。 |
-| 46 | ( | components/Sidebar.tsx:157#onClick | selectProject | project_select | 切换当前项目（等价于在左栏点这个项目）；「换到今天开的那个工点」；「切项目到 K12+300」 | projectId:number 必填 | read | 只改界面当前上下文 | 调用后 ui_state 回读 currentProjectId 相等 | 已填 |
-| 47 |  | components/Sidebar.tsx:159#onContextMenu | selectProject,projectMenu | — | — | — | — | — | — | 剔除：左栏项目右键菜单容器；动作由 project_save 与 project_delete 承担（同属「补充工具」，无独立按钮）。 |
-| 48 |  | components/Sidebar.tsx:180#onClick | selectBorehole | borehole_select | 把当前工作钻孔切换为指定孔（后续各页都以它为目标；等价于在左栏点这个孔）；「切到 ZK5 这个孔」；「把当前孔换成编号 12 的」 | boreholeId:number 必填 | read | 只改界面当前上下文，不改数据 | 调用后 ui_state 回读 currentBoreholeId 相等 | 已填 |
-| 49 |  | components/Sidebar.tsx:182#onContextMenu | selectBorehole,boreholeMenu | — | — | — | — | — | — | 剔除：左栏钻孔右键菜单容器；其动作（重命名/改参数、删除）由 borehole_save 与 borehole_delete 承担（两者在「补充工具」清单里登记，因为它们没有独立按钮、只有菜单项）。 |
-| 50 | 拖入 .xlsx 即可导入 | components/Sidebar.tsx:206#onClick、components/Sidebar.tsx:181#onDoubleClick | setBoreholeDialog | — | — | — | — | — | — | 剔除：「＋ 新建钻孔」与双击孔名都只是打开新建/编辑对话框；实际动作由 EntityDialogs 批次的 borehole_create / borehole_update 承担，避免出现『打开对话框』这种无后果工具。 |
+| 45 | ＋ 项目 | components/Sidebar.tsx:123#onClick、components/Sidebar.tsx:145#onClick、components/Sidebar.tsx:158#onDoubleClick | setProjectDialog | — | — | — | — | — | — | 剔除：「＋ 项目」与双击项目名同理，只是打开对话框；实际动作由 EntityDialogs 批次的 project_create / project_update 承担。 |
+| 46 | ＋ 项目 | components/Sidebar.tsx:134#onClick | startImport | — | — | — | — | — | — | — | 剔除：左栏顶部「导入 Excel 数据」主按钮（重测 Q1=A：导入页签改按钮后的常驻入口）。打开的是**系统文件选择对话框**，agent 没有也不该有文件对话框；导入意图由 import_preview(filePath) 直接承担（与旧导入页按钮同一口径；页签改按钮后视图切换由 ui_navigate 承担，import 是其兼容别名）。菜单「文件→导入」与 Ctrl+I 同为此动作的重复入口。 |
+| 47 | ( | components/Sidebar.tsx:157#onClick | selectProject | project_select | 切换当前项目（等价于在左栏点这个项目）；「换到今天开的那个工点」；「切项目到 K12+300」 | projectId:number 必填 | read | 只改界面当前上下文 | 调用后 ui_state 回读 currentProjectId 相等 | 已填 |
+| 48 |  | components/Sidebar.tsx:159#onContextMenu | selectProject,projectMenu | — | — | — | — | — | — | 剔除：左栏项目右键菜单容器；动作由 project_save 与 project_delete 承担（同属「补充工具」，无独立按钮）。 |
+| 49 |  | components/Sidebar.tsx:180#onClick | selectBorehole | borehole_select | 把当前工作钻孔切换为指定孔（后续各页都以它为目标；等价于在左栏点这个孔）；「切到 ZK5 这个孔」；「把当前孔换成编号 12 的」 | boreholeId:number 必填 | read | 只改界面当前上下文，不改数据 | 调用后 ui_state 回读 currentBoreholeId 相等 | 已填 |
+| 50 |  | components/Sidebar.tsx:182#onContextMenu | selectBorehole,boreholeMenu | — | — | — | — | — | — | 剔除：左栏钻孔右键菜单容器；其动作（重命名/改参数、删除）由 borehole_save 与 borehole_delete 承担（两者在「补充工具」清单里登记，因为它们没有独立按钮、只有菜单项）。 |
+| 51 | 拖入 .xlsx 即可导入 | components/Sidebar.tsx:206#onClick、components/Sidebar.tsx:181#onDoubleClick | setBoreholeDialog | — | — | — | — | — | — | 剔除：「＋ 新建钻孔」与双击孔名都只是打开新建/编辑对话框；实际动作由 EntityDialogs 批次的 borehole_create / borehole_update 承担，避免出现『打开对话框』这种无后果工具。 |
 
 ## views/Borehole3DView.tsx（7 条）
 
@@ -105,114 +105,114 @@
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 51 | 去导入 | views/ReportView.tsx:218#onClick | startImport | — | — | — | — | — | — | 剔除：去导入（空态按钮）。打开的是**系统文件选择对话框**，agent 没有也不该有文件对话框；导入意图由 import_preview(filePath) 直接承担（与旧导入页按钮同一口径；页签改按钮后视图切换由 ui_navigate 承担，import 是其兼容别名）。成果报表空态的引导按钮。 |
-| 52 | 每页段数 | views/ReportView.tsx:246#onChange | setSignMode | — | — | — | — | — | — | 剔除：表尾签字栏模式（打印抬头人名 / 全部留空手签）是导出参数，并入 report_export_excel 的 signMode。 |
-| 53 | 每页段数 | views/ReportView.tsx:258#onChange | patchRows | — | — | — | — | — | — | 剔除：「每页行数」出图参数的输入框，并入 report_export_excel 的 rowsPerPage 参数（属出图参数，不是独立动作）。 |
-| 54 | 刷新 | views/ReportView.tsx:269#onClick | reload | — | — | — | — | — | — | 剔除：并入 segments_refresh（MCP 不需要）。证据同上：report_preview / report_export_excel 每次都重新读分段并重算模型，报表不会读到旧数。 |
-| 55 | 打印… | views/ReportView.tsx:273#onClick | askPrint | — | — | — | — | — | — | 剔除：打印必须有人点系统打印对话框（askConfirmAsync + window.print()）：agent 无法代劳，也不该替人确认「出纸」这件事。纸质交付请人在界面上点打印，或用 report_export_excel 导出后在系统里打印。 |
-| 56 | 刷新 | views/ReportView.tsx:282#onClick | doExport | report_export_excel | 导出**三工作表正式成果表**（含封面、分段表、签字栏），与统计页那张分布表不是同一个东西；「出正式成果表」；「把报告导出成 Excel 交付」 | scope:'hole'&#124;'project' 必填；boreholeId?:number；destDir?:string；signMode?:'printed'&#124;'blank' 默认 printed | read | 只写导出文件 | 导出文件解析后必须含 3 个工作表，且分段行数与 report_preview 返回一致 | 已填 |
-| 57 | 改用本项目范围 | views/ReportView.tsx:301#onClick、views/ReportView.tsx:237#onChange | setScope | — | — | — | — | — | — | 剔除：空态里「改用本项目范围」是报表范围选择，并入 report_preview / report_export_excel 的 scope 参数。 |
+| 52 | 去导入 | views/ReportView.tsx:218#onClick | startImport | — | — | — | — | — | — | 剔除：去导入（空态按钮）。打开的是**系统文件选择对话框**，agent 没有也不该有文件对话框；导入意图由 import_preview(filePath) 直接承担（与旧导入页按钮同一口径；页签改按钮后视图切换由 ui_navigate 承担，import 是其兼容别名）。成果报表空态的引导按钮。 |
+| 53 | 每页段数 | views/ReportView.tsx:246#onChange | setSignMode | — | — | — | — | — | — | 剔除：表尾签字栏模式（打印抬头人名 / 全部留空手签）是导出参数，并入 report_export_excel 的 signMode。 |
+| 54 | 每页段数 | views/ReportView.tsx:258#onChange | patchRows | — | — | — | — | — | — | 剔除：「每页行数」出图参数的输入框，并入 report_export_excel 的 rowsPerPage 参数（属出图参数，不是独立动作）。 |
+| 55 | 刷新 | views/ReportView.tsx:269#onClick | reload | — | — | — | — | — | — | 剔除：并入 segments_refresh（MCP 不需要）。证据同上：report_preview / report_export_excel 每次都重新读分段并重算模型，报表不会读到旧数。 |
+| 56 | 打印… | views/ReportView.tsx:273#onClick | askPrint | — | — | — | — | — | — | 剔除：打印必须有人点系统打印对话框（askConfirmAsync + window.print()）：agent 无法代劳，也不该替人确认「出纸」这件事。纸质交付请人在界面上点打印，或用 report_export_excel 导出后在系统里打印。 |
+| 57 | 刷新 | views/ReportView.tsx:282#onClick | doExport | report_export_excel | 导出**三工作表正式成果表**（含封面、分段表、签字栏），与统计页那张分布表不是同一个东西；「出正式成果表」；「把报告导出成 Excel 交付」 | scope:'hole'&#124;'project' 必填；boreholeId?:number；destDir?:string；signMode?:'printed'&#124;'blank' 默认 printed | read | 只写导出文件 | 导出文件解析后必须含 3 个工作表，且分段行数与 report_preview 返回一致 | 已填 |
+| 58 | 改用本项目范围 | views/ReportView.tsx:301#onClick、views/ReportView.tsx:237#onChange | setScope | — | — | — | — | — | — | 剔除：空态里「改用本项目范围」是报表范围选择，并入 report_preview / report_export_excel 的 scope 参数。 |
 
 ## views/settings/cards.tsx（7 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 58 | 比例 | views/settings/cards.tsx:100#onChange | setDraft | — | — | — | — | — | — | 剔除：报表页眉文本输入框，并入 prefs_update 的 report.header 键。 |
-| 59 | 比例 | views/settings/cards.tsx:101#onBlur | <inline:比例> | — | — | — | — | — | — | 剔除：报表比例输入框的失焦提交，并入 prefs_update 的 report.scale 键。 |
-| 60 | 比例 | views/settings/cards.tsx:102#onKeyDown | if,commit | — | — | — | — | — | — | 剔除：同一个设置输入框的回车提交入口，与失焦提交是同一动作，并入 prefs_update。 |
-| 61 | 立即备份… | views/settings/cards.tsx:288#onClick | backup | — | — | — | — | — | — | 剔除：「立即备份…」＝既有工具 backup_now（VACUUM INTO 出一份一致性副本），不重复立工具；写类工具的前置备份也用它。 |
-| 62 | 从备份恢复… | views/settings/cards.tsx:291#onClick | restore | backup_restore | 用指定备份整体替换当前工程库（界面「从备份恢复…」），是唯一的整库回滚手段；「回滚到今天早上那个备份」；「用备份把库恢复回去」 | backupPath:string 必填；confirm:string 必填（必须原样传该备份的文件名，防误恢复） | data | 覆盖当前库，当前未备份的改动全部丢失；恢复前后各自动出一份应急备份 | 恢复后 db_health 与 project_list 读数等于该备份时间点；confirm 不符时必须被拒且不改动库文件 | 已填 |
-| 63 | 刷新 | views/settings/cards.tsx:292#onClick | refresh | backup_list | 列出本机可用备份（文件名、时间、大小、校验状态）并回读当前库路径；「看看现在有哪些备份」；「最近一次备份是什么时候」 | 无 | read | 无 | backup_now 之后 backup_list 必须多出一条且大小>0 | 已填 |
-| 64 | ( | views/settings/cards.tsx:82#onClick、views/settings/cards.tsx:113#onClick | setFontScale | — | — | — | — | — | — | 剔除：界面字号档位切换（2 处入口）。属设置项，并入 prefs_update 的 ui.fontScale 键（agent 改它没意义，但为覆盖完整所以登记）。 |
+| 59 | 比例 | views/settings/cards.tsx:100#onChange | setDraft | — | — | — | — | — | — | 剔除：报表页眉文本输入框，并入 prefs_update 的 report.header 键。 |
+| 60 | 比例 | views/settings/cards.tsx:101#onBlur | <inline:比例> | — | — | — | — | — | — | 剔除：报表比例输入框的失焦提交，并入 prefs_update 的 report.scale 键。 |
+| 61 | 比例 | views/settings/cards.tsx:102#onKeyDown | if,commit | — | — | — | — | — | — | 剔除：同一个设置输入框的回车提交入口，与失焦提交是同一动作，并入 prefs_update。 |
+| 62 | 立即备份… | views/settings/cards.tsx:288#onClick | backup | — | — | — | — | — | — | 剔除：「立即备份…」＝既有工具 backup_now（VACUUM INTO 出一份一致性副本），不重复立工具；写类工具的前置备份也用它。 |
+| 63 | 从备份恢复… | views/settings/cards.tsx:291#onClick | restore | backup_restore | 用指定备份整体替换当前工程库（界面「从备份恢复…」），是唯一的整库回滚手段；「回滚到今天早上那个备份」；「用备份把库恢复回去」 | backupPath:string 必填；confirm:string 必填（必须原样传该备份的文件名，防误恢复） | data | 覆盖当前库，当前未备份的改动全部丢失；恢复前后各自动出一份应急备份 | 恢复后 db_health 与 project_list 读数等于该备份时间点；confirm 不符时必须被拒且不改动库文件 | 已填 |
+| 64 | 刷新 | views/settings/cards.tsx:292#onClick | refresh | backup_list | 列出本机可用备份（文件名、时间、大小、校验状态）并回读当前库路径；「看看现在有哪些备份」；「最近一次备份是什么时候」 | 无 | read | 无 | backup_now 之后 backup_list 必须多出一条且大小>0 | 已填 |
+| 65 | ( | views/settings/cards.tsx:82#onClick、views/settings/cards.tsx:113#onClick | setFontScale | — | — | — | — | — | — | 剔除：界面字号档位切换（2 处入口）。属设置项，并入 prefs_update 的 ui.fontScale 键（agent 改它没意义，但为覆盖完整所以登记）。 |
 
 ## components/AttachmentDialog.tsx（6 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 65 | 关闭 | components/AttachmentDialog.tsx:298#onClick | addMany | attachment_add | 给指定钻孔添加一个或多个附件文件（岩心照片、扫描图等），存入本机数据库并可预览；「给这个孔加两张照片」；「把这几张岩心照片传到 ZK3 上」 | boreholeId:number 必填；files:string[] 必填（≥1）；kind?:string 默认按扩展名推断 | data | 写 attachments 表与本机文件副本；需先 backup_now | add 后 attachment_list(boreholeId) 条数增加且新记录的 size/哈希与源文件一致 | 已填 |
-| 66 | 关闭 | components/AttachmentDialog.tsx:301#onClick | <inline:关闭> | — | — | — | — | — | — | 剔除：关闭附件对话框，无业务动作。 |
-| 67 | 操作 | components/AttachmentDialog.tsx:337#onContextMenu | rowMenu | — | — | — | — | — | — | 剔除：行右键菜单本身只是入口容器，其动作已由 attachment_read / attachment_remove 承担，双击行同理。 |
-| 68 | 操作 | components/AttachmentDialog.tsx:351#onClick、components/AttachmentDialog.tsx:338#onDoubleClick | openPreview | attachment_read | 取回某条附件的原始数据或图片预览（对应界面点附件名 / 双击行）；「看看这张照片」；「把那个附件原文件给我」 | attachmentId:number 必填；asDataUrl?:boolean 默认 true | read | 无 | 返回字节哈希与 attachment_list 中记录的 size/hash 一致 | 已填 |
-| 69 | 加载中… | components/AttachmentDialog.tsx:358#onClick | removeOne | attachment_remove | 删除一条附件记录及其本机文件副本（对应界面行内「删除」）；「把这张照片删掉」；「这个附件不要了」 | attachmentId:number 必填 | data | 不可逆删除；需先 backup_now（回滚只能靠备份恢复） | remove 后 attachment_list 不再包含该 id；未备份时必须返回 E_BACKUP_REQUIRED | 已填 |
-| 70 | 加载中… | components/AttachmentDialog.tsx:373#onClick | setPreview | — | — | — | — | — | — | 剔除：点大图遮罩关闭预览（setPreview(null)），纯界面状态。 |
+| 66 | 关闭 | components/AttachmentDialog.tsx:298#onClick | addMany | attachment_add | 给指定钻孔添加一个或多个附件文件（岩心照片、扫描图等），存入本机数据库并可预览；「给这个孔加两张照片」；「把这几张岩心照片传到 ZK3 上」 | boreholeId:number 必填；files:string[] 必填（≥1）；kind?:string 默认按扩展名推断 | data | 写 attachments 表与本机文件副本；需先 backup_now | add 后 attachment_list(boreholeId) 条数增加且新记录的 size/哈希与源文件一致 | 已填 |
+| 67 | 关闭 | components/AttachmentDialog.tsx:301#onClick | <inline:关闭> | — | — | — | — | — | — | 剔除：关闭附件对话框，无业务动作。 |
+| 68 | 操作 | components/AttachmentDialog.tsx:337#onContextMenu | rowMenu | — | — | — | — | — | — | 剔除：行右键菜单本身只是入口容器，其动作已由 attachment_read / attachment_remove 承担，双击行同理。 |
+| 69 | 操作 | components/AttachmentDialog.tsx:351#onClick、components/AttachmentDialog.tsx:338#onDoubleClick | openPreview | attachment_read | 取回某条附件的原始数据或图片预览（对应界面点附件名 / 双击行）；「看看这张照片」；「把那个附件原文件给我」 | attachmentId:number 必填；asDataUrl?:boolean 默认 true | read | 无 | 返回字节哈希与 attachment_list 中记录的 size/hash 一致 | 已填 |
+| 70 | 加载中… | components/AttachmentDialog.tsx:358#onClick | removeOne | attachment_remove | 删除一条附件记录及其本机文件副本（对应界面行内「删除」）；「把这张照片删掉」；「这个附件不要了」 | attachmentId:number 必填 | data | 不可逆删除；需先 backup_now（回滚只能靠备份恢复） | remove 后 attachment_list 不再包含该 id；未备份时必须返回 E_BACKUP_REQUIRED | 已填 |
+| 71 | 加载中… | components/AttachmentDialog.tsx:373#onClick | setPreview | — | — | — | — | — | — | 剔除：点大图遮罩关闭预览（setPreview(null)），纯界面状态。 |
 
 ## components/EntityDialogs.tsx（6 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 71 |  | components/EntityDialogs.tsx:106#onChange | setDraft,num | — | — | — | — | — | — | 剔除：项目表单里数值型字段（如洞轴线方位角）的数字解析输入，同样并入 project_save 的 fields。 |
-| 72 | 保存 | components/EntityDialogs.tsx:207#onClick | submit | borehole_save | 新建钻孔或修改已有钻孔（孔号、孔口高程、坐标、方位/倾角、孔径等）。校验不过（孔号缺失或重复）直接拒绝并说明原因；「新建一个孔号 ZK12，孔口高程 358.6」；「把 ZK3 的倾角改成 90 度」 | projectId:number 必填；boreholeId?:number（不传＝新建）；fields:{number:string, collarElev?:number, x?,y?,azimuth?,dip?,diameter?,...} 至少 number | data | 写 boreholes 表；新建会让后续统计/报表范围变化；需先 backup_now | 保存后 borehole_list(projectId) 出现新孔或字段更新；孔号重复时必须返回结构化拒绝 | 已填 |
-| 73 | 取消 | components/EntityDialogs.tsx:215#onChange、components/EntityDialogs.tsx:218#onChange、components/EntityDialogs.tsx:226#onChange、components/EntityDialogs.tsx:231#onChange、components/EntityDialogs.tsx:234#onChange、components/EntityDialogs.tsx:237#onChange、components/EntityDialogs.tsx:240#onChange、components/EntityDialogs.tsx:243#onChange、components/EntityDialogs.tsx:246#onChange、components/EntityDialogs.tsx:249#onChange | set | — | — | — | — | — | — | 剔除：钻孔表单各字段输入框的受控 onChange（10 处入口：孔号、孔口高程、坐标、方位、倾角、孔径等）。值由 borehole_save 的 fields 入参承载，输入过程本身不是动作。 |
-| 74 | 取消 | components/EntityDialogs.tsx:63#onClick、components/EntityDialogs.tsx:206#onClick | <inline:取消> | — | — | — | — | — | — | 剔除：项目/钻孔对话框的「取消」，只关窗不落库；MCP 侧不调用即等效。 |
-| 75 | 取消 | components/EntityDialogs.tsx:67#onClick | void,async,saveProject,toast,onClose | project_save | 新建项目或修改项目名称/编号/地点/施工单位/洞轴线方位等项目属性（对应对话框「保存」；写库失败必须显式报错，不许静默）；「新建一个叫 K12+300 工点的项目」；「把项目名改成大桥左岸」 | projectId?:number（不传＝新建）；fields:{name:string, code?, location?, contractor?, cave_axis_azimuth?, ...} 至少 name | data | 写 projects 表；改名不影响已有钻孔归属；需先 backup_now | 保存后 project_list 回读字段一致；name 为空时必须被拒且不改库 | 已填 |
-| 76 | 保存 | components/EntityDialogs.tsx:88#onChange、components/EntityDialogs.tsx:93#onChange、components/EntityDialogs.tsx:97#onChange、components/EntityDialogs.tsx:111#onChange、components/EntityDialogs.tsx:114#onChange、components/EntityDialogs.tsx:117#onChange | setDraft | — | — | — | — | — | — | 剔除：项目表单字段输入框（名称、编号、地点、施工单位、洞轴线方位等 6 处入口）。值由 project_save 的 fields 入参承载。 |
+| 72 |  | components/EntityDialogs.tsx:106#onChange | setDraft,num | — | — | — | — | — | — | 剔除：项目表单里数值型字段（如洞轴线方位角）的数字解析输入，同样并入 project_save 的 fields。 |
+| 73 | 保存 | components/EntityDialogs.tsx:207#onClick | submit | borehole_save | 新建钻孔或修改已有钻孔（孔号、孔口高程、坐标、方位/倾角、孔径等）。校验不过（孔号缺失或重复）直接拒绝并说明原因；「新建一个孔号 ZK12，孔口高程 358.6」；「把 ZK3 的倾角改成 90 度」 | projectId:number 必填；boreholeId?:number（不传＝新建）；fields:{number:string, collarElev?:number, x?,y?,azimuth?,dip?,diameter?,...} 至少 number | data | 写 boreholes 表；新建会让后续统计/报表范围变化；需先 backup_now | 保存后 borehole_list(projectId) 出现新孔或字段更新；孔号重复时必须返回结构化拒绝 | 已填 |
+| 74 | 取消 | components/EntityDialogs.tsx:215#onChange、components/EntityDialogs.tsx:218#onChange、components/EntityDialogs.tsx:226#onChange、components/EntityDialogs.tsx:231#onChange、components/EntityDialogs.tsx:234#onChange、components/EntityDialogs.tsx:237#onChange、components/EntityDialogs.tsx:240#onChange、components/EntityDialogs.tsx:243#onChange、components/EntityDialogs.tsx:246#onChange、components/EntityDialogs.tsx:249#onChange | set | — | — | — | — | — | — | 剔除：钻孔表单各字段输入框的受控 onChange（10 处入口：孔号、孔口高程、坐标、方位、倾角、孔径等）。值由 borehole_save 的 fields 入参承载，输入过程本身不是动作。 |
+| 75 | 取消 | components/EntityDialogs.tsx:63#onClick、components/EntityDialogs.tsx:206#onClick | <inline:取消> | — | — | — | — | — | — | 剔除：项目/钻孔对话框的「取消」，只关窗不落库；MCP 侧不调用即等效。 |
+| 76 | 取消 | components/EntityDialogs.tsx:67#onClick | void,async,saveProject,toast,onClose | project_save | 新建项目或修改项目名称/编号/地点/施工单位/洞轴线方位等项目属性（对应对话框「保存」；写库失败必须显式报错，不许静默）；「新建一个叫 K12+300 工点的项目」；「把项目名改成大桥左岸」 | projectId?:number（不传＝新建）；fields:{name:string, code?, location?, contractor?, cave_axis_azimuth?, ...} 至少 name | data | 写 projects 表；改名不影响已有钻孔归属；需先 backup_now | 保存后 project_list 回读字段一致；name 为空时必须被拒且不改库 | 已填 |
+| 77 | 保存 | components/EntityDialogs.tsx:88#onChange、components/EntityDialogs.tsx:93#onChange、components/EntityDialogs.tsx:97#onChange、components/EntityDialogs.tsx:111#onChange、components/EntityDialogs.tsx:114#onChange、components/EntityDialogs.tsx:117#onChange | setDraft | — | — | — | — | — | — | 剔除：项目表单字段输入框（名称、编号、地点、施工单位、洞轴线方位等 6 处入口）。值由 project_save 的 fields 入参承载。 |
 
 ## components/ui.tsx（6 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 77 |  | components/ui.tsx:236#onClick | close | — | — | — | — | — | — | 剔除：通用确认弹窗的「取消」按钮（close(false)），本身无业务动作；MCP 侧不调用工具即为取消。 |
-| 78 |  | components/ui.tsx:239#onClick | close,onConfirm | — | — | — | — | — | — | 剔除：通用确认弹窗的「确定」按钮，只是把布尔结果回传给调用方；真正的动作由各业务工具自己承担，立成工具会出现空洞的 confirm。 |
-| 79 |  | components/ui.tsx:322#onClick | setState | — | — | — | — | — | — | 剔除：按钮内部 pending 状态收尾并执行传入的 action，属组件实现细节，不是独立动作。 |
-| 80 |  | components/ui.tsx:361#onClick | onChange | — | — | — | — | — | — | 剔除：通用 Tab 组件的页签切换（各页内部页签），语义已由各视图自己的工具参数或 ui_navigate 覆盖，通用组件不单独对外暴露。 |
-| 81 | ( | components/ui.tsx:475#onClick | dismiss | — | — | — | — | — | — | 剔除：关闭一条 toast 提示，纯界面反馈，无副作用。 |
-| 82 | 清零 | components/ui.tsx:530#onClick | resetRenderCounter,setN | — | — | — | — | — | — | 剔除：开发期的渲染计数器重置（DevRenderCounter），只在开发构建出现，不是用户功能，不对外。 |
+| 78 |  | components/ui.tsx:236#onClick | close | — | — | — | — | — | — | 剔除：通用确认弹窗的「取消」按钮（close(false)），本身无业务动作；MCP 侧不调用工具即为取消。 |
+| 79 |  | components/ui.tsx:239#onClick | close,onConfirm | — | — | — | — | — | — | 剔除：通用确认弹窗的「确定」按钮，只是把布尔结果回传给调用方；真正的动作由各业务工具自己承担，立成工具会出现空洞的 confirm。 |
+| 80 |  | components/ui.tsx:322#onClick | setState | — | — | — | — | — | — | 剔除：按钮内部 pending 状态收尾并执行传入的 action，属组件实现细节，不是独立动作。 |
+| 81 |  | components/ui.tsx:361#onClick | onChange | — | — | — | — | — | — | 剔除：通用 Tab 组件的页签切换（各页内部页签），语义已由各视图自己的工具参数或 ui_navigate 覆盖，通用组件不单独对外暴露。 |
+| 82 | ( | components/ui.tsx:475#onClick | dismiss | — | — | — | — | — | — | 剔除：关闭一条 toast 提示，纯界面反馈，无副作用。 |
+| 83 | 清零 | components/ui.tsx:530#onClick | resetRenderCounter,setN | — | — | — | — | — | — | 剔除：开发期的渲染计数器重置（DevRenderCounter），只在开发构建出现，不是用户功能，不对外。 |
 
 ## views/SegmentsView.tsx（6 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 83 | 去导入 | views/SegmentsView.tsx:376#onClick | startImport | — | — | — | — | — | — | 剔除：去导入（空态按钮）。打开的是**系统文件选择对话框**，agent 没有也不该有文件对话框；导入意图由 import_preview(filePath) 直接承担（与旧导入页按钮同一口径；页签改按钮后视图切换由 ui_navigate 承担，import 是其兼容别名）。分段页空态的引导按钮。 |
-| 84 | 去导入 | views/SegmentsView.tsx:387#onClick | save | segment_save_edits | 提交当前分段编辑（等价界面「保存」/Ctrl+S）：把待保存的分段改动写库并重算所属孔；「把刚才改的分段保存」；「提交这些修改并重算」 | changes:{segments:[{id,fields}]} 必填；note?:string | data | 写库 + 重算 + 审计；需先 backup_now | 写后 segments_get 回读断言字段生效；logs_read 出现对应审计行 | 已填 |
-| 85 |  | views/SegmentsView.tsx:393#onClick | setBatchOpen | — | — | — | — | — | — | 剔除：只负责打开「批量应用」对话框（界面状态）。MCP 直接调用 segment_batch_apply 即完成同一意图，无需先『打开对话框』。 |
-| 86 |  | views/SegmentsView.tsx:401#onClick | mergeSelected | segment_merge | 把相邻的多个分段并成一段，只改分段边界，原始回次数据不动（对应界面「合并勾选」）；「把这两段合成一段」；「这几段别分开了，并起来」 | segmentIds:number[] 必填（≥2 且必须相邻） | data | 删除多余分段行、保留段边界外扩；触发所属孔重算；需先 backup_now | segments_get 断言合并后段数减 N-1、深度区间覆盖不变；原始回次表行数不变 | 已填 |
-| 87 | 只看未分类 | views/SegmentsView.tsx:406#onChange | setOnlyMissing | — | — | — | — | — | — | 剔除：「只看未分类」是个筛选开关，并入既有只读工具 segments_get 的 onlyMissing 参数，不再单独开一个工具（否则会出现两个语义几乎相同的工具让 agent 挑错）。 |
-| 88 |  | views/SegmentsView.tsx:446#onChange | setSelected,Set,selectAllFilteredIds | — | — | — | — | — | — | 剔除：表格勾选/全选的状态设置。MCP 侧没有『勾选』这个中间态——意图直接体现在工具的 segmentIds 入参里；保留成工具会让 agent 必须先『全选』再操作，反而更容易出错。 |
+| 84 | 去导入 | views/SegmentsView.tsx:376#onClick | startImport | — | — | — | — | — | — | 剔除：去导入（空态按钮）。打开的是**系统文件选择对话框**，agent 没有也不该有文件对话框；导入意图由 import_preview(filePath) 直接承担（与旧导入页按钮同一口径；页签改按钮后视图切换由 ui_navigate 承担，import 是其兼容别名）。分段页空态的引导按钮。 |
+| 85 | 去导入 | views/SegmentsView.tsx:387#onClick | save | segment_save_edits | 提交当前分段编辑（等价界面「保存」/Ctrl+S）：把待保存的分段改动写库并重算所属孔；「把刚才改的分段保存」；「提交这些修改并重算」 | changes:{segments:[{id,fields}]} 必填；note?:string | data | 写库 + 重算 + 审计；需先 backup_now | 写后 segments_get 回读断言字段生效；logs_read 出现对应审计行 | 已填 |
+| 86 |  | views/SegmentsView.tsx:393#onClick | setBatchOpen | — | — | — | — | — | — | 剔除：只负责打开「批量应用」对话框（界面状态）。MCP 直接调用 segment_batch_apply 即完成同一意图，无需先『打开对话框』。 |
+| 87 |  | views/SegmentsView.tsx:401#onClick | mergeSelected | segment_merge | 把相邻的多个分段并成一段，只改分段边界，原始回次数据不动（对应界面「合并勾选」）；「把这两段合成一段」；「这几段别分开了，并起来」 | segmentIds:number[] 必填（≥2 且必须相邻） | data | 删除多余分段行、保留段边界外扩；触发所属孔重算；需先 backup_now | segments_get 断言合并后段数减 N-1、深度区间覆盖不变；原始回次表行数不变 | 已填 |
+| 88 | 只看未分类 | views/SegmentsView.tsx:406#onChange | setOnlyMissing | — | — | — | — | — | — | 剔除：「只看未分类」是个筛选开关，并入既有只读工具 segments_get 的 onlyMissing 参数，不再单独开一个工具（否则会出现两个语义几乎相同的工具让 agent 挑错）。 |
+| 89 |  | views/SegmentsView.tsx:446#onChange | setSelected,Set,selectAllFilteredIds | — | — | — | — | — | — | 剔除：表格勾选/全选的状态设置。MCP 侧没有『勾选』这个中间态——意图直接体现在工具的 segmentIds 入参里；保留成工具会让 agent 必须先『全选』再操作，反而更容易出错。 |
 
 ## views/StatsView.tsx（6 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 89 | ); return ( | views/StatsView.tsx:257#onContextMenu | preventDefault,showContextMenu,exportExcel,exportCsv | — | — | — | — | — | — | 剔除：统计表工具条的右键菜单容器，其两项动作就是 stats_export_excel 与 stats_export_csv，不单独立工具。 |
-| 90 | 本孔 | views/StatsView.tsx:266#onClick、views/StatsView.tsx:269#onClick | switchTo | — | — | — | — | — | — | 剔除：「本孔 / 全项目」范围切换是查询条件，并入 stats_get / stats_export_* 的 scope 参数；保留成工具会出现『先切范围再导出』这种两步易错的用法。 |
-| 91 |  | views/StatsView.tsx:286#onChange | parseHintHoles,setHintHoles,if,setSetting | — | — | — | — | — | — | 剔除：「提示孔数」输入的持久化，属设置项，统一并入 prefs_update（见 SettingsView 批次），不在统计工具里塞 setter。 |
-| 92 | 导出 CSV | views/StatsView.tsx:294#onClick | loadProject | — | — | — | — | — | — | 剔除：并入 segments_refresh（MCP 不需要）。证据同上：统计数字由 Rust 数据工具直查 SQLite 得出，不受界面缓存影响；该动作只刷新统计页画面。 |
-| 93 | 导出 CSV | views/StatsView.tsx:298#onClick | exportCsv | stats_export_csv | 把当前统计结果导出成 CSV（岩性/完整性/发育程度等分布）；「统计结果导个 csv」；「把这些分布数据导出成表格文件」 | scope:'hole'&#124;'project' 必填；boreholeId?:number（scope=hole 时必填）；destDir?:string | read | 只写导出文件 | 导出行数与 stats_get 同参数返回的分组数一致 | 已填 |
-| 94 | 导出 CSV | views/StatsView.tsx:299#onClick | exportExcel | stats_export_excel | 导出**成果表 Excel**（正式交付用的那张表，含页眉与判定列）；「导出成果表」；「把成果表打成 Excel 给我」 | scope:'hole'&#124;'project' 必填；boreholeId?:number；destDir?:string；withCharts?:boolean 默认 false | read | 只写导出文件 | 生成的 xlsx 能被解析，且工作表名与列头与界面预览口径一致（复用既有导出函数，不重写） | 已填 |
+| 90 | ); return ( | views/StatsView.tsx:257#onContextMenu | preventDefault,showContextMenu,exportExcel,exportCsv | — | — | — | — | — | — | 剔除：统计表工具条的右键菜单容器，其两项动作就是 stats_export_excel 与 stats_export_csv，不单独立工具。 |
+| 91 | 本孔 | views/StatsView.tsx:266#onClick、views/StatsView.tsx:269#onClick | switchTo | — | — | — | — | — | — | 剔除：「本孔 / 全项目」范围切换是查询条件，并入 stats_get / stats_export_* 的 scope 参数；保留成工具会出现『先切范围再导出』这种两步易错的用法。 |
+| 92 |  | views/StatsView.tsx:286#onChange | parseHintHoles,setHintHoles,if,setSetting | — | — | — | — | — | — | 剔除：「提示孔数」输入的持久化，属设置项，统一并入 prefs_update（见 SettingsView 批次），不在统计工具里塞 setter。 |
+| 93 | 导出 CSV | views/StatsView.tsx:294#onClick | loadProject | — | — | — | — | — | — | 剔除：并入 segments_refresh（MCP 不需要）。证据同上：统计数字由 Rust 数据工具直查 SQLite 得出，不受界面缓存影响；该动作只刷新统计页画面。 |
+| 94 | 导出 CSV | views/StatsView.tsx:298#onClick | exportCsv | stats_export_csv | 把当前统计结果导出成 CSV（岩性/完整性/发育程度等分布）；「统计结果导个 csv」；「把这些分布数据导出成表格文件」 | scope:'hole'&#124;'project' 必填；boreholeId?:number（scope=hole 时必填）；destDir?:string | read | 只写导出文件 | 导出行数与 stats_get 同参数返回的分组数一致 | 已填 |
+| 95 | 导出 CSV | views/StatsView.tsx:299#onClick | exportExcel | stats_export_excel | 导出**成果表 Excel**（正式交付用的那张表，含页眉与判定列）；「导出成果表」；「把成果表打成 Excel 给我」 | scope:'hole'&#124;'project' 必填；boreholeId?:number；destDir?:string；withCharts?:boolean 默认 false | read | 只写导出文件 | 生成的 xlsx 能被解析，且工作表名与列头与界面预览口径一致（复用既有导出函数，不重写） | 已填 |
 
 ## views/settings/JudgmentSections.tsx（5 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 95 | 组数（参与匹配） | views/settings/JudgmentSections.tsx:119#onContextMenu | rowMenu |  |  |  |  |  |  | 剔除：判级表行右键（上移/下移/删除）——判级表编辑同族红线；随组件化搬移，原 SettingsView::rowMenu 理由平移。 |
-| 96 | 行右键：上移 / 下移 / 删除。 | views/settings/JudgmentSections.tsx:125#onChange、views/settings/JudgmentSections.tsx:133#onChange、views/settings/JudgmentSections.tsx:139#onChange、views/settings/JudgmentSections.tsx:145#onChange | patchCriterion |  |  |  |  |  |  | 剔除：表 F.0.4 单元格编辑——判定阈值/判级表只有读出口（thresholds_get / classification_table_get），写入永远只在界面由人做；随组件化搬移，理由平移。 |
-| 97 | 判定阈值 | views/settings/JudgmentSections.tsx:45#onChange、views/settings/JudgmentSections.tsx:53#onChange、views/settings/JudgmentSections.tsx:61#onChange、views/settings/JudgmentSections.tsx:72#onChange、views/settings/JudgmentSections.tsx:80#onChange | patchThresholds |  |  |  |  |  |  | 剔除：判定阈值编辑——同上，判定口径文件任何档改不动（applyConfig 永不成工具，E_READONLY_SETTING 白名单守着）；随组件化搬移。 |
-| 98 | 添加行 | views/settings/JudgmentSections.tsx:91#onClick | <inline:添加行> |  |  |  |  |  |  | 剔除：表 F.0.4 添加判级行——判定配置只读红线同族；随组件化搬入，原 SettingsView 同名入口的剔除理由平移。 |
-| 99 | 恢复默认 | views/settings/JudgmentSections.tsx:94#onClick | <inline:恢复默认> |  |  |  |  |  |  | 剔除：表 F.0.4 整表恢复默认——判定配置任何档都不对 agent 开放写口（与阈值族同口径，见 6.3 红线）；随组件化从 SettingsView 搬入，沿用原剔除理由。 |
+| 96 | 组数（参与匹配） | views/settings/JudgmentSections.tsx:119#onContextMenu | rowMenu |  |  |  |  |  |  | 剔除：判级表行右键（上移/下移/删除）——判级表编辑同族红线；随组件化搬移，原 SettingsView::rowMenu 理由平移。 |
+| 97 | 行右键：上移 / 下移 / 删除。 | views/settings/JudgmentSections.tsx:125#onChange、views/settings/JudgmentSections.tsx:133#onChange、views/settings/JudgmentSections.tsx:139#onChange、views/settings/JudgmentSections.tsx:145#onChange | patchCriterion |  |  |  |  |  |  | 剔除：表 F.0.4 单元格编辑——判定阈值/判级表只有读出口（thresholds_get / classification_table_get），写入永远只在界面由人做；随组件化搬移，理由平移。 |
+| 98 | 判定阈值 | views/settings/JudgmentSections.tsx:45#onChange、views/settings/JudgmentSections.tsx:53#onChange、views/settings/JudgmentSections.tsx:61#onChange、views/settings/JudgmentSections.tsx:72#onChange、views/settings/JudgmentSections.tsx:80#onChange | patchThresholds |  |  |  |  |  |  | 剔除：判定阈值编辑——同上，判定口径文件任何档改不动（applyConfig 永不成工具，E_READONLY_SETTING 白名单守着）；随组件化搬移。 |
+| 99 | 添加行 | views/settings/JudgmentSections.tsx:91#onClick | <inline:添加行> |  |  |  |  |  |  | 剔除：表 F.0.4 添加判级行——判定配置只读红线同族；随组件化搬入，原 SettingsView 同名入口的剔除理由平移。 |
+| 100 | 恢复默认 | views/settings/JudgmentSections.tsx:94#onClick | <inline:恢复默认> |  |  |  |  |  |  | 剔除：表 F.0.4 整表恢复默认——判定配置任何档都不对 agent 开放写口（与阈值族同口径，见 6.3 红线）；随组件化从 SettingsView 搬入，沿用原剔除理由。 |
 
 ## components/AiAccessCard.tsx（2 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 100 | 打开这个文件夹 | components/AiAccessCard.tsx:35#onClick | openBundle |  |  |  |  |  |  | 剔除：打开的是**系统文件管理器**（把随包插件包的位置指给人看，DSH「添加插件」要选的就是这个文件夹）。agent 不该也没有资源管理器可操作；要知道里面有什么，用只读的 list_files_in_dir 自己列。 |
-| 101 | 跑一次只读查询 | components/AiAccessCard.tsx:62#onClick | verify |  |  |  |  |  |  | 剔除：软件侧自检按钮，只证明"本进程的只读通道活着"给人看。AI 侧要同样的事实用 capability_list / db_health / stats_get，不需要也不能由 agent 代按这个界面按钮。 |
+| 101 | 打开这个文件夹 | components/AiAccessCard.tsx:35#onClick | openBundle |  |  |  |  |  |  | 剔除：打开的是**系统文件管理器**（把随包插件包的位置指给人看，DSH「添加插件」要选的就是这个文件夹）。agent 不该也没有资源管理器可操作；要知道里面有什么，用只读的 list_files_in_dir 自己列。 |
+| 102 | 跑一次只读查询 | components/AiAccessCard.tsx:62#onClick | verify |  |  |  |  |  |  | 剔除：软件侧自检按钮，只证明"本进程的只读通道活着"给人看。AI 侧要同样的事实用 capability_list / db_health / stats_get，不需要也不能由 agent 代按这个界面按钮。 |
 
 ## views/segments/dialogs.tsx（4 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 102 | 应用 | views/segments/dialogs.tsx:171#onClick | <inline:应用> | — | — | — | — | — | — | 剔除：并入 segment_save_edits。证据：界面对话框的「应用」= 对一批 segmentIds 写同一组显式给了值的字段，等价于把同一组 fields 展开成多条 writes 交给 segment_save_edits。差异如实记录：对话框的 dryRun（先看不写）在 MCP 侧的等价做法是先用只读工具读回这些段、比对后再写，不再单开一条工具。 |
-| 103 | 取消 | views/segments/dialogs.tsx:179#onChange、views/segments/dialogs.tsx:182#onChange、views/segments/dialogs.tsx:185#onChange、views/segments/dialogs.tsx:188#onChange、views/segments/dialogs.tsx:193#onChange、views/segments/dialogs.tsx:203#onChange | set | — | — | — | — | — | — | 剔除：批量应用对话框里各下拉框的字段选择器（6 处入口）。参数收集过程，不是动作；其语义由 segment_batch_apply 的 fields 入参承担。 |
-| 104 | 取消 | views/segments/dialogs.tsx:75#onClick、views/segments/dialogs.tsx:78#onClick、views/segments/dialogs.tsx:170#onClick | <inline:取消> | — | — | — | — | — | — | 剔除：对话框「取消」按钮（拆分弹窗）。MCP 侧没有对话框，取消就等于不调用 segment_split；保留成工具只会让 agent 多点一次空操作。 |
-| 105 | 拆分深度（m） | views/segments/dialogs.tsx:95#onChange | onDepthText | — | — | — | — | — | — | 剔除：拆分深度输入框的受控 onChange，本身不产生业务动作；其语义由 segment_split 的 depth 入参承担。 |
+| 103 | 应用 | views/segments/dialogs.tsx:171#onClick | <inline:应用> | — | — | — | — | — | — | 剔除：并入 segment_save_edits。证据：界面对话框的「应用」= 对一批 segmentIds 写同一组显式给了值的字段，等价于把同一组 fields 展开成多条 writes 交给 segment_save_edits。差异如实记录：对话框的 dryRun（先看不写）在 MCP 侧的等价做法是先用只读工具读回这些段、比对后再写，不再单开一条工具。 |
+| 104 | 取消 | views/segments/dialogs.tsx:179#onChange、views/segments/dialogs.tsx:182#onChange、views/segments/dialogs.tsx:185#onChange、views/segments/dialogs.tsx:188#onChange、views/segments/dialogs.tsx:193#onChange、views/segments/dialogs.tsx:203#onChange | set | — | — | — | — | — | — | 剔除：批量应用对话框里各下拉框的字段选择器（6 处入口）。参数收集过程，不是动作；其语义由 segment_batch_apply 的 fields 入参承担。 |
+| 105 | 取消 | views/segments/dialogs.tsx:75#onClick、views/segments/dialogs.tsx:78#onClick、views/segments/dialogs.tsx:170#onClick | <inline:取消> | — | — | — | — | — | — | 剔除：对话框「取消」按钮（拆分弹窗）。MCP 侧没有对话框，取消就等于不调用 segment_split；保留成工具只会让 agent 多点一次空操作。 |
+| 106 | 拆分深度（m） | views/segments/dialogs.tsx:95#onChange | onDepthText | — | — | — | — | — | — | 剔除：拆分深度输入框的受控 onChange，本身不产生业务动作；其语义由 segment_split 的 depth 入参承担。 |
 
 ## components/SegmentEditRow.tsx（3 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 106 |  | components/SegmentEditRow.tsx:156#onContextMenu | preventDefault,showContextMenu,onApplyAll,onDiscard,onSplit,onMergeWithNext | — | — | — | — | — | — | 剔除：分段行右键菜单容器。四个真实动作分别由 integrity_apply_all（全部采用自动判级）、integrity_discard（丢弃人工改动）、segment_split（按指定深度拆段）、segment_merge（与下一段合并）承担，本条只登记入口不重复立工具。 |
-| 107 |  | components/SegmentEditRow.tsx:188#onChange | onToggleSelect | — | — | — | — | — | — | 剔除：表格行勾选状态，MCP 侧由目标工具的 segmentIds 入参表达。 |
-| 108 |  | components/SegmentEditRow.tsx:202#onChange、components/SegmentEditRow.tsx:225#onChange、components/SegmentEditRow.tsx:233#onChange、components/SegmentEditRow.tsx:241#onChange、components/SegmentEditRow.tsx:249#onChange、components/SegmentEditRow.tsx:257#onChange、components/SegmentEditRow.tsx:272#onChange | onPatch | — | — | — | — | — | — | 剔除：并入 segment_save_edits。证据：注册表 segment_save_edits 调 store.saveSegmentEdits(writes)，writes 为数组——单段改一个或多个字段（含把完整性从人工覆盖改回自动判级）就是长度为 1 的数组，字段与验证口径完全一致，不需要第二个入口。 |
+| 107 |  | components/SegmentEditRow.tsx:156#onContextMenu | preventDefault,showContextMenu,onApplyAll,onDiscard,onSplit,onMergeWithNext | — | — | — | — | — | — | 剔除：分段行右键菜单容器。四个真实动作分别由 integrity_apply_all（全部采用自动判级）、integrity_discard（丢弃人工改动）、segment_split（按指定深度拆段）、segment_merge（与下一段合并）承担，本条只登记入口不重复立工具。 |
+| 108 |  | components/SegmentEditRow.tsx:188#onChange | onToggleSelect | — | — | — | — | — | — | 剔除：表格行勾选状态，MCP 侧由目标工具的 segmentIds 入参表达。 |
+| 109 |  | components/SegmentEditRow.tsx:202#onChange、components/SegmentEditRow.tsx:225#onChange、components/SegmentEditRow.tsx:233#onChange、components/SegmentEditRow.tsx:241#onChange、components/SegmentEditRow.tsx:249#onChange、components/SegmentEditRow.tsx:257#onChange、components/SegmentEditRow.tsx:272#onChange | onPatch | — | — | — | — | — | — | 剔除：并入 segment_save_edits。证据：注册表 segment_save_edits 调 store.saveSegmentEdits(writes)，writes 为数组——单段改一个或多个字段（含把完整性从人工覆盖改回自动判级）就是长度为 1 的数组，字段与验证口径完全一致，不需要第二个入口。 |
 
 ## views/columnChart/ChartParamsDialog.tsx（3 条）
 
@@ -228,24 +228,24 @@
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 109 |  | views/settings/fields.tsx:29#onChange、views/settings/fields.tsx:69#onChange | setV | — | — | — | — | — | — | 剔除：通用数值输入框的受控 onChange（2 处入口），提交时才生效，提交语义已并入 prefs_update。 |
-| 110 |  | views/settings/fields.tsx:30#onBlur、views/settings/fields.tsx:70#onBlur | onCommit | — | — | — | — | — | — | 剔除：数值型设置项失焦时的提交，并入 prefs_update（按 key 做类型与范围校验）。 |
-| 111 |  | views/settings/fields.tsx:31#onKeyDown、views/settings/fields.tsx:71#onKeyDown | if,onCommit | — | — | — | — | — | — | 剔除：数值型设置项的回车提交入口，并入 prefs_update。 |
+| 110 |  | views/settings/fields.tsx:29#onChange、views/settings/fields.tsx:69#onChange | setV | — | — | — | — | — | — | 剔除：通用数值输入框的受控 onChange（2 处入口），提交时才生效，提交语义已并入 prefs_update。 |
+| 111 |  | views/settings/fields.tsx:30#onBlur、views/settings/fields.tsx:70#onBlur | onCommit | — | — | — | — | — | — | 剔除：数值型设置项失焦时的提交，并入 prefs_update（按 key 做类型与范围校验）。 |
+| 112 |  | views/settings/fields.tsx:31#onKeyDown、views/settings/fields.tsx:71#onKeyDown | if,onCommit | — | — | — | — | — | — | 剔除：数值型设置项的回车提交入口，并入 prefs_update。 |
 
 ## views/SettingsView.tsx（3 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 112 |  | views/SettingsView.tsx:181#onContextMenu | preventDefault,showContextMenu,setDraft,defaultIntegrityCriteria,defaultThresholds | — | — | — | — | — | — | 剔除：设置页右键菜单里的「恢复默认判级表 / 恢复默认阈值」。恢复默认同样是改判定口径，属禁改范围，不暴露给 MCP。 |
-| 113 | ( | views/SettingsView.tsx:208#onClick | setSection |  |  |  |  |  |  | 剔除：设置页四分区导航（显示/数据/AI 接入/判定）——纯展示层分组，agent 侧由 ui_navigate 的 settings 页级入口覆盖，分区不外开。 |
-| 114 |  | views/SettingsView.tsx:247#onClick、views/SettingsView.tsx:251#onClick | <inline:onClick> |  |  |  |  |  |  | 剔除：设置页组内子标签条的切换按钮——与既有「切到某视图」同一动作（ui_navigate 已覆盖页级），子条只是页签合并后的呈现层，不新增界面动作。 |
+| 113 |  | views/SettingsView.tsx:181#onContextMenu | preventDefault,showContextMenu,setDraft,defaultIntegrityCriteria,defaultThresholds | — | — | — | — | — | — | 剔除：设置页右键菜单里的「恢复默认判级表 / 恢复默认阈值」。恢复默认同样是改判定口径，属禁改范围，不暴露给 MCP。 |
+| 114 | ( | views/SettingsView.tsx:208#onClick | setSection |  |  |  |  |  |  | 剔除：设置页四分区导航（显示/数据/AI 接入/判定）——纯展示层分组，agent 侧由 ui_navigate 的 settings 页级入口覆盖，分区不外开。 |
+| 115 |  | views/SettingsView.tsx:247#onClick、views/SettingsView.tsx:251#onClick | <inline:onClick> |  |  |  |  |  |  | 剔除：设置页组内子标签条的切换按钮——与既有「切到某视图」同一动作（ui_navigate 已覆盖页级），子条只是页签合并后的呈现层，不新增界面动作。 |
 
 ## views/RunStatsView.tsx（2 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 115 | 载入中…（旧数据先留着显示，不闪白） | views/RunStatsView.tsx:57#onClick | setFilterRun | — | — | — | — | — | — | 剔除：「只看回次 N ✕」这个筛选标签的取消（置 null），并入 run_stats_get 的 runNo 参数（不传＝全部回次）。 |
-| 116 |  | views/RunStatsView.tsx:88#onContextMenu | rowMenu | — | — | — | — | — | — | 剔除：回次行右键菜单本身只是入口，唯一动作是「只看该回次」，已由 run_stats_get 的 runNo 参数承担。 |
+| 116 | 载入中…（旧数据先留着显示，不闪白） | views/RunStatsView.tsx:57#onClick | setFilterRun | — | — | — | — | — | — | 剔除：「只看回次 N ✕」这个筛选标签的取消（置 null），并入 run_stats_get 的 runNo 参数（不传＝全部回次）。 |
+| 117 |  | views/RunStatsView.tsx:88#onContextMenu | rowMenu | — | — | — | — | — | — | 剔除：回次行右键菜单本身只是入口，唯一动作是「只看该回次」，已由 run_stats_get 的 runNo 参数承担。 |
 
 ## views/section/BoundaryTable.tsx（2 条）
 
@@ -261,14 +261,14 @@
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 117 | 暂不重算 | views/settings/RegradePromptDialog.tsx:31#onClick | <inline:暂不重算> | — | — | — | — | — | — | 剔除：「改动影响判级，是否重算」对话框的「暂不重算」＝不调 recompute。recompute 工具本身带 scope 参数，无需保留这个取消入口。 |
-| 118 | 重算本孔 | views/settings/RegradePromptDialog.tsx:32#onClick、views/settings/RegradePromptDialog.tsx:37#onClick | onPick | recompute | 按判定口径重算分段等级：可只重算本孔，也可重算整个项目（对应「重算本孔 / 重算本项目」）；「改完阈值口径了，整个项目重算一遍」；「只把这个孔的等级重算」 | scope:'hole'&#124;'project' 必填；boreholeId?:number（scope=hole 必填） | data | 批量改写 segments.level；需先 backup_now；重算期间界面只读 | 重算前后 stats_get 的等级分布必须变化，且变化值与引擎按当前判级表算出的结果一致（与黄金哈希同一口径，不新写判定逻辑） | 已填 |
+| 118 | 暂不重算 | views/settings/RegradePromptDialog.tsx:31#onClick | <inline:暂不重算> | — | — | — | — | — | — | 剔除：「改动影响判级，是否重算」对话框的「暂不重算」＝不调 recompute。recompute 工具本身带 scope 参数，无需保留这个取消入口。 |
+| 119 | 重算本孔 | views/settings/RegradePromptDialog.tsx:32#onClick、views/settings/RegradePromptDialog.tsx:37#onClick | onPick | recompute | 按判定口径重算分段等级：可只重算本孔，也可重算整个项目（对应「重算本孔 / 重算本项目」）；「改完阈值口径了，整个项目重算一遍」；「只把这个孔的等级重算」 | scope:'hole'&#124;'project' 必填；boreholeId?:number（scope=hole 必填） | data | 批量改写 segments.level；需先 backup_now；重算期间界面只读 | 重算前后 stats_get 的等级分布必须变化，且变化值与引擎按当前判级表算出的结果一致（与黄金哈希同一口径，不新写判定逻辑） | 已填 |
 
 ## views/ManualView.tsx（1 条）
 
 | #   | 就近文案 | 入口（文件:行#事件） | 被调函数 | 工具名 | 语义与口语说法 | 入参 | 档 | 副作用 | 验证方式 | 状态 |
 | --- | -------- | -------------------- | -------- | ------ | -------------- | ---- | -- | ------ | -------- | ---- |
-| 119 | ( | views/ManualView.tsx:22#onClick | setChapterKey | — | — | — | — | — | — | — | — | 剔除：内置说明书左侧章节目录的纯展示切换（选中态变更），读文档内容不是界面控制动作，MCP 侧无对应工具必要。 |
+| 120 | ( | views/ManualView.tsx:22#onClick | setChapterKey | — | — | — | — | — | — | — | — | 剔除：内置说明书左侧章节目录的纯展示切换（选中态变更），读文档内容不是界面控制动作，MCP 侧无对应工具必要。 |
 
 ## 补充工具（无独立按钮，仅右键菜单或内部调用可达）
 

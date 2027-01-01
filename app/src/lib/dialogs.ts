@@ -4,6 +4,8 @@
 
 import { open, save } from '@tauri-apps/plugin-dialog';
 
+import { ATTACH_EXT_MIME } from './attachments';
+
 /** 选择要导入的 xlsx（可一次多选做批量导入），返回路径数组或 null */
 export function pickExcelFiles(): Promise<string[] | null> {
   return open({
@@ -19,7 +21,8 @@ export function pickAttachmentFiles(): Promise<string[] | null> {
     filters: [
       {
         name: '岩心照片 / 附件',
-        extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'pdf'],
+        // 与数据层白名单同一出处：选得到的文件必然挂得上，不在这里各写一份清单
+        extensions: Object.keys(ATTACH_EXT_MIME),
       },
     ],
   });

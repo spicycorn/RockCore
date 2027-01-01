@@ -31,11 +31,23 @@ export const DATA_OPS: ControlOp[] = [
 
   {
     name: 'project_select',
-    description: '切换当前项目（后续页面都以它为目标）。说法：「切项目到 K12+300」',
+    description:
+      '切换当前项目（后续页面都以它为目标）。id 必须是库里真实存在的：查不到就返回 E_NOT_FOUND，界面当前选择一字不动。' +
+      '说法：「切项目到 K12+300」',
     inputSchema: obj({ projectId: int('项目 id') }, ['projectId']),
     run: async ({ projectId }: { projectId: number }) => {
-      await useApp.getState().selectProject(projectId);
-      return { projectId: useApp.getState().projectId };
+      const s = useApp.getState();
+      const found = s.projects.find((p) => p.id === Number(projectId));
+      // 先查再选（报告 I-02）：不查就会把界面停在一个不存在的 id 上，之后每个页面都显示空数据，
+      // 而且调用方看到的还是"成功"——错到下一句才被发现。
+      if (found == null) {
+        throw new Error(
+          `E_NOT_FOUND｜没有 id=${projectId} 这个项目，界面选择没有改动。` +
+            `当前库里共 ${s.projects.length} 个项目（要最新清单用 project_refresh）`,
+        );
+      }
+      await s.selectProject(found.id);
+      return { projectId: found.id, name: found.name };
     },
   },
 
@@ -83,11 +95,22 @@ export const DATA_OPS: ControlOp[] = [
 
   {
     name: 'borehole_select',
-    description: '把当前工作钻孔切到指定孔。说法：「切到 ZK5」',
+    description:
+      '把当前工作钻孔切到指定孔。id 必须是**当前项目**里真实存在的：查不到就返回 E_NOT_FOUND，界面当前选择一字不动。' +
+      '说法：「切到 ZK5」',
     inputSchema: obj({ boreholeId: int('钻孔 id') }, ['boreholeId']),
     run: async ({ boreholeId }: { boreholeId: number }) => {
-      await useApp.getState().selectBorehole(boreholeId);
-      return { boreholeId: useApp.getState().boreholeId };
+      const s = useApp.getState();
+      const found = s.boreholes.find((b) => b.id === Number(boreholeId));
+      if (found == null) {
+        const proj = s.projects.find((p) => p.id === s.projectId) ?? null;
+        throw new Error(
+          `E_NOT_FOUND｜${proj == null ? '还没选项目' : `项目「${proj.name}」`}里没有 id=${boreholeId} 的钻孔，` +
+            `界面选择没有改动（当前共 ${s.boreholes.length} 个孔；换项目要先 project_select，要最新清单用 borehole_refresh）`,
+        );
+      }
+      await s.selectBorehole(found.id);
+      return { boreholeId: found.id, number: found.number };
     },
   },
 
