@@ -216,7 +216,7 @@ export function SettingsView() {
               {label}
             </button>
           ))}
-          <span className="mt-1 text-[0.65rem] text-slate-400 leading-4 px-1">
+          <span className="mt-1 text-[0.75rem] text-slate-400 leading-4 px-1">
             判定分区的 Ctrl+S 保存与右键恢复默认为全局快捷键（在任何分区按都生效）
           </span>
         </nav>

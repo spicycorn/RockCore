@@ -91,10 +91,3 @@ export function toneForMissingFields(missingCount: number, blocking = false): St
   if (missingCount <= 0) return 'ok';
   return 'warn';
 }
-
-/** 标签页状态：没选钻孔 / 正在取数 / 正常 */
-export function toneForTab(args: { hasBorehole: boolean; loading: boolean }): StatusTone {
-  if (args.loading) return 'info';
-  if (!args.hasBorehole) return 'idle';
-  return 'ok';
-}

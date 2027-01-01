@@ -25,7 +25,7 @@ const ISSUE_FIX_RULES: Array<{ match: RegExp; fix: string }> = [
   { match: /超过进尺|多记/, fix: '核对该回次：段长是不是重复录了一遍、或进尺(B 列)填小了——段长合计不能超过进尺' },
   { match: /平均间距 >500cm/, fix: '检查是否把厘米当米填了（模板一律用米：0.35 就是 35 厘米）' },
   { match: /不是数值，未写入孔参数/, fix: '参数区该项改成纯数值，或者留空回办公室补（非数值不会写库）' },
-  { match: /模板|表头|表名|工作表/, fix: '用「文件 → 下载导入模板」重下模板，把数据整段搬过去；不要手改表名与表头' },
+  { match: /模板|表头|表名|工作表/, fix: '用「下载模板…」（导入页）重下模板，把数据整段搬过去；不要手改表名与表头' },
 ];
 function fixFor(message: string): string {
   for (const rule of ISSUE_FIX_RULES) if (rule.match.test(message)) return rule.fix;

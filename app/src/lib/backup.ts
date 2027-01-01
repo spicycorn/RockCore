@@ -106,7 +106,7 @@ export function shouldRemindBackup(lastIso: string | null | undefined, days: num
 
 export function remindText(lastIso: string | null | undefined, days: number, nowMs: number): string {
   const age = backupAgeDays(lastIso, nowMs);
-  if (age == null) return `这份工程数据还没有备份过。建议先备份一次（菜单 文件 → 备份数据库…）。`;
+  if (age == null) return `这份工程数据还没有备份过。建议先在「设置 → 数据备份与体积」里备份一次。`;
   return `距离上次备份已经 ${Math.floor(age)} 天（提醒阈值 ${days} 天）。建议备份一次再改数据。`;
 }
 

@@ -27,7 +27,7 @@ export function AiAccessCard() {
                 ? `已就绪 · ${bundle.files.length} 个文件`
                 : '读不到'}
           </span>
-          <span className="ml-2 font-mono text-[0.7rem] text-slate-500">{bundle?.dir ?? ''}</span>
+          <span className="ml-2 font-mono text-[0.75rem] text-slate-500">{bundle?.dir ?? ''}</span>
         </p>
         <button
           type="button"
@@ -36,7 +36,7 @@ export function AiAccessCard() {
         >
           打开这个文件夹
         </button>
-        <p className="mt-1 text-[0.7rem] text-slate-400 leading-5">
+        <p className="mt-1 text-[0.75rem] text-slate-400 leading-5">
           DSH 里装没装、开没开，本软件看不到——以 DSH 的「插件」页为准；这里只报随包文件在不在。
         </p>
       </div>
@@ -68,10 +68,10 @@ export function AiAccessCard() {
               SQLite {probe.sqlite} ｜ 表 {probe.tables} ｜ 钻孔 {probe.holes} ｜ 分段 {probe.segments}
             </span>
           ) : (
-            <span className="text-[0.7rem] text-slate-400">还没跑过</span>
+            <span className="text-[0.75rem] text-slate-400">还没跑过</span>
           )}
         </div>
-        <p className="mt-1 text-[0.7rem] text-slate-400 leading-5">
+        <p className="mt-1 text-[0.75rem] text-slate-400 leading-5">
           这只证明软件侧的只读通道活着，不代表 DSH 已连上；DSH 真接上了没有，看下面的审计有没有新记录。
         </p>
       </div>
@@ -83,7 +83,7 @@ export function AiAccessCard() {
           <span className="text-slate-800">本次会话里先成功备份</span>，没备份就直接拒绝。判定阈值、判级表与 F.0.2
           定名规则在工具表里根本没有写入口，软件本身它也改不动。
         </p>
-        <p className="mt-0.5 text-[0.7rem] text-slate-400">
+        <p className="mt-0.5 text-[0.75rem] text-slate-400">
           必须先备份的工具清单由你在 <span className="font-mono">mcp-policy.json</span> 的 requireBackup
           里维护，改完立即生效，不用重连。
         </p>
@@ -96,13 +96,13 @@ export function AiAccessCard() {
         ) : (
           <ul className="mt-1">
             {audit.items.slice(0, 8).map((r, i) => (
-              <li key={`${r.at ?? 0}-${i}`} className="text-[0.7rem] text-slate-500 leading-5">
+              <li key={`${r.at ?? 0}-${i}`} className="text-[0.75rem] text-slate-500 leading-5">
                 {new Date(((r.at ?? 0) as number) * 1000).toLocaleString()} ｜ {r.tool} ｜ {r.outcome} ｜ {r.ms}ms
               </li>
             ))}
           </ul>
         )}
-        <p className="mt-0.5 text-[0.65rem] text-slate-400">审计文件：{audit?.path ?? ''}</p>
+        <p className="mt-0.5 text-[0.75rem] text-slate-400">审计文件：{audit?.path ?? ''}</p>
       </div>
 
       {error ? <p className="mt-2 text-xs text-rose-700">{error}</p> : null}

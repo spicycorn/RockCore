@@ -99,11 +99,11 @@ export const useApp = create<AppState>((set, get, store) => {
         applyFontScale(fontScale);
         set({ db, config, ready: true, fontScale });
         await get().refreshProjects();
-        // 备份提醒只在启动时算一次：够醒目（状态栏常驻 + 一次提示），又不会每切一个孔就唠叨
+        // 备份提醒只在启动时算一次：够醒目（顶栏图标 + 一次提示），又不会每切一个孔就唠叨
         await get().refreshDbStatus();
         const s = get().dbStatus;
         if (s?.overdue === true && s.hint != null) get().toast('warn', s.hint);
-        // 说明书每个版本自动打开一次：升级后新内容也能被看到；此后从视图菜单/设置页进
+        // 说明书每个版本自动打开一次：升级后新内容也能被看到；此后从图标条最后一页或设置页进
         if ((await getSetting(db, MANUAL_SEEN_KEY)) !== MANUAL_SEEN_MARK) {
           await setSetting(db, MANUAL_SEEN_KEY, MANUAL_SEEN_MARK);
           set({ activeTab: 'manual' });

@@ -6,7 +6,7 @@ import { useApp } from '../../store/app';
 import { REPORT_ROWS_PER_PAGE_KEY, parseReportRowsPerPage } from '../../engine/reportModel';
 import { setSetting } from '../../db';
 import { STATS_HINT_HOLES_KEY, parseHintHoles } from '../../engine/statsModel';
-import { VIEW_ORDER } from '../views';
+import { VIEW_ORDER, resolveNav } from '../views';
 import { num, obj, str } from './support';
 import type { ControlOp } from './types';
 
@@ -84,25 +84,23 @@ export const UI_OPS: ControlOp[] = [
   {
     name: 'ui_navigate',
     description:
-      '切换主视图。说法：「切到分段界面」「跳到报表」。view 取值：' +
-      'runs＝回次明细、segments＝分段与围岩分类、stats＝统计、report＝成果报表、' +
-      'settings＝设置、manual＝内置说明书；import 保留为兼容别名＝直接打开导入文件选择',
+      '切换主视图（一层导航、六个页）。说法：「切到分段界面」「跳到成果」。view 取值：' +
+      'import＝导入、runs＝回次明细、segments＝分段与围岩分类、results＝成果（统计与成果表同一页）、' +
+      'settings＝设置、manual＝内置说明书；老键 stats / report 仍接受，都落到「成果」页',
     inputSchema: obj({ view: str('目标视图名') }, ['view']),
     run: async ({ view }: { view: string }) => {
-      const key = String(view);
-      if (key === 'import') {
-        // 导入已不是页签（重测 Q1=A）：老调用方语义保留——直接开导入流程的文件选择
-        const { startImport } = await import('../../components/ImportFlow');
-        startImport();
-        return { opened: 'import-flow', note: '导入不再是页签：已直接打开导入流程（选文件窗口），不是切换视图' };
-      }
       // 取值必须校验：写错视图名时 setTab 不会报错，只会安静地什么都不切，
       // 于是 agent 以为切过去了、后面导出的却是别的视图
-      if (!(VIEW_ORDER as readonly string[]).includes(key)) {
-        throw new Error(`未知视图「${key}」；可用取值：${VIEW_ORDER.join(' | ')}`);
+      const hit = resolveNav(String(view));
+      if (hit == null) {
+        throw new Error(
+          `未知视图「${view}」；可用取值：${VIEW_ORDER.join(' | ')}（老键 stats / report 会落到「成果」页）`,
+        );
       }
-      useApp.getState().setTab(key as never);
-      return { activeTab: useApp.getState().activeTab };
+      useApp.getState().setTab(hit.key);
+      return hit.viaAlias
+        ? { activeTab: hit.key, note: `「${view}」已并入「成果」页：统计与成果表是同一页` }
+        : { activeTab: hit.key };
     },
   },
 

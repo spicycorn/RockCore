@@ -1,5 +1,5 @@
 /**
- * 轻量 UI 套件：按钮/输入/下拉/对话框/右键菜单/标签页/提示条。
+ * 轻量 UI 套件：按钮/输入/下拉/对话框/右键菜单/提示条/空态/骨架。
  * 统一浅色工程风；所有可交互元素都有 title 提示（悬停即说明）。
  */
 
@@ -104,8 +104,8 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 // 对话框
 // ---------------------------------------------------------------------------
 
-import { Icon, type IconName } from './icons';
-import { STATUS_TONE_LABEL, statusToneVar, type StatusTone } from '../lib/theme';
+import { Icon } from './icons';
+import { STATUS_TONE_LABEL, type StatusTone } from '../lib/theme';
 
 export function AppDialog({
   open,
@@ -133,7 +133,7 @@ export function AppDialog({
             wide ? 'w-[min(1080px,94vw)]' : 'w-[min(520px,94vw)]',
           )}
         >
-          <Dialog.Title className="px-4 h-11 flex items-center border-b border-line text-[0.9375rem] font-semibold text-slate-800 shrink-0">
+          <Dialog.Title className="px-4 h-11 flex items-center border-b border-line text-[.875rem] font-semibold text-slate-800 shrink-0">
             {title}
           </Dialog.Title>
           <div className="p-4 overflow-y-auto min-h-0">{children}</div>
@@ -334,64 +334,13 @@ export function ContextMenuHost() {
 }
 
 // ---------------------------------------------------------------------------
-// 标签页
-// ---------------------------------------------------------------------------
-
-export function Tabs<T extends string>({
-  items,
-  active,
-  onChange,
-}: {
-  items: { key: T; label: string; disabled?: boolean; icon?: IconName; tone?: StatusTone; hint?: string }[];
-  active: T;
-  onChange: (k: T) => void;
-}) {
-  return (
-    <div role="tablist" className="flex items-end gap-0.5 px-2 pt-1.5 bg-surface-alt border-b border-line shrink-0">
-      {items.map((it) => {
-        const on = active === it.key;
-        return (
-          <button
-            key={it.key}
-            role="tab"
-            aria-selected={on}
-            type="button"
-            disabled={it.disabled}
-            title={it.hint}
-            onClick={() => onChange(it.key)}
-            className={clsx(
-              'px-3 h-8 rounded-t text-[0.8125rem] border border-b-0 inline-flex items-center gap-1.5 transition-colors disabled:opacity-40',
-              on
-                ? 'bg-surface border-line text-primary-600 font-medium -mb-px z-10'
-                : 'bg-transparent border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-200/50',
-            )}
-          >
-            {/* 图标用 em 尺寸：字号档位调大时图标跟着长，不会出现字大图小 */}
-            {it.icon != null && <Icon name={it.icon} className="text-[1.1em] opacity-90" />}
-            {it.label}
-            {/* 状态点只报"这个页有要你处理的事"，正常态不打点，避免六个点一排谁都不看 */}
-            {it.tone != null && it.tone !== 'ok' && (
-              <span
-                className="rc-dot"
-                style={{ backgroundColor: statusToneVar(it.tone) }}
-                title={STATUS_TONE_LABEL[it.tone]}
-              />
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // 徽标 / 空态 / 加载
 // ---------------------------------------------------------------------------
 
 export function Badge({ color, children }: { color: string; children: ReactNode }) {
   return (
     <span
-      className="inline-flex items-center rounded px-1.5 h-[1.35rem] text-[0.6875rem] font-medium text-white"
+      className="inline-flex items-center rounded px-1.5 h-[1.35rem] text-[0.75rem] font-medium text-white"
       style={{ backgroundColor: color }}
     >
       {children}
@@ -521,7 +470,7 @@ export function DevRenderCounter() {
   if (!DEV) return null;
   return (
     <span
-      className="inline-flex items-center gap-1 text-[0.6875rem] text-slate-500"
+      className="inline-flex items-center gap-1 text-[0.75rem] text-slate-500"
       title="开发模式专用：本次会话中分段行实际重渲染的次数。先点清零，再改一格下拉，读数应只 +1；若整表重画会一次 +数百。"
     >
       行重渲染 {n}
@@ -542,7 +491,7 @@ export function DevRenderCounter() {
 // 进度反馈（计划 11·S6）
 // ---------------------------------------------------------------------------
 // 规则：凡是耗时操作（导入、重算、批量导入、出图导出、切孔、三维重建）都要有
-// 看得见的推进——进度条 + 阶段文字，而不是状态栏一行小字。组件保持轻量、无新依赖。
+// 看得见的推进——进度条 + 阶段文字，而不是角落里一行小字。组件保持轻量、无新依赖。
 
 /**
  * 进度条。percent 传 null 或省略表示进度未知（画不确定长度的流动条）。

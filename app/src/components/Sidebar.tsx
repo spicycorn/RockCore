@@ -9,7 +9,7 @@ import { Icon } from './icons';
 import { BoreholeDialog, ProjectDialog } from './EntityDialogs';
 import { AttachmentDialog } from './AttachmentDialog';
 import { BatchAttachDialog } from './BatchAttachDialog';
-import { startImport } from './ImportFlow';
+import { goImport } from './ImportFlow';
 import { useApp } from '../store/app';
 import type { BoreholeRow, ProjectRow } from '../db';
 
@@ -76,7 +76,7 @@ export function Sidebar() {
         label: '导入 Excel 数据…',
         hint: 'Ctrl+I',
         action: () => {
-          void selectBorehole(b.id).then(() => startImport());
+          void selectBorehole(b.id).then(() => goImport());
         },
       },
       { label: '编辑孔属性', action: () => setBoreholeDialog({ open: true, target: b }) },
@@ -107,7 +107,7 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="w-64 shrink-0 border-r border-line bg-surface flex flex-col">
+    <aside className="rc-tree shrink-0 border-r border-line bg-surface flex flex-col">
       <div className="h-9 flex items-center justify-between px-2 border-b border-line">
         <span className="text-xs font-semibold text-slate-500 tracking-wide">项目与钻孔</span>
         <Button
@@ -119,13 +119,13 @@ export function Sidebar() {
           ＋ 项目
         </Button>
       </div>
-      {/* 导入是高频入口：页签去掉后在这里放主按钮（重测 Q1=A），菜单与 Ctrl+I 原样保留 */}
+      {/* 导入是高频入口：树里每个孔都要能就地开导，主按钮常驻在这里；Ctrl+I 与拖拽走同一个 goImport */}
       <div className="px-2 pt-2">
         <Button
           variant="primary"
           className="w-full"
           title="读入 v14 台账：逐行校验、红阻断黄警告，确认后入库（Ctrl+I）"
-          onClick={() => startImport()}
+          onClick={() => goImport()}
         >
           导入 Excel 数据
         </Button>
@@ -159,7 +159,7 @@ export function Sidebar() {
               <Icon name="project" className="text-[0.95em] opacity-80 shrink-0" />
               <span className="truncate text-[0.8125rem] font-medium">{p.name}</span>
               {p.phase != null && p.phase !== '' && (
-                <span className="ml-auto text-[0.6875rem] text-slate-400">{p.phase}</span>
+                <span className="ml-auto text-[0.75rem] text-slate-400">{p.phase}</span>
               )}
             </div>
             {projectId === p.id && (
@@ -183,7 +183,7 @@ export function Sidebar() {
                     <span className="truncate text-[0.8125rem]">{b.number}</span>
                     <span
                       className={clsx(
-                        'ml-auto text-[0.6875rem]',
+                        'ml-auto text-[0.75rem]',
                         boreholeId === b.id ? 'text-white/70' : 'text-slate-400',
                       )}
                     >
@@ -207,7 +207,7 @@ export function Sidebar() {
         ))}
       </div>
 
-      <div className="border-t border-line p-2 text-[0.6875rem] text-slate-400 leading-5">拖入 .xlsx 即可导入</div>
+      <div className="border-t border-line p-2 text-[0.75rem] text-slate-400 leading-5">拖入 .xlsx 即可导入</div>
 
       <ProjectDialog
         open={projectDialog.open}

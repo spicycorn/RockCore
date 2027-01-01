@@ -103,14 +103,32 @@ for (const [file, pick] of Object.entries(versionFiles)) {
   }
 }
 
-// ── ② 界面关于文案跟着版本走，且不再出现历史大版本号 ──────────────────
+// ── ② 界面版本号跟着包版本走：数字只在 package.json 一处，界面上用构建注入的值 ──
 const appTsx = readText('app/src/App.tsx');
 if (appTsx != null) {
-  if (!appTsx.includes(`RockCore ${PINNED_VERSION}`)) {
-    report('app/src/App.tsx', lineOf(appTsx, appTsx.indexOf('关于 RockCore')), `「关于」文案未标注 ${PINNED_VERSION}`);
+  if (!appTsx.includes('v{__APP_VERSION__}')) {
+    report(
+      'app/src/App.tsx',
+      lineOf(appTsx, appTsx.indexOf('rc-wordmark')),
+      '顶栏没显示注入的版本号（现场报障要能看出装的是哪版）',
+    );
   }
-  const stale = /RockCore\s+2\.0/.exec(appTsx);
-  if (stale) report('app/src/App.tsx', lineOf(appTsx, stale.index), '界面文案残留历史大版本号 RockCore 2.0');
+  const hardcoded = /RockCore\s+\d+\.\d+\.\d/.exec(appTsx);
+  if (hardcoded) {
+    report(
+      'app/src/App.tsx',
+      lineOf(appTsx, hardcoded.index),
+      '界面写死了版本号，应走构建注入的 __APP_VERSION__（数字只许有一个出处）',
+    );
+  }
+}
+const viteCfg = readText('app/vite.config.ts');
+if (viteCfg != null) {
+  if (!viteCfg.includes('__APP_VERSION__')) {
+    report('app/vite.config.ts', null, '没把包版本注入成 __APP_VERSION__：界面版本号就没有出处');
+  } else if (!viteCfg.includes('package.json')) {
+    report('app/vite.config.ts', null, '__APP_VERSION__ 不是从 app/package.json 取的：版本号出现了第二个出处');
+  }
 }
 
 // ── ③ 模板版本真源：生成器脚本里的（vNN） ─────────────────────────────

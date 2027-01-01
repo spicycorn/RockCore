@@ -304,7 +304,7 @@ function SegmentEditRowBase({
         {row.f02_profile != null && row.f02_profile !== config.f02Rules.name && (
           // 库里存的类别是旧方案判出来的：只做提示，绝不在这里偷偷改数据（要改就明说：一键重算）
           <div
-            className="text-[0.6875rem] leading-4 text-amber-700"
+            className="text-[0.75rem] leading-4 text-amber-700"
             title="库里这条的类别是这套方案判的，与当前生效方案不同"
           >
             旧方案：{row.f02_profile}

@@ -20,7 +20,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
   save: vi.fn(async () => null),
 }));
 
-import { ImportFlowHost, startImport } from '../ImportFlow';
+import { ImportView, goImport } from '../ImportFlow';
 import { useApp } from '../../store/app';
 import type { BoreholeRow } from '../../db';
 import type { ImportPreview, ImportRow } from '../../engine/excelImport';
@@ -120,14 +120,14 @@ function mountWith(args: {
     applyTemplateParams: spies.applyTemplateParams as never,
     toast: spies.toast as never,
   });
-  render(<ImportFlowHost />);
+  render(<ImportView />);
   return spies;
 }
 
 const confirmButton = (): HTMLButtonElement => screen.getByRole('button', { name: '确认导入' }) as HTMLButtonElement;
 
 async function openDialog(): Promise<void> {
-  startImport('C:\\台账\\ZK1.xlsx');
+  goImport('C:\\台账\\ZK1.xlsx');
   await waitFor(() => {
     expect(screen.getByRole('button', { name: '确认导入' })).toBeTruthy();
   });
@@ -145,7 +145,7 @@ afterEach(() => {
 describe('导入预览的放行闸门', () => {
   it('没选中钻孔且表内没填孔号：预览照开，但「确认导入」是灰的并说清原因（不猜写进哪个孔）', async () => {
     const spies = mountWith({ previewValue: preview(), selected: false });
-    startImport('C:\\台账\\ZK1.xlsx');
+    goImport('C:\\台账\\ZK1.xlsx');
     await waitFor(() => {
       expect(screen.getByRole('button', { name: '确认导入' })).toBeTruthy();
     });
@@ -264,8 +264,8 @@ describe('导入预览的放行闸门', () => {
       commitImport: vi.fn() as never,
       toast: spies.toast as never,
     });
-    render(<ImportFlowHost />);
-    startImport('C:\\台账\\坏表.xlsx');
+    render(<ImportView />);
+    goImport('C:\\台账\\坏表.xlsx');
     await waitFor(() => {
       expect(spies.toast).toHaveBeenCalledWith('error', expect.stringContaining('表头对不上'));
     });

@@ -343,10 +343,7 @@ export function F02ProfilesSection({
     <section className="rc-card p-4">
       <h2 className="text-sm font-semibold text-slate-700 mb-1">判定方案与表 F.0.2 规则</h2>
       <p className="text-xs text-slate-500 mb-3 leading-5">
-        判定引擎按「当前生效方案」逐条查表（岩质 + 岩体结构类型 + 完整程度 → 找规则 → 查缺项 → 取第一条命中的分支）。
-        内置方案是 DL/T 5894-2025 的口径，只读、删不掉；要按工程经验调整，先「另存为自定义方案」再改。
-        改完点下方「保存设置」才生效，且只影响<strong>之后</strong>
-        的判定——已判过的分段要在分段页「一键重算」才会跟着变。
+        要改判定口径，先「另存为自定义方案」。查表顺序与缺项口径见说明书「分段与判定」。
       </p>
 
       <div className="flex flex-wrap items-end gap-2 mb-3">

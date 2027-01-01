@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { startImport } from '../components/ImportFlow';
+import { goImport } from '../components/ImportFlow';
 import { Banner, Button, DevRenderCounter, EmptyState, Flag, askConfirmAsync } from '../components/ui';
 import { SegmentEditRow } from '../components/SegmentEditRow';
 import { DevVirtualReadout, useVirtualRows, VirtualSpacers } from '../components/VirtualTable';
@@ -370,7 +370,7 @@ export function SegmentsView() {
   if (segments.length === 0) {
     return (
       <EmptyState title="该钻孔还没有分段数据" hint="先导入 Excel 回次数据，软件会自动归并出完整性分段。">
-        <Button variant="primary" onClick={() => startImport()}>
+        <Button variant="primary" onClick={() => goImport()}>
           去导入
         </Button>
       </EmptyState>

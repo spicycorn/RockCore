@@ -136,7 +136,7 @@ export function DevVirtualReadout({ rendered, total }: { rendered: number; total
   if (!DEV) return null;
   return (
     <span
-      className="text-[0.6875rem] text-slate-500"
+      className="text-[0.75rem] text-slate-500"
       title="开发模式专用：DOM 里真实渲染的行数 / 数据行数。DOM 行数应不超过可视区 + 上下缓冲。"
     >
       DOM 行 {rendered} / {total}

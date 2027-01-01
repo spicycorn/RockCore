@@ -2,11 +2,14 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+// 版本号只有 app/package.json 一个出处：界面上的 v{x.y.z} 由下面 define 注入，源码里不抄第二份
+import pkg from './package.json';
 
 // Tauri expects a fixed port in dev; clearScreen false keeps Rust messages visible.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   server: {
     port: 5173,
     strictPort: true,

@@ -1,10 +1,14 @@
 /**
- * 视图导航元数据的唯一来源：标签页、视图菜单、面包屑都从这里取，不在各处手写第二份。
+ * 视图导航元数据的唯一来源：左侧图标导航条、Ctrl+1..6、MCP 的 ui_navigate 都从这里取，
+ * 不在任何地方手写第二份清单。
  *
- * 顶部一排按"同类合并"显示，组内用子标签条切换。三条铁律：
- * ① VIEW_TABS 的键与顺序是 Ctrl+数字 与 MCP ui_navigate 的契约真源，改动必须同步演练 KEYS 与守卫；
- * ② 每个视图必须归属唯一 topGroup（漏一个键，功能就从子条上消失了——uiTheme 守卫盯这条）；
- * ③ 组的默认子视图=组内第一个，点顶层签必落有内容的页。
+ * 六页 = 导入 · 回次明细 · 分段 · 成果 · 设置 · 说明书。「成果」把占比统计与
+ * 《围岩分类分段成果表》放在同一页（看占比和出表是同一件事的两步）。
+ *
+ * 两条铁律：
+ * ① VIEW_TABS 的键与顺序是 Ctrl+数字 与 MCP ui_navigate 的契约真源，改顺序就是改快捷键；
+ * ② 老调用方传来的旧键必须经 resolveNav 映射（stats/report 并到 results），
+ *    不认的键一律由调用方抛错，不许安静地切到一个不存在的页。
  */
 
 import type { IconName } from '../components/icons';
@@ -12,115 +16,75 @@ import type { TabKey } from '../store/app';
 
 export interface ViewMeta {
   key: TabKey;
-  /** 标签页上的短名 */
-  label: string;
-  /** 图标（线描，跟随字号档位） */
-  icon: IconName;
-  /** 悬停说明：这个页能干什么 */
-  hint: string;
-  /** 分组：菜单按组分隔，也用于面包屑 */
-  group: '录入' | '查看' | '配置';
-  /** 顶层页签归属：每个视图恰好属于一组 */
-  topGroup: TopGroupKey;
-}
-
-/** 顶层组的键（顺序即顶部页签顺序） */
-export type TopGroupKey = 'data' | 'deliverables' | 'settings';
-
-export interface TopTabMeta {
-  key: TopGroupKey;
+  /** 图标条下方的短名与悬停说明里显示的名字 */
   label: string;
   icon: IconName;
+  /** 悬停说明：这一页能干什么，一句话说清 */
   hint: string;
 }
 
-/** 顶部一排：数据｜统计与成果｜设置（导入走左栏按钮） */
-export const TOP_TABS: TopTabMeta[] = [
-  { key: 'data', label: '数据', icon: 'runs', hint: '回次明细（只读追数）与分段围岩分类（编辑重算）' },
-  {
-    key: 'deliverables',
-    label: '统计与成果',
-    icon: 'stats',
-    hint: '本孔与全项目统计、《围岩分类分段成果表》预览与导出',
-  },
-  {
-    key: 'settings',
-    label: '设置',
-    icon: 'settings',
-    hint: '判据阈值与表 F.0.4 判定表、字号档位、AI 接入说明书与备份提醒',
-  },
-];
-
-/** 顺序即标签页顺序 = Ctrl+数字 的顺序 */
+/** 顺序即图标条顺序 = Ctrl+数字 的顺序（1 起） */
 export const VIEW_TABS: ViewMeta[] = [
+  {
+    key: 'import',
+    label: '导入',
+    icon: 'import',
+    hint: '选 xlsx 台账 → 逐行校验预览 → 提交入库；下面还留着最近提交过哪几个文件',
+  },
   {
     key: 'runs',
     label: '回次明细',
     icon: 'runs',
-    group: '查看',
-    topGroup: 'data',
     hint: '逐回次原始数据：段长、n、S、RQD、取芯率、碎屑量（只读，往回追数据用）',
   },
   {
     key: 'segments',
-    label: '分段与围岩分类',
+    label: '分段',
     icon: 'segments',
-    group: '查看',
-    topGroup: 'data',
     hint: '逐段补齐表 F.0.2 参数，围岩类别实时重算，Ctrl+S 保存',
   },
   {
-    key: 'stats',
-    label: '统计',
-    icon: 'stats',
-    group: '查看',
-    topGroup: 'deliverables',
-    hint: '当前孔的围岩类别与完整性占比、RQD 分布（按厚度加权）',
-  },
-  {
-    key: 'report',
-    label: '成果表',
+    key: 'results',
+    label: '成果',
     icon: 'report',
-    group: '查看',
-    topGroup: 'deliverables',
-    hint: '一键出《钻孔围岩分类分段成果表》：本孔或全项目，A4 横向预览可打印，导出带占比与口径说明的三表 Excel',
+    hint: '围岩类别与完整性占比、RQD 分布，接着往下是《围岩分类分段成果表》预览与导出',
   },
   {
     key: 'settings',
     label: '设置',
     icon: 'settings',
-    group: '配置',
-    topGroup: 'settings',
-    hint: '判据阈值与表 F.0.4 判定表、字号档位、附件与备份相关阈值',
+    hint: '判据阈值与表 F.0.4 判定表、字号档位、附件与备份阈值、AI 接入',
   },
   {
     key: 'manual',
     label: '说明书',
     icon: 'manual',
-    group: '配置',
-    topGroup: 'settings',
     hint: '内置使用说明书：快速上手、现场导入、判定、成果表、备份、AI 接入与常见问题',
   },
 ];
 
 export const VIEW_ORDER: TabKey[] = VIEW_TABS.map((v) => v.key);
 
-/** 视图 → 顶层组 的唯一归属（由每条 topGroup 派生，天然一致） */
-export const TOP_OF: Record<TabKey, TopGroupKey> = VIEW_TABS.reduce(
-  (acc, v) => ({ ...acc, [v.key]: v.topGroup }),
-  {} as Record<TabKey, TopGroupKey>,
-);
+/** 旧键 → 现页：MCP 客户端里存下的老说法（stats / report）不该因为并页而失灵 */
+export const NAV_ALIASES: Record<string, TabKey> = { stats: 'results', report: 'results' };
 
-/** 组内子视图（顺序=VIEW_TABS 里的先后，第一个即该组默认页） */
-export function subViews(top: TopGroupKey): ViewMeta[] {
-  return VIEW_TABS.filter((v) => v.topGroup === top);
+/** 把 ui_navigate 传来的视图名解析成真实页；认不出返回 null，由调用方报错点名 */
+export function resolveNav(view: string): { key: TabKey; viaAlias: boolean } | null {
+  const raw = String(view);
+  const direct = VIEW_TABS.find((v) => v.key === raw);
+  if (direct != null) return { key: direct.key, viaAlias: false };
+  const alias = NAV_ALIASES[raw];
+  if (alias != null) return { key: alias, viaAlias: true };
+  return null;
 }
 
-/** 点顶层页签落哪：该组第一个视图 */
-export function defaultViewOf(top: TopGroupKey): TabKey {
-  const first = subViews(top)[0];
-  if (!first) throw new Error(`顶层组「${top}」没有成员视图——键归属漏了`);
-  return first.key;
+/** Ctrl+数字 能按到第几页（守卫用它钉「菜单里有、快捷键按不出来」这类漏） */
+export const NAV_KEY_MAX = VIEW_TABS.length;
+
+/** 图标条上的序号提示：1 起；不在清单里返回 null */
+export function navKeyNumber(key: TabKey): number | null {
+  const i = VIEW_TABS.findIndex((v) => v.key === key);
+  return i < 0 ? null : i + 1;
 }
 
 export function viewMeta(key: TabKey): ViewMeta {
@@ -128,10 +92,3 @@ export function viewMeta(key: TabKey): ViewMeta {
   if (hit == null) throw new Error(`未知视图 ${key}`);
   return hit;
 }
-
-/** 「视图」菜单的分组（菜单渲染时按组之间插分隔线） */
-export const VIEW_MENU_GROUPS: { group: ViewMeta['group']; items: ViewMeta[] }[] = (
-  ['录入', '查看', '配置'] as ViewMeta['group'][]
-)
-  .map((group) => ({ group, items: VIEW_TABS.filter((v) => v.group === group) }))
-  .filter((g) => g.items.length > 0);

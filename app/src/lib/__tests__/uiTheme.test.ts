@@ -12,6 +12,17 @@
 
 import { describe, expect, it } from 'vitest';
 import { hasIcon, ICON_NAMES } from '../../components/icons';
+/**
+ * 外壳样式：glob 只收 ts/tsx，而 vitest 默认不解析 CSS（直接 import 拿到的是空串），
+ * 所以按原文读一次 styles.css——视觉规则判的就是这个文件本身。
+ */
+type NodeFsLike = { readFileSync(path: string, encoding: string): string };
+type NodeUrlLike = { fileURLToPath(url: string | URL): string };
+const shellCss = (async () => {
+  const fsMod = (await import('node:' + 'fs')) as unknown as NodeFsLike;
+  const urlMod = (await import('node:' + 'url')) as unknown as NodeUrlLike;
+  return fsMod.readFileSync(urlMod.fileURLToPath(new URL('../../styles.css', import.meta.url)), 'utf8');
+})();
 import {
   DEFAULT_FONT_SCALE,
   FONT_SCALE_MAX,
@@ -21,13 +32,11 @@ import {
   fontScaleLabel,
   fontScaleVars,
   parseFontScale,
-  statusToneVar,
   suggestFontScaleForDevicePixelRatio,
   toneForIssueLevel,
   toneForMissingFields,
-  toneForTab,
 } from '../theme';
-import { TOP_OF, TOP_TABS, VIEW_MENU_GROUPS, VIEW_ORDER, VIEW_TABS, defaultViewOf, subViews, viewMeta } from '../views';
+import { NAV_ALIASES, NAV_KEY_MAX, VIEW_ORDER, VIEW_TABS, navKeyNumber, resolveNav, viewMeta } from '../views';
 
 // glob 的键相对于本文件（如 '../store/app.ts'），所以按后缀取，且要求唯一命中
 const sources = import.meta.glob('../../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<
@@ -108,7 +117,7 @@ describe('字号档位：接进了 store、设置页与 CSS 变量', () => {
     expect(store).toMatch(/init\(\)[\s\S]{0,600}getSetting\(db, FONT_SCALE_KEY\)/);
   });
 
-  it('状态栏显示当前档位，用户能看见自己在哪一档', () => {
+  it('顶栏显示当前档位，用户能看见自己在哪一档', () => {
     expect(pick('App.tsx')).toContain('fontScaleLabel');
     expect(fontScaleLabel(1)).toContain('标准');
     expect(fontScaleLabel(1.23)).toContain('自定义');
@@ -201,17 +210,16 @@ describe('随包 DSH 配置包（mcp-dsh-bundle）', () => {
   });
 });
 
-describe('视图页签只有一份定义（六个视图）', () => {
-  it('视图、顺序稳定、分组齐全且菜单不缺页', () => {
-    // 顺序即 Ctrl+数字 的顺序
+describe('一层导航：图标条只有一份定义（六个页）', () => {
+  it('六页与顺序就是 Ctrl+数字 的契约，加减一页都得改这里', () => {
+    expect(VIEW_ORDER).toEqual(['import', 'runs', 'segments', 'results', 'settings', 'manual']);
     expect(VIEW_TABS).toHaveLength(6);
-    expect(VIEW_ORDER).toEqual(['runs', 'segments', 'stats', 'report', 'settings', 'manual']);
+    expect(NAV_KEY_MAX).toBe(6);
     expect(VIEW_TABS.map((v) => viewMeta(v.key).key)).toEqual(VIEW_ORDER);
-    expect(VIEW_MENU_GROUPS.map((g) => g.group)).toEqual(['查看', '配置']);
-    expect(VIEW_MENU_GROUPS.reduce((n, g) => n + g.items.length, 0)).toBe(6);
+    VIEW_TABS.forEach((v, i) => expect(navKeyNumber(v.key)).toBe(i + 1));
   });
 
-  it('每个视图都有图标、够长的说明与分组，图标真的存在', () => {
+  it('每页都有真图标与一句话说明：图标条只有图标，认页全靠悬停说明', () => {
     for (const v of VIEW_TABS) {
       expect(v.label.length).toBeGreaterThan(0);
       expect(v.hint.length).toBeGreaterThan(10);
@@ -219,41 +227,33 @@ describe('视图页签只有一份定义（六个视图）', () => {
     }
     expect(ICON_NAMES.length).toBeGreaterThanOrEqual(VIEW_TABS.length);
     expect(hasIcon('不存在的图标' as never)).toBe(false);
+    // 图件功能退出后留下的三个图标不许被谁"顺手"接回去用（有名字就有僵尸）
+    for (const dead of ['model3d', 'chart', 'section']) expect(hasIcon(dead as never)).toBe(false);
   });
 
-  it('组页签合并：每个键有唯一归属、组组有默认页、视图一个不丢（导入改按钮不丢功能——见 mcpContract 的 import 映射用例）', () => {
-    // 顶部四组（顺序即顶部页签顺序）
-    expect(TOP_TABS.map((t) => t.key)).toEqual(['data', 'deliverables', 'settings']);
-    // 视图键 → 组归属：全部有、恰好 3 组
-    for (const v of VIEW_TABS) expect(TOP_OF[v.key]).toBeTruthy();
-    expect(new Set(VIEW_TABS.map((v) => v.topGroup)).size).toBe(3);
-    // 每组非空、默认子视图=组内第一个；组内成员的归属必须真的指向本组
-    for (const t of TOP_TABS) {
-      const subs = subViews(t.key);
-      expect(subs.length).toBeGreaterThan(0);
-      expect(defaultViewOf(t.key)).toBe(subs[0].key);
-      for (const s of subs) expect(s.topGroup).toBe(t.key);
-    }
-    // 键在组并集里一个都不能丢（合并≠删除）
-    expect(TOP_TABS.reduce((n, t) => n + subViews(t.key).length, 0)).toBe(6);
-    // 顶层组的图标/名称/说明也得齐（顶部页签是给人看的，不是内部占位）
-    for (const t of TOP_TABS) {
-      expect(hasIcon(t.icon)).toBe(true);
-      expect(t.hint.length).toBeGreaterThan(10);
-      expect(t.label.length).toBeGreaterThan(0);
-    }
+  it('老键 stats / report 落到「成果」页；认不出的键交回调用方报错，不安静切页', () => {
+    expect(resolveNav('stats')).toEqual({ key: 'results', viaAlias: true });
+    expect(resolveNav('report')).toEqual({ key: 'results', viaAlias: true });
+    expect(resolveNav('segments')).toEqual({ key: 'segments', viaAlias: false });
+    expect(resolveNav('column')).toBeNull(); // 已退出的图件页不许因为"名字像"就复活
+    expect(resolveNav('')).toBeNull();
+    expect(Object.keys(NAV_ALIASES).sort()).toEqual(['report', 'stats']);
   });
 
-  it('App 从这份元数据渲染标签页与菜单，不再各处内联六元组', () => {
+  it('外壳只从这份元数据渲染图标条；菜单、组页签与组内子标签条都不许回来', () => {
     const app = pick('App.tsx');
     expect(app).toContain("from './lib/views'");
-    // 顶层必须渲染 TOP_TABS 五组，且存在组内子条（subViews 渲染）——
-    // 少任何一层都红：回退成九签（合并丢失）或子条没了（视图不可达）都钉得住
-    expect(app).toMatch(/items=\{TOP_TABS\.map/);
-    expect(app).toMatch(/subViews\(/);
-    expect(app).toContain('VIEW_MENU_GROUPS');
-    expect(app).not.toMatch(/\{\s*key:\s*'import',\s*label:\s*'导入'\s*\}/); // 旧的内联写法不许回来
-    expect(app).toMatch(/\/\^\[1-9\]\$\//); // Ctrl+1..9 与标签页顺序同源
+    expect(app).toMatch(/VIEW_TABS\.map/);
+    expect(app).toContain('NAV_KEY_MAX');
+    expect(app).toMatch(/\/\^\[1-9\]\$\//); // Ctrl+1..6 与图标条顺序同源
+    for (const dead of ['VIEW_MENU_GROUPS', 'TOP_TABS', 'subViews(', 'defaultViewOf(', '<Tabs']) {
+      expect(app, `三层导航的「${dead}」不许回来`).not.toContain(dead);
+    }
+    for (const menu of ['>文件<', '>视图<', '>帮助<']) expect(app, `菜单「${menu}」不许回来`).not.toContain(menu);
+    // 底栏只在做长事时出现：常驻那条灰边没人看，却永远占着高度
+    expect(app).toMatch(/tasks\.length > 0 &&/);
+    expect(app).toMatch(/className="rc-rail"/);
+    expect(pick('components/Sidebar.tsx')).toContain('rc-tree');
   });
 
   it('侧栏可折叠（窄屏与 150% 缩放下把树收起来），偏好记在 localStorage', () => {
@@ -275,14 +275,89 @@ describe('视图页签只有一份定义（六个视图）', () => {
   });
 });
 
-describe('状态色语义：同一件事在徽标、行、标签页上是同一个词', () => {
-  it('TS 侧只引用 CSS 变量，不在代码里写死 hex', () => {
-    expect(statusToneVar('block')).toBe('var(--color-state-block)');
-    expect(statusToneVar('warn')).toBe('var(--color-state-warn)');
-    expect(statusToneVar('idle')).toBe('var(--color-state-idle)');
+describe('视觉规则里能机检的两条：每屏一个实心主按钮、界面无成段说明文字', () => {
+  /** 六页各自的主文件；分件目录里的对话框是另一屏，不参与这一屏的计数 */
+  const PAGES = [
+    'components/ImportFlow.tsx',
+    'views/RunStatsView.tsx',
+    'views/SegmentsView.tsx',
+    'views/StatsView.tsx',
+    'views/ReportView.tsx',
+    'views/SettingsView.tsx',
+    'views/ManualView.tsx',
+  ];
+
+  it('一屏最多一个实心主按钮（互斥的空态引导不算第二个）', () => {
+    for (const f of PAGES) {
+      const text = pickShell(f);
+      // 一个文件里可能还挂着确认对话框（那是另一屏），所以只数第一个 <AppDialog 之前的主页面部分
+      const cut = text.indexOf('<AppDialog');
+      const page = cut < 0 ? text : text.slice(0, cut);
+      const primary = (page.match(/variant="primary"/g) ?? []).length;
+      const emptyStates = (page.match(/<EmptyState/g) ?? []).length;
+      expect(
+        primary - emptyStates,
+        `${f}：实心主按钮 ${primary} 个、空态 ${emptyStates} 个——一屏只能剩一个主操作`,
+      ).toBeLessThanOrEqual(1);
+    }
+    // 成果页把统计与成果表并成一屏：交付动作在下半页，统计那半必须一个都不留
+    expect(pick('views/StatsView.tsx')).not.toContain('variant="primary"');
   });
 
-  it('问题级别 / 缺项 / 视图状态的映射不打架', () => {
+  it('界面里没有成段说明文字：一段 ≥120 字的正文一律进说明书', () => {
+    // 判的是"两个标签之间的一整段中文"。title= / hint / toast / askConfirm 与说明书
+    // 都不是这个形状——那些地方本来就该把话写清楚，不该算进界面正文。
+    // 120 字是"成段"与"一两句现场提示"的分界：拆分／重算这类决策点前的两行说明留着，
+    // 再长就必须挪进说明书。
+    const offenders: string[] = [];
+    for (const [name, text] of Object.entries(sources)) {
+      if (!name.endsWith('.tsx') || name.includes('__tests__')) continue;
+      if (!/(^|\/)(views|components)\//.test(name) && !name.endsWith('App.tsx')) continue;
+      for (const m of text.matchAll(/>([^<>{}()=;]{119,})</g)) {
+        const t = m[1].replace(/\s+/g, ' ').trim();
+        if (t.length >= 120 && /[\u4e00-\u9fa5]/.test(t)) offenders.push(`${name}：${t.slice(0, 40)}…`);
+      }
+    }
+    expect(offenders, `界面里出现成段说明文字，该搬进 manual/manual.ts：\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('字号只留 3 档：12 辅助 / 13 正文 / 14 表格与标题，谁加第四档就红', async () => {
+    // 判的是小于 1rem 的"正文字号"；图标用 em 跟字号档位走，不在这条口径里。
+    // 正则只取到数字部分（.75 / 0.75 两种写法归一），所以这里也不带 rem 后缀。
+    const ALLOWED = new Set(['.75', '.8125', '.875']);
+    const found = new Map<string, string[]>();
+    const scan = (name: string, text: string): void => {
+      for (const m of text.matchAll(/(?:text-\[|font-size:\s*)(0?\.\d+)rem/g)) {
+        const v = m[1].startsWith('0.') ? m[1].slice(1) : m[1];
+        if (ALLOWED.has(v)) continue;
+        found.set(v, [...(found.get(v) ?? []), name]);
+      }
+    };
+    for (const [name, text] of Object.entries(sources)) scan(name, text);
+    scan('styles.css', await shellCss);
+    expect(
+      [...found.entries()],
+      `出现了第四档字号：\n${[...found].map(([v, f]) => `${v} → ${f[0]}`).join('\n')}`,
+    ).toEqual([]);
+    // 三档本身都要真的在用，别让某一档变成写在纸上的空规则
+    for (const px of ['.75rem', '.8125rem', '.875rem']) {
+      expect(Object.values(sources).join('\n') + (await shellCss)).toContain(px);
+    }
+  });
+});
+
+describe('状态色语义：同一件事在徽标、行、状态图标上是同一个词', () => {
+  it('状态色只有 styles.css 的 @theme 一个出处，组件里没有硬编码 hex', async () => {
+    const css = await shellCss;
+    expect(css.length, 'styles.css 没读到，这条守卫等于没跑').toBeGreaterThan(200);
+    for (const tone of ['idle', 'info', 'ok', 'warn', 'block']) expect(css).toContain(`--color-state-${tone}:`);
+    const ui = pick('components/ui.tsx');
+    // 徽标与状态旗走类名 + CSS 变量；组件里出现 #rrggbb 就是第二套色
+    expect(ui).toContain('rc-flag');
+    expect(ui).not.toMatch(/#[0-9a-fA-F]{6}\b/);
+  });
+
+  it('问题级别 / 缺项的映射不打架（同一个词在任何地方都是同一个色档）', () => {
     expect(toneForIssueLevel('阻断')).toBe('block');
     expect(toneForIssueLevel('警告')).toBe('warn');
     expect(toneForIssueLevel('说明')).toBe('info');
@@ -290,16 +365,12 @@ describe('状态色语义：同一件事在徽标、行、标签页上是同一�
     expect(toneForMissingFields(0)).toBe('ok');
     expect(toneForMissingFields(2)).toBe('warn');
     expect(toneForMissingFields(2, true)).toBe('block');
-    expect(toneForTab({ hasBorehole: false, loading: false })).toBe('idle');
-    expect(toneForTab({ hasBorehole: true, loading: false })).toBe('ok');
-    expect(toneForTab({ hasBorehole: true, loading: true })).toBe('info');
   });
 
-  it('每个状态都有中文说法（标签页圆点的悬停提示要用，不能漏一个显示 undefined）', () => {
+  it('每个状态都有中文说法（状态旗的悬停提示要用，不能漏一个显示 undefined）', () => {
     for (const tone of ['idle', 'info', 'ok', 'warn', 'block'] as const) {
       expect((STATUS_TONE_LABEL[tone] ?? '').length).toBeGreaterThan(1);
     }
-    expect(pick('components/ui.tsx')).toContain('statusToneVar');
     expect(pick('components/ui.tsx')).toContain('STATUS_TONE_LABEL');
   });
 

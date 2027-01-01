@@ -285,7 +285,7 @@ main [role='tab'] {
   background: var(--color-surface-alt);
 }
 .rc-section-label {
-  @apply text-[.6875rem] uppercase tracking-wider text-slate-400 select-none;
+  @apply text-[.75rem] uppercase tracking-wider text-slate-400 select-none;
 }
 
 /* 焦点可见性（键盘操作） */
@@ -535,7 +535,7 @@ main [role='tab'] {
   cursor: crosshair;
 }
 .rc-plan-label {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   fill: #475569;
 }
 .rc-plan-line {
@@ -549,11 +549,11 @@ main [role='tab'] {
   stroke-width: 1;
 }
 .rc-section-tick {
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   fill: #64748b;
 }
 .rc-section-hole-label {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   fill: #0f172a;
   font-weight: 600;
 }
@@ -584,4 +584,79 @@ main [role='tab'] {
 }
 .rc-link:hover {
   text-decoration: underline;
+}
+
+/* ==========================================================================
+   外壳：顶栏 · 52px 图标导航条 · 240px 项目树 · 主工作区（0.2.0 起只有一层导航）
+   --------------------------------------------------------------------------
+   这一屏的视觉规则只有四条，写在这里就是唯一出处：
+   ① 字号 3 档：13px 正文与控件、12px 辅助与徽标、14px 表格里的数字。没有 11px/10px——
+      现场笔记本上 10px 的灰字读不动，等于没写；
+   ② 灰阶 4 级：slate-700 主文、slate-500 辅助、slate-400 占位与分隔线上的字、
+      slate-900 只给极少数要强调的数字；
+   ③ 颜色只表达「这件事要不要你处理」（--color-state-* 一套），不做装饰；
+      顶栏与选中态用主色钢蓝，那是"位置"，不是"状态"；
+   ④ 一层容器有边框就够了，里面再分节只用分隔线（禁止卡片套卡片）；
+      每一屏只放一个实心主按钮，就是那一屏真正要交付的那个动作。
+   ========================================================================== */
+
+.rc-topbar {
+  @apply h-9 shrink-0 flex items-center bg-primary-700 text-white pr-3;
+}
+.rc-topbar-btn {
+  @apply w-8 h-9 inline-flex items-center justify-center hover:bg-white/10;
+}
+.rc-wordmark {
+  @apply px-2 font-semibold text-[.8125rem] tracking-wide;
+}
+/* 顶栏上的状态图标：只在真要提醒时出现（备份超期、恢复排队），点击进设置 */
+.rc-topbar-flag {
+  @apply w-7 h-7 inline-flex items-center justify-center rounded text-white/85 hover:bg-white/15;
+}
+
+.rc-rail {
+  @apply shrink-0 flex flex-col items-stretch pt-1 border-r border-line bg-surface;
+  width: 3.25rem;
+}
+.rc-rail-item {
+  @apply relative mx-1 mb-1 h-11 rounded-md inline-flex items-center justify-center text-slate-500
+    hover:bg-primary-50 hover:text-primary-700;
+}
+.rc-rail-item.is-on {
+  @apply bg-primary-50 text-primary-700;
+  /* 左侧一条 2px 钢蓝：选中位置，不是状态色 */
+  box-shadow: inset 2px 0 0 var(--color-primary-600);
+}
+
+/* 240px：孔号 + 状态徽标一行放得下，再宽就开始挤主工作区的表格 */
+.rc-tree {
+  width: 15rem;
+}
+
+/* 底栏：只在做长事时出现，平时不给界面加一条没人看的灰边 */
+.rc-taskbar {
+  @apply shrink-0 border-t border-line bg-surface px-3 py-1.5 space-y-1;
+}
+
+/* 页面骨架：标题行 + （可选）计数行 + 主体 + （可选）贴底小结 */
+.rc-page {
+  @apply h-full min-h-0 flex flex-col;
+}
+.rc-page-head {
+  @apply shrink-0 h-12 flex items-center gap-3 px-4 border-b border-line bg-surface;
+}
+.rc-page-title {
+  @apply text-[.8125rem] font-semibold text-slate-700 truncate;
+}
+.rc-page-actions {
+  @apply ml-auto flex items-center gap-2 shrink-0;
+}
+.rc-page-sub {
+  @apply shrink-0 min-h-8 flex flex-wrap items-center gap-3 px-4 py-1 border-b border-line bg-surface-alt text-[.75rem] text-slate-500;
+}
+.rc-page-body {
+  @apply flex-1 min-h-0 overflow-auto p-4;
+}
+.rc-page-foot {
+  @apply shrink-0 border-t border-line bg-surface px-4 py-2;
 }

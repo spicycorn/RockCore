@@ -173,7 +173,7 @@ export const SEGMENT_OPS: ControlOp[] = [
   {
     name: 'template_download',
     description:
-      '把软件内置的导入模板（Excel）写到指定路径，供现场按模板填数或发给协作方。与界面「下载导入模板」取的是同一份内置资源。说法：「给我一个空白导入模板」',
+      '把软件内置的导入模板（Excel）写到指定路径，供现场按模板填数或发给协作方。与导入页「下载模板…」取的是同一份内置资源。说法：「给我一个空白导入模板」',
     inputSchema: obj({ destPath: str('目标文件绝对路径，必须带 .xlsx 后缀') }, ['destPath']),
     run: async ({ destPath }: { destPath: string }) => {
       const p = String(destPath);

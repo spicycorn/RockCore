@@ -279,15 +279,20 @@ export function StatsView() {
             </Button>
           )}
           <Button onClick={() => void exportCsv()}>导出 CSV</Button>
-          <Button variant="primary" onClick={() => void exportExcel()}>
-            导出 Excel 成果表
+          {/* 成果页里统计与成果表并排：全页只留一个实心主按钮（下半页的「导出 Excel…」出成果表），
+              这边导的是上面这几张统计表，降成普通按钮，两个"导出 Excel"不能抢同一个视线 */}
+          <Button
+            onClick={() => void exportExcel()}
+            title="把上面这几张统计表导成 xlsx。要交付的《围岩分类分段成果表》用下半页的「导出 Excel…」"
+          >
+            导出统计表
           </Button>
         </span>
       </div>
 
       {loading ? (
         <div className="flex-1 min-h-0 flex flex-col gap-2 p-3">
-          {/* 读全项目分段与按孔汇总期间给骨架 + 阶段文字，不允许只留状态栏一行小字 */}
+          {/* 读全项目分段与按孔汇总期间给骨架 + 阶段文字，不允许只留一行小字 */}
           <div className="text-xs text-slate-500">{phase || '读取中…'}</div>
           <SkeletonRows rows={10} className="rounded-lg border border-line bg-surface" />
         </div>
@@ -342,7 +347,7 @@ export function StatsView() {
                     另有 {grouping.orphanCount} 段找不到所属钻孔，未计入上表（刷新或重读后会一致）。
                   </div>
                 )}
-                <div className="px-2 py-1.5 text-[0.6875rem] text-slate-400">
+                <div className="px-2 py-1.5 text-[0.75rem] text-slate-400">
                   未分类段照常计入总厚与 RQD 分布，只是不进类别占比；表里没有岩性列——软件不录入岩性。
                 </div>
               </div>

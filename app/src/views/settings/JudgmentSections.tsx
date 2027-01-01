@@ -96,11 +96,8 @@ export function JudgmentSections({
           </Button>
         </div>
         <p className="text-xs text-slate-500 mb-3 leading-5">
-          自动判级按「<b>估算组数 + 间距</b>」联合查表（间距区间写法：<code>A~B</code> 下限开上限闭、
-          <code>&gt;N</code>、<code>&lt;N</code>、<code>—</code>=不限）。 组数由回次数据估算：间距 &gt;50cm→1~2
-          组；10~50cm→2~3 组；≤10cm 档按碎屑平均块径（碎屑长÷碎屑块数）与上方阈值比较，细碎→&gt;3 组、否则 2~3 组。
-          组数写「无序」或间距写「—」的行不参与自动判级（如破碎行，仅可在分段页人工覆盖）。 行序 =
-          优先级，自上而下首次匹配即返回；本表修改<b>立即影响导入判级</b>（既有数据需重新导入重算）。
+          行序＝优先级，自上而下首条命中即返回；改完立即影响之后的导入判级。
+          表怎么读、组数怎么估，写在说明书「分段与判定」里。
         </p>
         <table className="rc-table w-full text-[0.8125rem]">
           <thead>

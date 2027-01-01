@@ -134,11 +134,6 @@ vi.mock('../backup', () => ({
   healthBlocker: vi.fn(() => null),
   healthSummary: vi.fn(() => '12 张表 · 完整性 ok'),
 }));
-// 导入流程宿主（UI 组件链）：ui_navigate 的 import 兼容别名只调它的 startImport。
-// mock 路径相对本文件解析：lib/__tests__ 下要到 src/components 得写 ../../
-vi.mock('../../components/ImportFlow', () => ({
-  startImport: vi.fn(),
-}));
 // 报表口径装配在 engine/reportModel，工作簿写在 engine/reportExport——两个都要 mock 掉副作用，
 // 但断言仍然检查「确实调用了它们」，以此证明 MCP 走的是界面同一条路径而不是另起一套。
 vi.mock('../../engine/reportModel', () => ({
@@ -303,13 +298,22 @@ describe('控制类注册表逐条可行性', () => {
     expect(listProjectSegments).toHaveBeenCalledTimes(1);
   });
 
-  it('ui_navigate import＝打开导入流程而不是页签（重测 Q1=A 兼容别名）', async () => {
-    const { startImport } = await import('../../components/ImportFlow');
+  it('ui_navigate import＝切到导入页（导入是一页，不是弹框）', async () => {
     const nav = CONTROL_OPS.find((o) => o.name === 'ui_navigate')!;
-    const res = (await nav.run({ view: 'import' })) as { opened: string };
-    expect(res.opened).toBe('import-flow');
-    expect(vi.mocked(startImport)).toHaveBeenCalledTimes(1);
-    expect(mockOf('setTab')).not.toHaveBeenCalled(); // 它不是切页签
+    mockOf('setTab').mockClear();
+    expect(await nav.run({ view: 'import' })).toEqual({ activeTab: 'import' });
+    expect(mockOf('setTab')).toHaveBeenCalledWith('import');
+  });
+
+  it('老视图名 stats / report 仍接受，但落到并好的「成果」页并说明原因', async () => {
+    const nav = CONTROL_OPS.find((o) => o.name === 'ui_navigate')!;
+    for (const old of ['stats', 'report']) {
+      mockOf('setTab').mockClear();
+      const res = (await nav.run({ view: old })) as { activeTab: string; note: string };
+      expect(res.activeTab).toBe('results');
+      expect(res.note).toContain('已并入「成果」页');
+      expect(mockOf('setTab')).toHaveBeenCalledWith('results');
+    }
   });
 
   it('backup_list：默认目录不存在→空列表；权限错误与显式目录照报（重测 R-06）', async () => {
@@ -358,7 +362,7 @@ describe('回环桥事件回路', () => {
 
     invokeMock.mockClear();
     await handleControlInvoke({ payload: { id: 2, tool: 'ui_navigate', args: { view: 'report' } } });
-    expect(mockOf('setTab')).toHaveBeenCalledWith('report');
+    expect(mockOf('setTab')).toHaveBeenCalledWith('results'); // 老键落到并好的成果页
     expect(invokeMock).toHaveBeenCalledWith('mcp_resolve', expect.objectContaining({ id: 2, ok: true }));
 
     invokeMock.mockClear();
@@ -437,7 +441,7 @@ it('ui_navigate 传不认识的视图名必须抛错（否则 setTab 安静不�
   await expect(nav.run({ view: 'no_such_view' })).rejects.toThrow(/未知视图/);
   expect(mockOf('setTab')).not.toHaveBeenCalled();
   await nav.run({ view: 'report' });
-  expect(mockOf('setTab')).toHaveBeenCalledWith('report');
+  expect(mockOf('setTab')).toHaveBeenCalledWith('results');
 });
 
 it('判定口径类的键必须被拒绝（prefs_update 只认界面偏好白名单，不是配置后门）', async () => {

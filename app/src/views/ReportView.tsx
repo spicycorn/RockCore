@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/app';
-import { startImport } from '../components/ImportFlow';
+import { goImport } from '../components/ImportFlow';
 import {
   assertClassesUpToDate,
   getSetting,
@@ -226,7 +226,7 @@ export function ReportView() {
     return (
       <div className="rc-view">
         <EmptyState title="还没有选择项目" hint="成果报表按项目或单孔出：先在左侧选择或新建一个项目，并导入台账。">
-          <Button variant="primary" onClick={() => startImport()}>
+          <Button variant="primary" onClick={() => goImport()}>
             去导入
           </Button>
         </EmptyState>
@@ -333,7 +333,7 @@ export function ReportView() {
             )}
             <p className="mt-2 text-xs text-slate-500 leading-6">
               预览是 A4 横向分页的打印稿样子（表头 + 分段表 + 表尾签字栏）；占比、缺项与口径说明在导出的 Excel
-              里另成两页。 表里的数字与分段页、三维、柱状图同一口径，任何一处不一致都算 bug。
+              里另成两页。 表里的数字与分段页、上半页的统计同一口径，任何一处不一致都算 bug。
             </p>
             {printJob ? (
               <div

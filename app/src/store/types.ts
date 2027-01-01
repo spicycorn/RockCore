@@ -19,7 +19,8 @@ import type { RockSpecificationConfig } from '../engine/config';
 import { type ImportPreview, type TemplateHoleParams } from '../engine/excelImport';
 
 /** 页面键：Ctrl+数字 与 MCP ui_navigate 的契约真源，顺序即快捷键顺序 */
-export type TabKey = 'runs' | 'segments' | 'stats' | 'report' | 'settings' | 'manual';
+/** 一层导航的六个页（顺序与快捷键见 lib/views.ts 的 VIEW_TABS） */
+export type TabKey = 'import' | 'runs' | 'segments' | 'results' | 'settings' | 'manual';
 
 export interface Toast {
   id: number;

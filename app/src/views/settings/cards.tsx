@@ -71,7 +71,7 @@ export function FontScaleCard() {
       <h2 className="text-sm font-semibold text-slate-700 mb-3">显示</h2>
       <Field
         label="字号档位"
-        hint={`当前 ${fontScaleLabel(fontScale)}。所有文字按 rem 缩放，这一档会同时作用于表格、对话框、图表与状态栏；阈值等数值本身不受影响。`}
+        hint={`当前 ${fontScaleLabel(fontScale)}。所有文字按 rem 缩放，这一档会同时作用于顶栏、表格、对话框与图表；阈值等数值本身不受影响。`}
       >
         <div className="flex flex-wrap items-center gap-1.5">
           {FONT_SCALE_PRESETS.map((p) => (
@@ -300,7 +300,7 @@ export function DataCard() {
       <div className="grid grid-cols-2 gap-4">
         <NumField
           label="备份提醒（天）"
-          hint="距上次备份超过这么多天，就在状态栏提示；填 0 = 不提醒。"
+          hint="距上次备份超过这么多天，就在顶栏亮一个黄色图标；填 0 = 不提醒。"
           value={draft.days}
           min={0}
           onCommit={(raw) => void saveNum(BACKUP_REMINDER_DAYS_KEY, 'days', raw, parseReminderDays)}

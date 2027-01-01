@@ -172,3 +172,45 @@ describe('附件的类型口径只有一处出处（报告 F-02 回归锁）', (
     expect(ops!.text).toContain('readAttachment(');
   });
 });
+
+describe('开发期假 IPC 桥只活在浏览器里（界面走查用的夹具不许进装机产物）', () => {
+  let root = '';
+  let fsMod: NodeFsLike;
+
+  beforeAll(async () => {
+    fsMod = (await import('node:' + 'fs')) as unknown as NodeFsLike;
+    const urlMod = (await import('node:' + 'url')) as unknown as NodeUrlLike;
+    root = urlMod.fileURLToPath(new URL('../..', import.meta.url));
+  });
+
+  const read = (rel: string): string => fsMod.readFileSync(`${root}/${rel}`, 'utf8');
+
+  it('入口只在 DEV 且检测不到桌面壳时动态导入它，别处不许静态引它', () => {
+    const main = read('main.tsx');
+    expect(main).toMatch(/import\.meta\.env\.DEV[\s\S]{0,200}await import\('\.\/lib\/devMockBridge'\)/);
+    expect(main).not.toMatch(/^import .*devMockBridge/m);
+    const users = fsMod
+      .readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((n) => /\.tsx?$/.test(n) && !n.includes('__tests__') && !n.endsWith('devMockBridge.ts'))
+      .filter((n) => fsMod.readFileSync(`${root}/${n}`, 'utf8').includes('devMockBridge'));
+    // 只有 main.tsx 认得它：多一个引用点就多一条把它带进生产构建的路
+    expect(users.map((n) => n.split('\\').join('/'))).toEqual(['main.tsx']);
+  });
+
+  it('真出过包就验产物：dist 里出现桥的标记就判红', () => {
+    // 这条只在 build 之后有说服力；本地没构建过时 dist 不存在，跳过而不是假绿。
+    let files: string[];
+    try {
+      files = fsMod.readdirSync(`${root}/../dist`, { recursive: true, encoding: 'utf8' });
+    } catch {
+      return;
+    }
+    const js = files.filter((n) => /\.js$/.test(n));
+    expect(js.length, 'dist 存在却一个 js 都没有，这条守卫等于没跑').toBeGreaterThan(0);
+    const dirty = js.filter((n) => fsMod.readFileSync(`${root}/../dist/${n}`, 'utf8').includes('ROCKCORE_DEV_MOCK'));
+    expect(
+      dirty.map((n) => n.split('\\').join('/')),
+      '生产产物里混进了开发期假桥',
+    ).toEqual([]);
+  });
+});
