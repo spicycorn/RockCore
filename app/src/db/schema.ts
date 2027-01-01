@@ -10,7 +10,27 @@
 // v7：projects 增 survey_unit / compiler / reviewer 三列（计划 6·成果报表的抬头字段）。
 // 三列都可留空：报表抬头按「项目字段 > 全局默认 > 空串（导出后手签）」三层兜底，
 // 所以这里必须是 DEFAULT ''，不能拿 NULL 当"没填"——NULL 与空串在报表里是两种含义就糟了。
-export const SCHEMA_VERSION = 10;
+// v11：段号 (borehole_id, seq) 加唯一索引，并把旧库里已经重号/缺号的 seq 按深度顺序重排一次
+//      （报告 D-01：拆分再合并后 seq 变成 1,3,3,4…）。索引不能在重排之前建——旧库正带着重号，
+//      直接建会失败，所以这一步不走 DDL，走 SEGMENTS_SEQ_GUARD_SQL。
+export const SCHEMA_VERSION = 11;
+
+/**
+ * 旧库段号修复 + 唯一索引兜底（报告 D-01）。三步顺序不能反：
+ * ① 与深度顺序不符的段先落到负数暂存区（这样中途不会撞 (borehole_id, seq) 唯一索引）；
+ * ② 负数翻正，就是最终段号；③ 最后才建唯一索引。
+ * 迁移只有 exec 这一条通道（没有查询能力），所以这一段是纯 SQL；
+ * 日常拆段/合并走 db/segments.ts 的 resequenceOps（同一句"按深度 1..n"，只是那里能拿到行）。
+ */
+export const SEGMENTS_SEQ_GUARD_SQL: readonly string[] = [
+  `WITH ranked AS (
+     SELECT id AS rid, ROW_NUMBER() OVER (PARTITION BY borehole_id ORDER BY depth_start, id) AS rn FROM segments
+   )
+   UPDATE segments SET seq = -(SELECT rn FROM ranked WHERE ranked.rid = segments.id)
+    WHERE seq <> (SELECT rn FROM ranked WHERE ranked.rid = segments.id)`,
+  'UPDATE segments SET seq = -seq WHERE seq < 0',
+  'CREATE UNIQUE INDEX IF NOT EXISTS uq_segments_borehole_seq ON segments(borehole_id, seq)',
+];
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS projects (
@@ -136,6 +156,7 @@ export async function ensureSchema(
   if (v === 0) {
     // 全新库：直接建到当前版本
     for (const stmt of splitStatements(SCHEMA_DDL)) await exec(stmt);
+    for (const stmt of SEGMENTS_SEQ_GUARD_SQL) await exec(stmt); // 空表：前两步不动一行，只把唯一索引建上
     await setVersion(SCHEMA_VERSION);
     return;
   }
@@ -169,6 +190,10 @@ export async function ensureSchema(
     if (v < 10) {
       await exec('DROP TABLE IF EXISTS profile_boundaries');
       await exec('DROP TABLE IF EXISTS profile_lines');
+    }
+    // v11：先把段号按深度重排回 1..n，再上唯一索引（顺序反了建索引会因重号直接失败）
+    if (v < 11) {
+      for (const stmt of SEGMENTS_SEQ_GUARD_SQL) await exec(stmt);
     }
     await setVersion(SCHEMA_VERSION);
   }

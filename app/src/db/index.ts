@@ -24,7 +24,6 @@ export type {
   ProjectInput,
   BoreholeInput,
   ImportBatchInput,
-  SegmentClassificationWrite,
   AttachmentRow,
   AttachmentFullRow,
 } from './rows';
@@ -33,14 +32,20 @@ export {
   effectiveF02,
   listSegments,
   listProjectSegments,
-  saveSegmentClassifications,
   previewSplit,
   splitSegment,
   mergeSegments,
-  countRegradeTargets,
-  regradeAutoIntegrity,
 } from './segments';
-export type { SegmentSplitResult, SplitSide, SplitPreview, RegradeResult } from './segments';
+// 判级落库那一簇（保存并重算 / 一键重算 / 导出前对账）在 db/regrade.ts：派生字段只有那一处能写
+export {
+  assertClassesUpToDate,
+  countRegradeTargets,
+  countStaleClasses,
+  regradeHoleSegments,
+  saveSegmentFieldsAndRegrade,
+} from './regrade';
+export type { SegmentSplitResult, SplitSide, SplitPreview } from './segments';
+export type { RegradeResult, SegmentFieldWrite } from './regrade';
 export { getSetting, setSetting } from './settings';
 export { runOps } from './sql';
 export type { Sql } from './sql';

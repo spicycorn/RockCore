@@ -10,7 +10,7 @@ import { commitBatchItems, type BatchCommitItem } from '../batchImport';
 import { defaultConfig } from '../../engine/config';
 import { IntegrityLevel, RockHardnessLevel, RockStructureType, RockType } from '../../engine/enums';
 import type { ImportPreview, ImportRow } from '../../engine/excelImport';
-import type { Sql } from '..';
+import { countStaleClasses, type Sql } from '..';
 
 const config = defaultConfig();
 
@@ -254,5 +254,119 @@ describe('commitBatchItems：取消门控（计划 11·S6/S7）', () => {
     ]);
     expect(results.map((r) => r.ok)).toEqual([true, true, true]);
     expect(log.importTx.map((t) => t.hole)).toEqual([7, 9, 11]);
+  });
+});
+
+describe('导入即持久化类别（报告 D-02：界面有类别、报表全未分类）', () => {
+  /** 会记事的小库：saveImport 插进去的分段留下来，收尾的重算再把它读回去、写回类别与依据 */
+  function stateful(): { db: Sql; rows: Record<string, unknown>[] } {
+    const rows: Record<string, unknown>[] = [];
+    let nextId = 1;
+    const db: Sql = {
+      execute: async () => ({ lastInsertId: 0, rowsAffected: 1 }),
+      select: async <T>(sql: string, bind?: unknown[]): Promise<T[]> => {
+        const v = (bind ?? []).map(Number);
+        if (/^SELECT \* FROM boreholes WHERE id = \?1$/.test(sql)) {
+          return [
+            {
+              id: v[0],
+              project_id: 1,
+              number: 'ZK1',
+              orifice_elevation: 100,
+              total_depth: 20,
+              measured_depth: null,
+              groundwater_depth: null,
+              inclination_angle: 90,
+              azimuth: null,
+              created_at: '',
+              orifice_x: null,
+              orifice_y: null,
+              orifice_z: null,
+            },
+          ] as unknown as T[];
+        }
+        if (/^SELECT \* FROM projects WHERE id = \?1$/.test(sql)) {
+          return [
+            {
+              id: 1,
+              project_number: 'P1',
+              name: '测试',
+              phase: '',
+              cave_axis_azimuth: null,
+              created_at: '',
+              survey_unit: '',
+              compiler: '',
+              reviewer: '',
+            },
+          ] as unknown as T[];
+        }
+        return rows.map((r) => ({ ...r })) as unknown as T[];
+        return [];
+      },
+      transaction: async (statements) => {
+        let batchId = 500;
+        for (const st of statements) {
+          const q = st.params ?? [];
+          if (st.sql.startsWith('INSERT INTO segments')) {
+            batchId = Number(q[1]);
+            rows.push({
+              id: nextId++,
+              borehole_id: Number(q[0]),
+              batch_id: Number(q[1]),
+              seq: Number(q[2]),
+              depth_start: Number(q[3]),
+              depth_end: Number(q[4]),
+              thickness_m: Number(q[5]),
+              run_count: Number(q[6]),
+              total_pieces: Number(q[7]),
+              spacing_cm: Number(q[8]),
+              rqd: Number(q[9]),
+              integrity_level: Number(q[10]),
+              integrity_override: null,
+              rock_type: Number(q[11]),
+              structure_type: Number(q[12]),
+              hardness: Number(q[13]),
+              homogeneity: 1,
+              groundwater: 1,
+              cave_angle_lt30: 0,
+              rock_class: null,
+              basis: null,
+              f02_profile: null,
+              adjust_note: null,
+              updated_at: '',
+            });
+          } else if (/^UPDATE segments SET integrity_level = \?2/.test(st.sql)) {
+            const row = rows.find((r) => r.id === Number(q[0]));
+            if (row != null) {
+              row.integrity_level = Number(q[1]);
+              row.rock_class = q[2] as number | null;
+              row.basis = q[3] as string;
+              row.f02_profile = q[5] as string;
+            }
+          }
+        }
+        return batchId;
+      },
+    };
+    return { db, rows };
+  }
+
+  it('提交导入后库里就带着判定依据与方案名，紧接着导报表不会被闸门拦下', async () => {
+    const { db, rows } = stateful();
+    const row = {
+      ...mkRow(4, 1, 0, 2),
+      rockType: RockType.HardRock,
+      structureType: RockStructureType.Massive,
+      hardness: RockHardnessLevel.StrongRock,
+    };
+    const results = await commitBatchItems(db, 1, config, [
+      item({ fileName: 'zk7.xlsx', preview: mkPreview('ZK1', [row]), boreholeId: 7 }),
+    ]);
+    expect(results[0].ok).toBe(true);
+    expect(rows).toHaveLength(1);
+    expect(String(rows[0].basis).length, '库里没写依据，报表就只能全"未分类"').toBeGreaterThan(0);
+    expect(rows[0].f02_profile).toBe(config.f02Rules.name);
+    // 这一孔的库与当前口径已经一致：导出前的对账不再点名（报告 D-02 的验收口径）
+    expect(await countStaleClasses(db, [7], config)).toBe(0);
   });
 });

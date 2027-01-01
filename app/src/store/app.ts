@@ -19,9 +19,9 @@ import {
   countRegradeTargets,
   mergeSegments,
   previewSplit,
-  regradeAutoIntegrity,
+  regradeHoleSegments,
   saveImport,
-  saveSegmentClassifications,
+  saveSegmentFieldsAndRegrade,
   splitSegment,
   updateBorehole,
   updateBoreholeParams,
@@ -296,7 +296,7 @@ export const useApp = create<AppState>((set, get, store) => {
           preview.rows.filter((r) => r.status !== 'blocked' && r.runNo != null).map((r) => r.runNo),
         ).size;
         get().progressStep(taskId, { phase: '写入数据库（单事务原子替换）', step: 1 });
-        await saveImport(db, target, { fileName, startDepth, runCount }, preview.rows, preview.segments);
+        await saveImport(db, target, { fileName, startDepth, runCount }, preview.rows, preview.segments, config);
         get().progressStep(taskId, { phase: '刷新界面数据', step: 1 });
         if (target === boreholeId) await get().refreshBoreholeData(); // 只刷当前正在看的孔，批量时不白拉
         await get().refreshBoreholes(); // 孔深已按 Σ回次进尺 自动回写，侧栏立即反映
@@ -350,9 +350,10 @@ export const useApp = create<AppState>((set, get, store) => {
     async saveSegmentEdits(writes) {
       const db = get().db;
       if (!db) return;
-      const taskId = get().progressStart(`保存分段与围岩分类（${writes.length} 段）`, 2, false);
+      const taskId = get().progressStart(`保存分段参数并重算分类（${writes.length} 段）`, 2, false);
       try {
-        await saveSegmentClassifications(db, writes);
+        // 只写输入字段；类别与依据由同一段重算代码落库（界面、统计、报表因此只会有一句话）
+        await saveSegmentFieldsAndRegrade(db, writes, get().config);
         get().progressStep(taskId, { phase: '刷新界面数据', step: 1 });
         await get().refreshBoreholeData();
         await afterWrite();
@@ -379,14 +380,14 @@ export const useApp = create<AppState>((set, get, store) => {
         progressStep(taskId, { phase: '第 1 步：从原始回次还原两段的厚 / n / S / RQD…' });
         const r = await splitSegment(db, id, depth);
         progressStep(taskId, { phase: '第 2 步：按当前判定表重算本孔分段判级与围岩类别…' });
-        const re = await regradeAutoIntegrity(db, [r.first.borehole_id], get().config);
+        const re = await regradeHoleSegments(db, [r.first.borehole_id], get().config);
         progressStep(taskId, { phase: '第 3 步：刷新界面…' });
         await get().refreshBoreholeData();
         const pr =
           r.prorated.length > 0 ? `；回次 ${r.prorated.join('、')} 跨拆分点，按比例摊到两段（已记入该段溯源）` : '';
         toast(
           'success',
-          `已拆成两段${pr}。本孔 ${re.updated} 段的完整性与围岩类别已按当前判定表重算（${re.keptOverride} 段有人工覆盖，未动）。`,
+          `已拆成两段${pr}。本孔 ${re.updated} 段的完整性与围岩类别已按当前判定表重算（${re.keptOverride} 段按人工覆盖的等级判，等级本身没动）。`,
         );
         await afterWrite();
         return true;
@@ -407,12 +408,12 @@ export const useApp = create<AppState>((set, get, store) => {
         progressStep(taskId, { phase: '第 1 步：校验相邻关系并加权合并厚 / n / RQD…' });
         const merged = await mergeSegments(db, ids);
         progressStep(taskId, { phase: '第 2 步：按当前判定表重算本孔分段判级与围岩类别…' });
-        const re = await regradeAutoIntegrity(db, [merged.borehole_id], get().config);
+        const re = await regradeHoleSegments(db, [merged.borehole_id], get().config);
         progressStep(taskId, { phase: '第 3 步：刷新界面…' });
         await get().refreshBoreholeData();
         toast(
           'success',
-          `已合并为 ${merged.depth_start}–${merged.depth_end} m 一段。本孔 ${re.updated} 段已重算（${re.keptOverride} 段有人工覆盖，未动）。`,
+          `已合并为 ${merged.depth_start}–${merged.depth_end} m 一段。本孔 ${re.updated} 段已重算（${re.keptOverride} 段按人工覆盖的等级判，等级本身没动）。`,
         );
         await afterWrite();
         return true;
@@ -435,13 +436,13 @@ export const useApp = create<AppState>((set, get, store) => {
       }
       const taskId = progressStart(`重算分段判级（${ids.length} 个孔）`, ids.length, false);
       try {
-        const re = await regradeAutoIntegrity(db, ids, get().config, (done, total, label) => {
+        const re = await regradeHoleSegments(db, ids, get().config, (done, total, label) => {
           progressStep(taskId, { phase: `正在重算第 ${done}/${total} 个孔：${label}`, step: 1 });
         });
         await get().refreshBoreholeData();
         toast(
           'success',
-          `已重算 ${re.updated} 段：完整性变化 ${re.levelChanged} 段、围岩类别变化 ${re.classChanged} 段；${re.keptOverride} 段有人工覆盖未参与。`,
+          `已重算 ${re.updated} 段：完整性变化 ${re.levelChanged} 段、围岩类别变化 ${re.classChanged} 段；${re.keptOverride} 段按人工覆盖的等级判（等级本身没动）。`,
         );
         await afterWrite();
         return re;

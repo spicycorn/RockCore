@@ -1,7 +1,9 @@
 // 导入批次与回次台账：一次导入写一批回次，批次列表供追溯与撤销。
 
 import type { ImportRow, ImportSegment } from '../engine/excelImport';
+import type { RockSpecificationConfig } from '../engine/config';
 
+import { regradeHoleSegments } from './regrade';
 import type { BatchRow, ImportBatchInput, RunStatRow } from './rows';
 import type { Sql } from './sql';
 import { runOps } from './sql';
@@ -9,7 +11,10 @@ import { runOps } from './sql';
 /**
  * 导入落库：同钻孔旧批次整体替换（对齐 1.x 语义）。
  * 事务一：删旧数据 + 插新批次（原子替换，取回 batchId）；
- * 事务二：批次明细（回次统计 + 完整性分段）。
+ * 事务二：批次明细（回次统计 + 完整性分段）；
+ * 收尾：按当前口径把这一孔的完整程度、围岩类别与判定依据算齐落库。
+ * 收尾这步不能省（报告 D-02）：分段页在内存里就能看出类别，库里若是空的，紧接着导出的
+ * 成果就会是"界面看着有类别、报表全未分类"这种静默产物错误。
  */
 export async function saveImport(
   db: Sql,
@@ -17,6 +22,7 @@ export async function saveImport(
   batch: ImportBatchInput,
   rows: readonly ImportRow[],
   segments: readonly ImportSegment[],
+  config: RockSpecificationConfig,
 ): Promise<number> {
   // 孔深 = 起始深度 + Σ回次进尺（出图深度一律以进尺为准，测量深度仅核对）
   const autoTotalDepth =
@@ -92,6 +98,7 @@ export async function saveImport(
     });
   }
   if (ops.length > 0) await runOps(db, ops);
+  await regradeHoleSegments(db, [boreholeId], config);
   return batchId;
 }
 

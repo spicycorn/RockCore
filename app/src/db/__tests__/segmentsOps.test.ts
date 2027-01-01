@@ -8,10 +8,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  assertClassesUpToDate,
+  countStaleClasses,
   listSegments,
   mergeSegments,
-  regradeAutoIntegrity,
-  saveSegmentClassifications,
+  regradeHoleSegments,
+  saveSegmentFieldsAndRegrade,
   splitSegment,
   type BoreholeRow,
   type ProjectRow,
@@ -63,12 +65,6 @@ class FakeDb {
   private apply(sqlRaw: string, values: unknown[]): void {
     const sql = this.norm(sqlRaw);
     const v = values;
-    if (
-      /^UPDATE segments SET seq = seq \+ 1, updated_at = \?2 WHERE borehole_id = \?1 AND depth_start > \?3$/.test(sql)
-    ) {
-      for (const s of this.segments) if (s.borehole_id === v[0] && s.depth_start > Number(v[2])) s.seq += 1;
-      return;
-    }
     if (sql.startsWith('INSERT INTO segments (')) {
       const src = this.segments.find((s) => s.id === Number(v[0]));
       if (src == null) throw new Error('INSERT..SELECT 找不到来源段');
@@ -108,11 +104,11 @@ class FakeDb {
       this.segments = this.segments.filter((s) => s.id !== Number(v[0]));
       return;
     }
-    if (
-      /^UPDATE segments SET seq = seq - \?2, updated_at = \?3 WHERE borehole_id = \?1 AND depth_start > \?4$/.test(sql)
-    ) {
-      // ?4 是第 4 个绑定值（下标 3）：这里取错下标就会静默不位移，seq 断言必须变红
-      for (const s of this.segments) if (s.borehole_id === v[0] && s.depth_start > Number(v[3])) s.seq -= Number(v[1]);
+    if (/^UPDATE segments SET seq = \?2 WHERE id = \?1$/.test(sql)) {
+      // 段号统一重排（报告 D-01）：暂存值是负数，最终值必须为正——中途留在负数就是没翻正
+      const row = this.segments.find((s) => s.id === Number(v[0]));
+      if (row == null) throw new Error(`重排段号时这段不存在：#${String(v[0])}`);
+      row.seq = Number(v[1]);
       return;
     }
     if (
@@ -130,14 +126,32 @@ class FakeDb {
       row.f02_profile = v[5] as string | null;
       return;
     }
-    if (/^UPDATE segments SET integrity_override = \?1/.test(sql)) {
-      // ?12 才是段 id（计划 10 在 ?11 处多绑了溯源列，桩必须跟着挪，否则写错行还能"通过"）
-      const row = this.segments.find((s) => s.id === Number(v[11]));
+    if (/^UPDATE segments SET integrity_override = \?1, rock_type = \?2/.test(sql)) {
+      // 「保存并重算」里只写输入字段那一笔：段 id 在 ?9（下标 8），取错下标就会写到别的段身上
+      const row = this.segments.find((s) => s.id === Number(v[8]));
       if (row == null) return;
       row.integrity_override = v[0] as number | null;
-      row.rock_class = v[7] as number | null;
-      row.basis = v[8] as string | null;
-      row.f02_profile = v[10] as string | null;
+      row.rock_type = Number(v[1]);
+      row.structure_type = Number(v[2]);
+      row.hardness = Number(v[3]);
+      row.homogeneity = Number(v[4]);
+      row.groundwater = Number(v[5]);
+      row.cave_angle_lt30 = v[6] as number | null;
+      row.updated_at = v[7] as string;
+      return;
+    }
+    if (
+      /^UPDATE segments SET rock_class = \?2, basis = \?3, updated_at = \?4, f02_profile = \?5 WHERE id = \?1 AND integrity_override IS NOT NULL$/.test(
+        sql,
+      )
+    ) {
+      // 人判段那一笔：只许写类别与依据，等级列不许出现在语句里
+      const row = this.segments.find((s) => s.id === Number(v[0]));
+      if (row == null || row.integrity_override == null) return;
+      row.rock_class = v[1] as number | null;
+      row.basis = v[2] as string | null;
+      row.updated_at = v[3] as string;
+      row.f02_profile = v[4] as string | null;
       return;
     }
     throw new Error(`桩没实现这条写语句：${sql}`);
@@ -177,6 +191,11 @@ class FakeDb {
       }
       if (/^SELECT \* FROM projects WHERE id = \?1$/.test(sql)) {
         return (this.project != null && this.project.id === Number(v[0]) ? [this.project] : []) as unknown as T[];
+      }
+      if (/^SELECT DISTINCT borehole_id FROM segments WHERE id IN \(/.test(sql)) {
+        const ids = new Set(v.map(Number));
+        const holeIds = [...new Set(this.segments.filter((s) => ids.has(s.id)).map((s) => s.borehole_id))];
+        return holeIds.map((borehole_id) => ({ borehole_id })) as unknown as T[];
       }
       throw new Error(`桩没实现这条查询：${sql}`);
     },
@@ -376,49 +395,36 @@ describe('splitSegment：人工拆段', () => {
     expect(second.hardness).toBe(3);
   });
 
-  it('两条溯源各走各的列：拆分照抄方案名、分类保存覆盖 basis 但不动 adjust_note', async () => {
+  it('两条溯源各走各的列：拆分照抄方案名、保存重算覆盖 basis 但不动 adjust_note', async () => {
     const f = setup();
+    // 保存只交输入字段：类别、依据与方案名一律由重算现算（报告 D-03：谁替软件填一个类别，
+    // 库里就会出现"完整程度=人判的、依据=自动判的"这种自相矛盾）
+    const fields = {
+      integrityOverride: null,
+      rockType: 1,
+      structureType: 1,
+      hardness: 1,
+      homogeneity: 1,
+      groundwater: 1,
+      caveAngleLt30: false,
+    };
+    const basisHead = '硬质岩·整体状或巨厚层状结构';
 
-    // ① 先给原段记一个判定方案，再拆分——新段是同一次判定的延续，方案名必须跟着照抄
-    await saveSegmentClassifications(f.sql, [
-      {
-        id: 11,
-        integrityOverride: null,
-        rockType: 1,
-        structureType: 1,
-        hardness: 1,
-        homogeneity: 1,
-        groundwater: 1,
-        caveAngleLt30: false,
-        rockClass: 3,
-        basis: '原段依据',
-        f02Profile: '甲方案',
-      },
-    ]);
+    // ① 先按当前口径判一次，再拆分——新段是同一次判定的延续，方案名必须跟着照抄
+    await saveSegmentFieldsAndRegrade(f.sql, [{ id: 11, ...fields }], config());
+    const saved = f.segments.find((s) => s.id === 11)!;
+    expect(saved.basis, '保存后库里就该有算出来的依据').toContain(basisHead);
+    expect(saved.f02_profile).toBe(config().f02Rules.name);
     const { second } = await splitSegment(f.sql, 11, 2);
-    expect(second.f02_profile).toBe('甲方案');
+    expect(second.f02_profile).toBe(config().f02Rules.name);
     const before = second.adjust_note ?? '';
     expect(before.length).toBeGreaterThan(0);
 
-    // ② 再保存分类：basis 被整段覆盖（这是既有语义），方案名进自己的列、adjust_note 一个字都不动
-    await saveSegmentClassifications(f.sql, [
-      {
-        id: second.id,
-        integrityOverride: null,
-        rockType: 1,
-        structureType: 1,
-        hardness: 1,
-        homogeneity: 1,
-        groundwater: 1,
-        caveAngleLt30: false,
-        rockClass: 3,
-        basis: '查表规则2……',
-        f02Profile: '乙方案（现场改）',
-      },
-    ]);
+    // ② 再保存一次：basis 被重算整段覆盖（既有语义），方案名进自己的列、adjust_note 一个字都不动
+    await saveSegmentFieldsAndRegrade(f.sql, [{ id: second.id, ...fields }], config());
     const after = f.segments.find((s) => s.id === second.id)!;
-    expect(after.basis).toBe('查表规则2……');
-    expect(after.f02_profile).toBe('乙方案（现场改）');
+    expect(after.basis).toContain(basisHead);
+    expect(after.f02_profile).toBe(config().f02Rules.name);
     expect(after.adjust_note).toBe(before);
   });
 
@@ -441,28 +447,29 @@ describe('splitSegment：人工拆段', () => {
       homogeneity: 1,
       groundwater: 1,
       caveAngleLt30: false,
-      rockClass: 3,
-      basis: '自动',
-      f02Profile: null,
     };
     const before = f.writes.length;
 
     // 报告里的病根组合：硬质岩 + 较软岩
-    await expect(saveSegmentClassifications(f.sql, [{ ...legal, hardness: 3 }])).rejects.toThrow(
+    await expect(saveSegmentFieldsAndRegrade(f.sql, [{ ...legal, hardness: 3 }], config())).rejects.toThrow(
       /E_FIELD_CONSISTENCY｜段 #11：坚硬程度「较软岩」与岩质「硬质岩」矛盾/,
     );
     // 两段各有各的矛盾，两句都点名（不能只报第一个就放过第二个）
     await expect(
-      saveSegmentClassifications(f.sql, [
-        { ...legal, hardness: 3 },
-        { ...legal, id: 12, structureType: 11 }, // 碎块状或碎屑状结构属软质岩
-      ]),
+      saveSegmentFieldsAndRegrade(
+        f.sql,
+        [
+          { ...legal, hardness: 3 },
+          { ...legal, id: 12, structureType: 11 }, // 块状或次块状结构属软质岩
+        ],
+        config(),
+      ),
     ).rejects.toThrow(/段 #11：[\s\S]*段 #12：[\s\S]*结构「块状或次块状结构」属软质岩/);
     expect(f.writes.length, '被拒的写语句一条都不许发出去').toBe(before);
     expect(JSON.stringify(f.segments)).toContain('"id":11'); // 原段还在，没被半写坏
 
     // 合法组合必须能存：否则这道断言就成了"什么都写不进"的假绿
-    await saveSegmentClassifications(f.sql, [legal]);
+    await saveSegmentFieldsAndRegrade(f.sql, [legal], config());
     expect(f.writes.length).toBeGreaterThan(before);
   });
 });
@@ -559,7 +566,7 @@ describe('mergeSegments：人工合并', () => {
   });
 });
 
-describe('regradeAutoIntegrity：一键重算', () => {
+describe('regradeHoleSegments：一键重算', () => {
   /** 一段正常 + 一段人工覆盖 + 一段含破碎回次 */
   function setup(): FakeDb {
     const f = new FakeDb();
@@ -602,21 +609,26 @@ describe('regradeAutoIntegrity：一键重算', () => {
     return f;
   }
 
-  it('人工覆盖段一个字节都不写（等级、类别、依据全原样）', async () => {
+  it('人判过的段：等级一个字节都不写，但类别与依据按人判的等级重算（报告 D-03）', async () => {
     const f = setup();
-    const r = await regradeAutoIntegrity(f.sql, [1], config());
+    const r = await regradeHoleSegments(f.sql, [1], config());
     expect(r.keptOverride).toBe(1);
     const kept = f.segments.find((s) => s.id === 32)!;
+    // 等级那一列是人判的：重算没资格改
     expect(kept.integrity_level).toBe(IntegrityLevel.Intact);
-    expect(kept.rock_class).toBe(2);
-    expect(kept.basis).toBe('人判依据');
-    const written = f.writes.filter((w) => w.values[0] === 32);
-    expect(written).toEqual([]);
+    // 类别与依据必须跟着人判的等级走：旧库里那对"人判依据 + Ⅲ 类"是自相矛盾的成果
+    expect(kept.basis).not.toBe('人判依据');
+    expect(kept.basis).toContain('硬质岩·整体状或巨厚层状结构·完整');
+    expect(kept.rock_class).not.toBe(2);
+    const written = f.writes.filter((w) => w.values[0] === 32 && /UPDATE segments/.test(w.sql));
+    expect(written).toHaveLength(1);
+    expect(written[0].sql).toContain('integrity_override IS NOT NULL');
+    expect(written[0].sql).not.toContain('integrity_level');
   });
 
   it('每条写语句都带 override 守卫，且同时写回类别与依据（不能只改等级）', async () => {
     const f = setup();
-    await regradeAutoIntegrity(f.sql, [1], config());
+    await regradeHoleSegments(f.sql, [1], config());
     const writes = f.writes.filter((w) => /UPDATE segments SET integrity_level/.test(w.sql));
     expect(writes.length).toBeGreaterThan(0);
     for (const w of writes) {
@@ -628,13 +640,13 @@ describe('regradeAutoIntegrity：一键重算', () => {
 
   it('含破碎回次的段直接判破碎，不走间距判级', async () => {
     const f = setup();
-    await regradeAutoIntegrity(f.sql, [1], config());
+    await regradeHoleSegments(f.sql, [1], config());
     expect(f.segments.find((s) => s.id === 33)!.integrity_level).toBe(IntegrityLevel.Broken);
   });
 
   it('碎屑均值口径与导入期一致：同一段数据「重算」与「按导入路径重算」等级相同', async () => {
     const f = setup();
-    await regradeAutoIntegrity(f.sql, [1], config());
+    await regradeHoleSegments(f.sql, [1], config());
     const regraded = f.segments.find((s) => s.id === 31)!.integrity_level;
 
     // 导入期口径：回次 → 归并器 → RockMassSegment.fragMeanSizeCm → judgeIntegrity
@@ -662,7 +674,7 @@ describe('regradeAutoIntegrity：一键重算', () => {
   it('逐孔回报进度（耗时操作不能让界面静默）', async () => {
     const f = setup();
     const seen: string[] = [];
-    await regradeAutoIntegrity(f.sql, [1, 2], config(), (done, total, label) => {
+    await regradeHoleSegments(f.sql, [1, 2], config(), (done, total, label) => {
       seen.push(`${done}/${total}/${label}`);
     });
     expect(seen).toEqual(['1/2/ZK1', '2/2/#2']);
@@ -706,5 +718,98 @@ describe('溯源列、抬头列与已退出表的迁移（加列的可空性有�
     expect(f02).toEqual(['ALTER TABLE segments ADD COLUMN f02_profile TEXT']);
     expect(f02[0]).not.toMatch(/NOT NULL|DEFAULT/i);
     expect(writtenVersion).toBe(SCHEMA_VERSION);
+  });
+});
+
+describe('段号统一重排（报告 D-01：拆分再合并后 seq 成了 1,3,3,4…）', () => {
+  /** 三段的孔：报告里那三步（拆一段、再把拆出来的两段合回去）就发生在这种孔上 */
+  function threeSegs(): FakeDb {
+    const f = new FakeDb();
+    f.hole = hole();
+    f.segments = [
+      seg({ id: 31, seq: 1, depth_start: 0, depth_end: 2 }),
+      seg({ id: 32, seq: 2, depth_start: 2, depth_end: 4 }),
+      seg({ id: 33, seq: 3, depth_start: 4, depth_end: 6 }),
+    ];
+    f.runs = [
+      run({ depth_start: 0, depth_end: 2 }),
+      run({ run_no: 2, depth_start: 2, depth_end: 4 }),
+      run({ run_no: 3, depth_start: 4, depth_end: 6 }),
+    ];
+    return f;
+  }
+  const seqsOf = (f: FakeDb): number[] =>
+    [...f.segments].sort((a, b) => a.depth_start - b.depth_start).map((s) => s.seq);
+
+  it('在中间拆一段：整孔段号按深度变成 1..4，不跳号也不重号', async () => {
+    const f = threeSegs();
+    await splitSegment(f.sql, 31, 1);
+    expect(seqsOf(f)).toEqual([1, 2, 3, 4]);
+    expect(
+      f.segments.every((s) => s.seq >= 1),
+      '有段还留在负数暂存区：翻正那一步没做',
+    ).toBe(true);
+  });
+
+  it('拆完再合回去：段号回到 1..3（旧写法在这一步会得出 1,1,3 或 1,3,3）', async () => {
+    const f = threeSegs();
+    const { second } = await splitSegment(f.sql, 31, 1);
+    expect(seqsOf(f)).toEqual([1, 2, 3, 4]);
+    await mergeSegments(f.sql, [31, second.id]);
+    const seqs = seqsOf(f);
+    expect(seqs).toEqual([1, 2, 3]);
+    expect(new Set(seqs).size, '段号必须唯一：按段号引用成果时不能有两段同号').toBe(seqs.length);
+    expect(f.segments.find((s) => s.id === 31)!.depth_end).toBe(2); // 合回去的这段又变回 0–2
+  });
+
+  it('合并中间两段：后面那段的段号跟着前移，边界值（depth_start 恰好等于合并终点）不再被漏掉', async () => {
+    const f = threeSegs();
+    await mergeSegments(f.sql, [32, 33]); // 2–4 与 4–6 合成 2–6
+    expect(seqsOf(f)).toEqual([1, 2]);
+    expect(f.segments.map((s) => `${s.depth_start}-${s.depth_end}`)).toEqual(['0-2', '2-6']);
+  });
+});
+
+describe('导出前的类别对账（报告 D-02：界面有类别、报表全未分类）', () => {
+  /** 库里类别/依据/方案名全空的一段：正是"刚导完还没重算"的库的样子 */
+  function staleSetup(): FakeDb {
+    const f = new FakeDb();
+    f.hole = hole();
+    f.project = project();
+    f.runs = [
+      run({ depth_start: 0, depth_end: 2, total_pieces: 6 }),
+      run({ run_no: 2, depth_start: 2, depth_end: 4, total_pieces: 6 }),
+    ];
+    f.segments = [
+      seg({
+        id: 41,
+        seq: 1,
+        depth_start: 0,
+        depth_end: 4,
+        thickness_m: 4,
+        total_pieces: 12,
+        rock_class: null,
+        basis: null,
+        f02_profile: null,
+      }),
+    ];
+    return f;
+  }
+
+  it('库里类别与依据缺失时对账点数不为 0；重算之后归零，溯源列也补齐', async () => {
+    const f = staleSetup();
+    expect(await countStaleClasses(f.sql, [1], config())).toBe(1);
+    await regradeHoleSegments(f.sql, [1], config());
+    expect(await countStaleClasses(f.sql, [1], config())).toBe(0);
+    expect(f.segments.find((s) => s.id === 41)!.f02_profile).toBe(config().f02Rules.name);
+  });
+
+  it('闸门：不为 0 就抛 E_STALE_CLASS 并说清怎么修；重算之后放行', async () => {
+    const f = staleSetup();
+    await expect(assertClassesUpToDate(f.sql, [1], config())).rejects.toThrow(
+      /E_STALE_CLASS｜1 段[\s\S]*分段[\s\S]*重算/,
+    );
+    await regradeHoleSegments(f.sql, [1], config());
+    await expect(assertClassesUpToDate(f.sql, [1], config())).resolves.toBeUndefined();
   });
 });

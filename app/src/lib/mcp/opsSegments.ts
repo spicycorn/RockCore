@@ -3,7 +3,7 @@
  * 每条 `run()` 只调界面已经在用的同一个 store action 或 lib 函数，不复制业务逻辑。
  */
 import { useApp } from '../../store/app';
-import { type SegmentClassificationWrite } from '../../db';
+import { type SegmentFieldWrite } from '../../db';
 import { type BatchCommitItem } from '../../db/batchImport';
 import { bundledTemplate, isTauri, writeFileBytes } from '../tauri';
 import { buildIssueList, buildIssueWorkbook, type IssueExportRow } from '../../engine/excelImport';
@@ -55,12 +55,21 @@ export const SEGMENT_OPS: ControlOp[] = [
   {
     name: 'segment_save_edits',
     description:
-      '提交分段编辑（与界面「保存」同一入口，写库并重算）。writes 结构与界面待保存队列一致。说法：「把刚才改的分段保存」',
+      '提交分段编辑（与界面「保存」同一入口）。只收输入字段（岩质/结构/坚硬程度/均一性/地下水/洞轴夹角/' +
+      '完整性覆盖）；围岩类别与判定依据由软件按当前口径算，不要也不能替它填。说法：「把刚才改的分段保存」',
     inputSchema: obj({ writes: { type: 'array', items: { type: 'object' }, description: '分段编辑写入项' } }, [
       'writes',
     ]),
     requiresBackup: true,
-    run: async ({ writes }: { writes: SegmentClassificationWrite[] }) => {
+    run: async ({ writes }: { writes: SegmentFieldWrite[] }) => {
+      // 派生字段一律拒收（报告 D-03）：类别/依据/方案名是算出来的，AI 填了就会与库里其它列对不上
+      const derived = ['rockClass', 'basis', 'f02Profile', 'rock_class'];
+      const offenders = writes.flatMap((w, i) =>
+        derived.filter((k) => Object.prototype.hasOwnProperty.call(w, k)).map((k) => `第 ${i + 1} 条：${k}`),
+      );
+      if (offenders.length > 0) {
+        throw new Error(`E_DERIVED_FIELD｜围岩类别与判定依据由软件计算，不接受写入（${offenders.join('；')}）`);
+      }
       await useApp.getState().saveSegmentEdits(writes);
       await useApp.getState().refreshBoreholeData();
       return { saved: writes.length };

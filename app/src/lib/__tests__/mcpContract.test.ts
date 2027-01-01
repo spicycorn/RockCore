@@ -97,6 +97,9 @@ vi.mock('../../db', () => ({
   })),
   addAttachments: vi.fn(async () => undefined),
   deleteAttachment: vi.fn(async () => undefined),
+  // 导出前的类别闸门（报告 D-02）：默认放行，拦截行为另有专门用例钉
+  assertClassesUpToDate: vi.fn(async () => undefined),
+  countStaleClasses: vi.fn(async () => 0),
 }));
 vi.mock('../exports', () => ({
   writeSegmentExport: vi.fn(async () => 1234),
@@ -165,7 +168,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 import { CONTROL_OPS, controlToolList, handleControlInvoke, mountMcpBridge } from '../mcp';
 
 import { listProjectSegments } from '../../db';
-import { addAttachments, deleteAttachment, listAttachments, setSetting } from '../../db';
+import { addAttachments, assertClassesUpToDate, deleteAttachment, listAttachments, setSetting } from '../../db';
 import { writeSegmentExport } from '../exports';
 import { buildReportWorkbook } from '../../engine/reportExport';
 import { buildReportModel } from '../../engine/reportModel';
@@ -445,6 +448,29 @@ it('判定口径类的键必须被拒绝（prefs_update 只认界面偏好白名
   }
   expect(vi.mocked(setSetting).mock.calls.length).toBe(before);
 });
+it('库里类别与当前口径不一致时，report_export_excel 被闸门拦下、不产出成果（报告 D-02）', async () => {
+  const op = CONTROL_OPS.find((o) => o.name === 'report_export_excel')!;
+  vi.mocked(buildReportWorkbook).mockClear();
+  vi.mocked(assertClassesUpToDate).mockRejectedValueOnce(
+    new Error('E_STALE_CLASS｜3 段的围岩类别或判定依据与当前判定口径不一致'),
+  );
+  await expect(op.run({ destPath: 'C:/out/报表.xlsx' })).rejects.toThrow(/E_STALE_CLASS/);
+  expect(vi.mocked(buildReportWorkbook).mock.calls.length).toBe(0); // 拦在生成工作簿之前
+});
+
+it('segment_save_edits 拒收派生字段：类别与依据是软件算的，AI 不许替它填（报告 D-03）', async () => {
+  const op = CONTROL_OPS.find((o) => o.name === 'segment_save_edits')!;
+  const before = mockOf('saveSegmentEdits').mock.calls.length;
+  for (const bad of [
+    { id: 21, rockClass: 2 },
+    { id: 21, basis: '我替软件判的' },
+    { id: 21, f02Profile: '某方案' },
+  ]) {
+    await expect(op.run({ writes: [bad] })).rejects.toThrow(/E_DERIVED_FIELD/);
+  }
+  expect(mockOf('saveSegmentEdits').mock.calls.length).toBe(before); // 一条都不许落库
+});
+
 it('备份文件不合格时 backup_restore 必须拒绝，且不排队恢复', async () => {
   const op = CONTROL_OPS.find((o) => o.name === 'backup_restore')!;
   const before = vi.mocked(stageRestore).mock.calls.length;

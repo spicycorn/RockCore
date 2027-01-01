@@ -249,7 +249,7 @@ export function SettingsView() {
                 </Button>
                 <Button
                   onClick={askRegrade}
-                  title="按当前判定表与阈值重算既有分段的完整性与围岩类别（人工覆盖段不参与）"
+                  title="按当前判定表与阈值重算既有分段的完整性与围岩类别（人工覆盖段：等级不动，类别与依据按它重算）"
                 >
                   重算分段判级…
                 </Button>

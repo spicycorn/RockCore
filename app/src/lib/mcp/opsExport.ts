@@ -3,7 +3,14 @@
  * 每条 `run()` 只调界面已经在用的同一个 store action 或 lib 函数，不复制业务逻辑。
  */
 import { useApp } from '../../store/app';
-import { getSetting, listProjectSegments, listSegments, type BoreholeRow, type SegmentRow } from '../../db';
+import {
+  assertClassesUpToDate,
+  getSetting,
+  listProjectSegments,
+  listSegments,
+  type BoreholeRow,
+  type SegmentRow,
+} from '../../db';
 import { EXPORT_HEADERS, exportRows } from '../../views/statsRows';
 import { writeSegmentExport } from '../exports';
 import {
@@ -62,6 +69,12 @@ export async function writeReportFile(destPath: string, scope: unknown, signMode
     segments = await listProjectSegments(s.db, project.id);
   }
   if (segments.length === 0) throw new Error('没有可出报表的分段（先导入数据）');
+  // 库里类别与当前口径不一致就先别出成果（报告 D-02：界面有类别、报表全未分类）
+  await assertClassesUpToDate(
+    s.db,
+    boreholes.map((b) => b.id),
+    s.config,
+  );
   const globals = parseReportHeaderPrefs(await getSetting(s.db, REPORT_HEADER_PREFS_KEY));
   const model = buildReportModel({
     scope: byHole ? 'borehole' : 'project',

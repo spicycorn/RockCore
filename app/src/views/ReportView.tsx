@@ -11,7 +11,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/app';
 import { startImport } from '../components/ImportFlow';
-import { getSetting, listProjectSegments, listSegments, setSetting, type BoreholeRow, type SegmentRow } from '../db';
+import {
+  assertClassesUpToDate,
+  getSetting,
+  listProjectSegments,
+  listSegments,
+  setSetting,
+  type BoreholeRow,
+  type SegmentRow,
+} from '../db';
 import {
   buildReportModel,
   parseReportHeaderPrefs,
@@ -44,6 +52,7 @@ function chunk<T>(rows: readonly T[], size: number): T[][] {
 
 export function ReportView() {
   const db = useApp((s) => s.db);
+  const config = useApp((s) => s.config);
   const project = useApp((s) => s.projects.find((p) => p.id === s.projectId) ?? null);
   const boreholes = useApp((s) => s.boreholes);
   const borehole = useApp((s) => s.boreholes.find((b) => b.id === s.boreholeId) ?? null);
@@ -164,6 +173,8 @@ export function ReportView() {
     const taskId = progressStart('导出成果报表', 3, false);
     setBusy(true);
     try {
+      // 导出前对账（报告 D-02）：库里类别与当前口径不一致就停在这里，别把对不上的成果发出去
+      if (db != null) await assertClassesUpToDate(db, data?.boreholes.map((b) => b.id) ?? [], config);
       progressStep(taskId, { phase: '等待选择保存位置', done: 0 });
       const path = await saveFileAs(reportFileName(model), ['xlsx']);
       if (path == null) return;
@@ -178,7 +189,7 @@ export function ReportView() {
       setBusy(false);
       progressEnd(taskId);
     }
-  }, [model, busy, progressStart, progressStep, progressEnd, toast]);
+  }, [model, busy, db, data, config, progressStart, progressStep, progressEnd, toast]);
 
   const askPrint = useCallback(async (): Promise<void> => {
     if (model == null) return;

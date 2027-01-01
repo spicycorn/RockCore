@@ -5,13 +5,14 @@
  * 断言围绕"改了什么"而不是"改到第几版"——版本号一律用 SCHEMA_VERSION 常量推出来，
  * 下次 +1 时这里跟着走，而不是逼着人来改一个魔法数字。
  *
- * 现行最后一级：图件功能退出，剖面线与人工地层界线两张表删掉。
+ * 现行最后一级：段号 (borehole_id, seq) 上唯一索引，并把旧库里重号/缺号的 seq 按深度重排。
+ * 再上一级是图件功能退出，剖面线与人工地层界线两张表删掉。
  * 这是**唯一被批准的删表**，因此这里把它钉死：只许删这两张、只许用 DROP TABLE IF EXISTS、
  * 动它之前必须先过一次留底钩子；项目/钻孔/批次/回次/分段/附件/设置这些装数据的表一条都不许碰。
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { ensureSchema, SCHEMA_VERSION, splitStatements } from '../schema';
+import { ensureSchema, SCHEMA_VERSION, SEGMENTS_SEQ_GUARD_SQL, splitStatements } from '../schema';
 
 /** 跑一遍迁移，收集所有发给 SQLite 的语句、写回的版本号与留底钩子的调用 */
 async function migrateFrom(from: number): Promise<{
@@ -45,15 +46,24 @@ const PROFILE_DROPS = ['DROP TABLE IF EXISTS profile_boundaries', 'DROP TABLE IF
 const DATA_TABLES = ['projects', 'boreholes', 'import_batches', 'run_stats', 'segments', 'attachments', 'settings'];
 
 describe('分级迁移：加列要指名，删表只许删已退出的那两张', () => {
-  it(`从上一级（v${SCHEMA_VERSION - 1}）升上来：不发加列，只删两张表，并且先过一次留底钩子`, async () => {
+  it(`从上一级（v${SCHEMA_VERSION - 1}）升上来：只重排段号 + 上唯一索引，不加列不删表，并且先过一次留底钩子`, async () => {
     const { statements, joined, written, beforeMigrate } = await migrateFrom(SCHEMA_VERSION - 1);
     expect(altersOf(statements)).toEqual([]);
-    expect(dropsOf(statements)).toEqual(PROFILE_DROPS);
+    expect(dropsOf(statements)).toEqual([]);
     expect(beforeMigrate).toHaveBeenCalledTimes(1);
-    // 删表用 IF EXISTS：库是从 v8 之前升上来的、或压根没画过剖面的老库，没有这两张表也不能炸
-    for (const d of PROFILE_DROPS) expect(d).toMatch(/IF EXISTS/);
-    expect(joined).not.toMatch(/RENAME|MODIFY\s+COLUMN|TRUNCATE|DELETE\s+FROM|UPDATE\s+/i);
+    // 段号守护的三条按顺序发：先重排（两条 UPDATE），最后才建唯一索引
+    expect(statements.filter((s) => /CREATE UNIQUE INDEX/.test(s))).toEqual([
+      'CREATE UNIQUE INDEX IF NOT EXISTS uq_segments_borehole_seq ON segments(borehole_id, seq)',
+    ]);
+    expect(statements.filter((s) => /UPDATE\s+segments/.test(s))).toEqual(SEGMENTS_SEQ_GUARD_SQL.slice(0, 2));
+    expect(joined).not.toMatch(/RENAME|MODIFY\s+COLUMN|TRUNCATE|DELETE\s+FROM/i);
     expect(written).toBe(SCHEMA_VERSION);
+  });
+
+  it(`从 v${SCHEMA_VERSION - 2}（图件退出那一级）升上来：两张表的删除仍然照旧，并且删表用 IF EXISTS`, async () => {
+    const { statements } = await migrateFrom(SCHEMA_VERSION - 2);
+    expect(dropsOf(statements)).toEqual(PROFILE_DROPS);
+    for (const d of PROFILE_DROPS) expect(d).toMatch(/IF EXISTS/);
   });
 
   it('唯一被批准的删除就是这两张：数据表一条都不许出现在 DROP / 重建里', async () => {
@@ -70,8 +80,8 @@ describe('分级迁移：加列要指名，删表只许删已退出的那两张'
     expect(joined).not.toMatch(/RENAME TABLE|ALTER TABLE[^;]*RENAME TO/i);
   });
 
-  it(`跨多级（v${SCHEMA_VERSION - 4}）升上来：ALTER 只有报表抬头三条 + 溯源列，剖面表一条 ALTER 都没有`, async () => {
-    const { statements } = await migrateFrom(SCHEMA_VERSION - 4);
+  it(`跨多级（v${SCHEMA_VERSION - 5}）升上来：ALTER 只有报表抬头三条 + 溯源列，剖面表一条 ALTER 都没有`, async () => {
+    const { statements } = await migrateFrom(SCHEMA_VERSION - 5);
     expect(altersOf(statements)).toEqual([
       "ALTER TABLE projects ADD COLUMN survey_unit TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE projects ADD COLUMN compiler TEXT NOT NULL DEFAULT ''",
@@ -88,6 +98,9 @@ describe('分级迁移：加列要指名，删表只许删已退出的那两张'
     expect(altersOf(statements)).toEqual([]);
     expect(dropsOf(statements)).toEqual([]);
     expect(beforeMigrate).not.toHaveBeenCalled(); // 新库没东西可留底
+    // 唯一索引不在 DDL 里、而在守护三步的最后：旧库带着重号时先建索引会当场失败，
+    // 所以新库也走同一顺序（空表：两条 UPDATE 一行都不动）
+    expect(statements.filter((s) => /UPDATE\s+segments/.test(s))).toEqual(SEGMENTS_SEQ_GUARD_SQL.slice(0, 2));
   });
 
   it('已退出的两张表在建表 DDL 里彻底消失：新库不会被重新建出来', async () => {
@@ -121,5 +134,7 @@ describe('分级迁移：加列要指名，删表只许删已退出的那两张'
     expect(again.beforeMigrate).not.toHaveBeenCalled();
     expect(again.statements.filter((s) => /ALTER|DROP|RENAME|INSERT|UPDATE\s|DELETE\s+FROM/i.test(s))).toEqual([]);
     expect(again.statements.filter((s) => /CREATE TABLE IF NOT EXISTS/i.test(s)).length).toBeGreaterThanOrEqual(7);
+    // 段号守护也不重复跑：每次启动都全表重排一遍是没必要的写放大
+    expect(again.statements.filter((s) => /UNIQUE INDEX/.test(s))).toEqual([]);
   });
 });

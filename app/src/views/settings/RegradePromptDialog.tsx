@@ -5,7 +5,7 @@ import { AppDialog, Button } from '../../components/ui';
 
 /**
  * 保存后的重算询问：三个选择摆明了给，不替用户决定。
- * 数字（会动多少段、多少段人工覆盖不参与）在打开前就查好了，不让人先斩后奏。
+ * 数字（会动多少段、多少段按人工覆盖的等级判）在打开前就查好了，不让人先斩后奏。
  */
 export function RegradePromptDialog({
   impact,
@@ -18,7 +18,7 @@ export function RegradePromptDialog({
 }) {
   const open = impact != null;
   const line = (label: string, t: { total: number; auto: number; override: number }): string =>
-    `${label}：共 ${t.total} 段，重算 ${t.auto} 段，${t.override} 段有人工覆盖不参与`;
+    `${label}：共 ${t.total} 段，重算 ${t.auto} 段，${t.override} 段按人工覆盖的等级判（等级不动）`;
   return (
     <AppDialog
       open={open}

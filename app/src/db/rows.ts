@@ -1,15 +1,5 @@
 // 表行类型与写入参类型：跨模块共用的数据形状只在这里定义一次。
 
-import {
-  GroundwaterCondition,
-  IntegrityLevel,
-  RockClass,
-  RockHardnessLevel,
-  RockHomogeneity,
-  RockStructureType,
-  RockType,
-} from '../engine/enums';
-
 // ---------------------------------------------------------------------------
 // 行类型（与 schema.ts 列一一对应）
 // ---------------------------------------------------------------------------
@@ -137,23 +127,6 @@ export interface ImportBatchInput {
   startDepth: number;
   runCount: number;
 }
-
-/** 段 F.0.2 参数 + 覆盖等级 + 分类结果的整体回写（分类在内存重算后落库） */
-export interface SegmentClassificationWrite {
-  id: number;
-  integrityOverride: IntegrityLevel | null;
-  rockType: RockType;
-  structureType: RockStructureType;
-  hardness: RockHardnessLevel;
-  homogeneity: RockHomogeneity;
-  groundwater: GroundwaterCondition;
-  caveAngleLt30: boolean | null;
-  rockClass: RockClass | null;
-  basis: string | null;
-  /** 本次分类所用的方案名（写进 v9 溯源列；绝不借用 basis） */
-  f02Profile: string | null;
-}
-
 // ---------------------------------------------------------------------------
 // 钻孔附件（岩心照片等）：base64 内嵌存储，只做预览查看，不与数据行绑定
 // ---------------------------------------------------------------------------

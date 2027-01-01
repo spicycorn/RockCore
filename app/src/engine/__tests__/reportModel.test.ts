@@ -217,8 +217,34 @@ describe('占比与缺项：口径必须是按厚度加权', () => {
     expect(third?.thicknessM).toBe(8);
     expect(third?.sharePct).toBe(96.39); // 8 / 8.3；按段数平均会得出 50 / 50
     expect(fifth?.sharePct).toBe(3.61);
-    expect(third?.label).toBe(`${rockClassNumeral(RockClass.III)} ${rockClassText(RockClass.III)}`);
+    expect(third?.label).toBe(rockClassText(RockClass.III));
     expect((third?.sharePct ?? 0) + (fifth?.sharePct ?? 0)).toBeCloseTo(100, 1);
+  });
+
+  it('报表文本快照：类别名只拼一次，绝不出现「Ⅲ Ⅲ类」这种叠字（报告 D-04）', () => {
+    const m = buildReportModel(
+      source({
+        boreholes: [hole(1, 'ZK1')],
+        segments: [
+          seg({ borehole_id: 1, seq: 1, thickness_m: 1, rock_class: RockClass.I }),
+          seg({ borehole_id: 1, seq: 2, thickness_m: 1, rock_class: RockClass.II }),
+          seg({ borehole_id: 1, seq: 3, thickness_m: 1, rock_class: RockClass.III }),
+          seg({ borehole_id: 1, seq: 4, thickness_m: 1, rock_class: RockClass.IV }),
+          seg({ borehole_id: 1, seq: 5, thickness_m: 1, rock_class: RockClass.V }),
+          seg({ borehole_id: 1, seq: 6, thickness_m: 1, rock_class: null }),
+        ],
+      }),
+    );
+    // 逐字快照：这五行就是「占比统计」页要印出来的样子
+    expect(m.classShares.map((s) => s.label)).toEqual(['Ⅰ类', 'Ⅱ类', 'Ⅲ类', 'Ⅳ类', 'Ⅴ类', '未分类']);
+    for (const s of m.classShares) {
+      expect(s.label).not.toMatch(/(\d|[ⅠⅡⅢⅣⅤ])\s+\1/); // 罗马数字不许出现两遍（中间隔空格也不行）
+      expect(s.label).not.toContain('  ');
+    }
+    // 逐段行的两列各管各的：类别列印「Ⅲ类」，短号列印「Ⅲ」，不是同一句话印两遍
+    const third = m.rows.find((r) => r.classKey === RockClass.III)!;
+    expect(third.classLabel).toBe('Ⅲ类');
+    expect(third.classNumeral).toBe(rockClassNumeral(RockClass.III));
   });
 
   it('未分类不计入类别占比，但单独统计并点名到具体段', () => {

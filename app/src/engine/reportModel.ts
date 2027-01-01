@@ -376,7 +376,7 @@ export function buildReportModel(src: ReportSource): ReportModel {
       ? { key: 'unclassified', label: '未分类' }
       : {
           key: `class-${r.classKey}`,
-          label: `${rockClassNumeral(r.classKey as RockClass)} ${rockClassText(r.classKey as RockClass)}`,
+          label: rockClassText(r.classKey as RockClass), // 类别代码只拼一次（rockClassText 已含「类」字）
         },
   );
   const integrityShares = sharesOf(rows, totalThickness, (r) => {

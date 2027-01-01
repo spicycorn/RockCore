@@ -83,7 +83,7 @@ export function SplitSegmentDialog({
     >
       <p className="text-xs text-slate-500 mb-2">
         拆分只改变「岩体段怎么划」，原始回次记录一个字都不改。两段的厚 / n / S / RQD 由原始回次现算，
-        拆完会按当前判定表重算本孔的完整性与围岩类别（有人工覆盖的段不参与）。
+        拆完会按当前判定表重算本孔的完整性与围岩类别（有人工覆盖的段：等级不动，类别与依据按它重算）。
       </p>
       <label className="flex items-center gap-2 text-[0.8125rem] text-slate-600">
         拆分深度（m）

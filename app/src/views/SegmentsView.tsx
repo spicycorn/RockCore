@@ -16,7 +16,7 @@ import { DevVirtualReadout, useVirtualRows, VirtualSpacers } from '../components
 import { selectAllFilteredIds } from '../engine/perfUtils';
 import { type Edit } from '../lib/segmentEdit';
 import { useApp } from '../store/app';
-import { segmentF02, type SegmentClassificationWrite, type SegmentRow, type SplitPreview } from '../db';
+import { segmentF02, type SegmentFieldWrite, type SegmentRow, type SplitPreview } from '../db';
 import { autoGroundwater, boreholeCaveAngle } from '../engine/boreholeGeometry';
 import { classifySegments, missingFieldsHint, type SegmentF02 } from '../engine/classify';
 import { GroundwaterCondition, IntegrityLevel, RockClass, rockClassNumeral } from '../engine/enums';
@@ -312,8 +312,10 @@ export function SegmentsView() {
   }, []);
 
   async function save(): Promise<void> {
-    const writes: SegmentClassificationWrite[] = effective.map(({ row, f02, gwRaw, caveRaw }) => {
-      const c = resultById.get(row.id)!;
+    // 只交输入字段：类别与依据由数据层的"保存并重算"现算落库（报告 D-02/D-03 的病根就在于
+    // 谁都能替软件填一个类别）。界面上看到的分类结果是内存里同一套算法算的，保存后按库刷新，
+    // 两边同口径。
+    const writes: SegmentFieldWrite[] = effective.map(({ row, f02, gwRaw, caveRaw }) => {
       const e = edits[row.id];
       return {
         id: row.id,
@@ -326,10 +328,6 @@ export function SegmentsView() {
         // 落库原始覆盖值（0/null=自动），生效值只进分类不落库
         groundwater: gwRaw,
         caveAngleLt30: caveRaw,
-        rockClass: c.result.success ? c.result.rockClass : null,
-        basis: c.result.basis,
-        // 溯源走专用列，不借用 basis：basis 每次保存都会被分类依据整段覆盖
-        f02Profile: config.f02Rules.name,
       };
     });
     setSaving(true);

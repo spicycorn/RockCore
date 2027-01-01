@@ -9,7 +9,7 @@ import {
   type ProjectRow,
   type RegradeResult,
   type RunStatRow,
-  type SegmentClassificationWrite,
+  type SegmentFieldWrite,
   type SegmentRow,
   type SplitPreview,
 } from '../db';
@@ -138,7 +138,7 @@ export interface AppState {
     onProgress?: (done: number, total: number, current: string) => void,
   ): Promise<BatchCommitResult[]>;
 
-  saveSegmentEdits(writes: SegmentClassificationWrite[]): Promise<void>;
+  saveSegmentEdits(writes: SegmentFieldWrite[]): Promise<void>;
   /** 拆段前的只读预览（界面要看到两段各自多厚、n、S、RQD 再决定） */
   previewSegmentSplit(id: number, depth: number): Promise<SplitPreview>;
   /** 人工拆一段：只动分段边界，随后按当前判定表重算本孔判级 */

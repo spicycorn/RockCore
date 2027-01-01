@@ -113,6 +113,7 @@ export async function commitBatchItems(
         { fileName: it.fileName, startDepth: 0, runCount },
         it.preview.rows,
         it.preview.segments,
+        config,
       );
 
       results.push({

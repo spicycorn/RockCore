@@ -1,7 +1,7 @@
 /**
  * 分段编辑器下拉的构造规则（P-01 第三层：不给矛盾组合留入口）。
  *
- * 这里只钉"下拉给了哪几档"；真正拦住写入的是数据层 saveSegmentClassifications 的一致性断言
+ * 这里只钉"下拉给了哪几档"；真正拦住写入的是数据层 saveSegmentFieldsAndRegrade 的一致性断言
  * （用例在 db/__tests__/segmentsOps.test.ts）。两层用同一份允许集合（engine/fieldRules.ts）。
  */
 import { describe, expect, it } from 'vitest';

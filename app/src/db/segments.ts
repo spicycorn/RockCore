@@ -1,22 +1,12 @@
-// 分段的读写、拆段/并段/重判级。段的结果类型留在本模块，表行类型在 rows.ts。
+// 分段的行读写与人工拆合。"按当前口径把类别算齐落库"那一簇在 db/regrade.ts，
+// 段的结果类型留在本模块，表行类型在 rows.ts。
 
 import { autoGroundwater, boreholeCaveAngle } from '../engine/boreholeGeometry';
-import { classifySegments, type ClassifiableSegment, type SegmentF02 } from '../engine/classify';
-import type { RockSpecificationConfig } from '../engine/config';
-import { judgeIntegrity } from '../engine/integrity';
-import { fieldConsistencyErrors } from '../engine/fieldRules';
-import {
-  GroundwaterCondition,
-  IntegrityLevel,
-  RockHardnessLevel,
-  RockHomogeneity,
-  RockStructureType,
-  RockType,
-} from '../engine/enums';
+import { GroundwaterCondition, RockHardnessLevel, RockHomogeneity, RockStructureType, RockType } from '../engine/enums';
 
-import type { BoreholeRow, ProjectRow, SegmentClassificationWrite, SegmentRow } from './rows';
+import type { BoreholeRow, ProjectRow, SegmentRow } from './rows';
 import type { RunAggRow, SegmentAgg } from './runAgg';
-import { DEPTH_EPS, aggregateRange, appendNote, fragMeanOf, listRunAggs, rqdOf, spacingOf, stampText } from './runAgg';
+import { DEPTH_EPS, aggregateRange, appendNote, listRunAggs, rqdOf, spacingOf, stampText } from './runAgg';
 import type { Sql } from './sql';
 import { runOps } from './sql';
 import { round } from '../engine/parse';
@@ -86,46 +76,7 @@ export async function listProjectSegments(db: Sql, projectId: number): Promise<S
     [projectId],
   );
 }
-export async function saveSegmentClassifications(
-  db: Sql,
-  writes: readonly SegmentClassificationWrite[],
-): Promise<void> {
-  if (writes.length === 0) return;
 
-  // 写入前的一致性断言（P-01）：矛盾组合一律拒写，整批不落库。
-  // 为什么必须拦在这里：表 F.0.2 只有一部分规则看坚硬程度，「硬质岩 + 较软岩」这种组合判级引擎
-  // 照样能给出一个类别，靠判级本身拦不住；而界面保存与 MCP 的 segment_save_edits 都汇到这一个入口。
-  const conflict: string[] = [];
-  for (const w of writes) {
-    for (const msg of fieldConsistencyErrors(w)) conflict.push(`段 #${w.id}：${msg}`);
-  }
-  if (conflict.length > 0) throw new Error(`E_FIELD_CONSISTENCY｜${conflict.join('；')}`);
-
-  const now = new Date().toISOString();
-  await runOps(
-    db,
-    writes.map((w) => ({
-      query: `UPDATE segments SET integrity_override = ?1, rock_type = ?2, structure_type = ?3,
-        hardness = ?4, homogeneity = ?5, groundwater = ?6, cave_angle_lt30 = ?7,
-        rock_class = ?8, basis = ?9, updated_at = ?10, f02_profile = ?11
-      WHERE id = ?12`,
-      values: [
-        w.integrityOverride,
-        w.rockType,
-        w.structureType,
-        w.hardness,
-        w.homogeneity,
-        w.groundwater,
-        w.caveAngleLt30 == null ? null : w.caveAngleLt30 ? 1 : 0,
-        w.rockClass,
-        w.basis,
-        now,
-        w.f02Profile,
-        w.id,
-      ],
-    })),
-  );
-}
 export interface SegmentSplitResult {
   /** 拆分点之前那半（沿用原 id） */
   first: SegmentRow;
@@ -158,6 +109,26 @@ function splitDepthError(seg: SegmentRow, d: number): string | null {
     return '这段总厚不足 2cm，拆开后任一段都会薄到没有意义';
   }
   return null;
+}
+
+/**
+ * 同孔段号统一重排（报告 D-01：拆分再合并后 seq 成了 1,3,3,4…）。
+ * 不用"局部 ±1 搬"的写法——那种写法一漏边界就重号缺号（合并后下一段的 depth_start 恰好等于合并
+ * 终点，被 `depth_start > end` 挡在递减之外）。这里只认一件事：按深度顺序重发 1..n。
+ * 两段式（先负数暂存、再翻正）是因为 (borehole_id, seq) 上有唯一索引：直接写目标值会在中途撞上
+ * 还没挪走的邻居。段号只是显示序号、不参与计算，所以不动 updated_at。
+ * db/schema.ts 的 SEGMENTS_SEQ_GUARD_SQL 是这句话的纯 SQL 版，只给"迁移时没有查询能力"的旧库用。
+ */
+function resequenceOps(plan: readonly { id: number; seq: number; want: number }[]): {
+  staged: { query: string; values: unknown[] }[];
+  assigned: { query: string; values: unknown[] }[];
+} {
+  const set = 'UPDATE segments SET seq = ?2 WHERE id = ?1';
+  const changed = plan.filter((p) => p.seq !== p.want);
+  return {
+    staged: changed.map((p) => ({ query: set, values: [p.id, -p.want] })),
+    assigned: changed.map((p) => ({ query: set, values: [p.id, p.want] })),
+  };
 }
 
 /**
@@ -226,6 +197,26 @@ export async function splitSegment(db: Sql, id: number, splitDepth: number): Pro
   const runs = await listRunAggs(db, seg.borehole_id);
   const { a, b } = computeSplitAgg(seg, runs, d);
 
+  // 新段的最终段号：把"现有段 + 新段"按深度排一遍就知道它该占第几号。拆分点落在本段内部，
+  // 不会有别的段也从同一个深度开始，所以位次是确定的。
+  const rows = await listSegments(db, seg.borehole_id);
+  const order = [
+    ...rows.map((r) => ({ depthStart: r.depth_start, row: r as SegmentRow | null })),
+    { depthStart: d, row: null },
+  ]
+    .sort((x, y) => x.depthStart - y.depthStart || (x.row?.id ?? 0) - (y.row?.id ?? 0))
+    .map((x, i) => ({ ...x, want: i + 1 }));
+  const newSeq = order.find((x) => x.row == null)!.want;
+  const reseq = resequenceOps(
+    order
+      .filter((x): x is { depthStart: number; row: SegmentRow; want: number } => x.row != null)
+      .map((x) => ({
+        id: x.row.id,
+        seq: x.row.seq,
+        want: x.want,
+      })),
+  );
+
   const prorated = [...new Set([...a.prorated, ...b.prorated])];
   const spread = prorated.length > 0 ? `；回次 ${prorated.join('、')} 跨拆分点，按比例摊到两段` : '';
   const now = new Date().toISOString();
@@ -233,12 +224,10 @@ export async function splitSegment(db: Sql, id: number, splitDepth: number): Pro
   const noteSecond = `${stampText()} 由段 #${seg.id} 拆分而来 @${d}m${spread}`;
 
   await runOps(db, [
-    // ① 先给新行腾 seq（更深的段整体后移一位）
-    {
-      query: 'UPDATE segments SET seq = seq + 1, updated_at = ?2 WHERE borehole_id = ?1 AND depth_start > ?3',
-      values: [seg.borehole_id, now, d],
-    },
-    // ② 新行：除深度与聚合量外，其余列（含人工覆盖、F.0.2、类别与依据）整段照抄原段
+    // ① 要挪位的段先进负数暂存区，把目标段号腾出来
+    ...reseq.staged,
+    // ② 新行：段号就是它按深度该占的那一号；除深度与聚合量外，其余列（含人工覆盖、F.0.2、
+    //    类别与依据）整段照抄原段
     {
       query: `INSERT INTO segments (borehole_id, batch_id, seq, depth_start, depth_end, thickness_m, run_count,
           total_pieces, spacing_cm, rqd, integrity_level, integrity_override, rock_type, structure_type,
@@ -249,7 +238,7 @@ export async function splitSegment(db: Sql, id: number, splitDepth: number): Pro
           FROM segments WHERE id = ?1`,
       values: [
         id,
-        seg.seq + 1,
+        newSeq,
         d,
         b.thicknessM,
         b.runCount,
@@ -276,6 +265,8 @@ export async function splitSegment(db: Sql, id: number, splitDepth: number): Pro
         now,
       ],
     },
+    // ④ 暂存区翻正：整孔段号重新变成 1..n 且与深度同序
+    ...reseq.assigned,
   ]);
 
   const after = await listSegments(db, seg.borehole_id);
@@ -333,7 +324,16 @@ export async function mergeSegments(db: Sql, ids: readonly number[]): Promise<Se
   const note = appendNote(kept.adjust_note, `${stampText()} 人工合并段 ${rows.map((r) => `#${r.id}`).join('、')}`);
   const now = new Date().toISOString();
 
+  // 合并后整孔段号按深度重排（旧写法是"更深的段整体 -1"，下一段的 depth_start 恰好等于合并终点，
+  // 被条件挡在门外 → 1,3,3,4 这种重号缺号就是这么来的）
+  const holeRows = await listSegments(db, kept.borehole_id);
+  const dropped = new Set(drop.map((r) => r.id));
+  const survivors = holeRows.filter((r) => !dropped.has(r.id));
+  const reseq = resequenceOps(survivors.map((r, i) => ({ id: r.id, seq: r.seq, want: i + 1 })));
+
   await runOps(db, [
+    // 要挪位的段先进负数暂存区（唯一索引下不能直接写目标值）
+    ...reseq.staged,
     {
       query: `UPDATE segments SET depth_end = ?2, thickness_m = ?3, run_count = ?4, total_pieces = ?5,
           spacing_cm = ?6, rqd = ?7, adjust_note = ?8, updated_at = ?9 WHERE id = ?1`,
@@ -350,162 +350,12 @@ export async function mergeSegments(db: Sql, ids: readonly number[]): Promise<Se
       ],
     },
     ...drop.map((r) => ({ query: 'DELETE FROM segments WHERE id = ?1', values: [r.id] })),
-    // 合并腾出的序号补回来，保持同孔内 seq 连续
-    {
-      query: 'UPDATE segments SET seq = seq - ?2, updated_at = ?3 WHERE borehole_id = ?1 AND depth_start > ?4',
-      values: [kept.borehole_id, drop.length, now, end],
-    },
+    // 合并腾出的段号由整孔重排补齐：按深度顺序 1..n，不留重号也不跳号
+    ...reseq.assigned,
   ]);
 
   const after = await db.select<SegmentRow>('SELECT * FROM segments WHERE id = ?1', [kept.id]);
   const merged = after[0];
   if (merged == null) throw new Error('合并后没能在库里找回这段，已停止后续操作');
   return merged;
-}
-export interface RegradeResult {
-  /** 扫过的段数 */
-  scanned: number;
-  /** 实际写回的段数 */
-  updated: number;
-  /** 因人工覆盖而整段跳过的段数 */
-  keptOverride: number;
-  /** 完整性等级发生变化的段数 */
-  levelChanged: number;
-  /** 围岩类别发生变化的段数 */
-  classChanged: number;
-}
-
-/**
- * 重算前的影响面统计：让用户先看清"会动多少段、多少段因人工覆盖不动"，
- * 而不是点下去之后才知道范围。
- */
-export async function countRegradeTargets(
-  db: Sql,
-  boreholeIds: readonly number[],
-): Promise<{ total: number; auto: number; override: number }> {
-  if (boreholeIds.length === 0) return { total: 0, auto: 0, override: 0 };
-  const marks = boreholeIds.map((_, i) => `?${i + 1}`).join(', ');
-  const rows = await db.select<{ total: number; auto: number; override: number }>(
-    `SELECT count(*) AS total,
-            COALESCE(sum(CASE WHEN integrity_override IS NULL THEN 1 ELSE 0 END), 0) AS auto,
-            COALESCE(sum(CASE WHEN integrity_override IS NOT NULL THEN 1 ELSE 0 END), 0) AS override
-       FROM segments WHERE borehole_id IN (${marks})`,
-    [...boreholeIds],
-  );
-  const r = rows[0];
-  return { total: r?.total ?? 0, auto: r?.auto ?? 0, override: r?.override ?? 0 };
-}
-
-/**
- * 一键重算既有分段的自动判级（改了判定表 / 完整性阈值后用，不必重新导入）。
- *
- * 关键：绝不只是改 integrity_level。围岩类别 rock_class 与判定依据 basis 是分段页保存时
- * 按"当时"的完整性算出来的，完整性一变类别必须同步重算，否则分段、三维、DXF、报表
- * 四处数字互相矛盾。分类要用 effectiveF02(段, 钻孔, 项目, 洞轴夹角阈值) 取生效参数
- * （含自动地下水与自动洞轴夹角），所以这里必须同时拿到钻孔行与项目行，不能只传 config。
- *
- * 不参与重算的两类：
- * ① integrity_override 非空的段——那是人判的，一键重算没资格覆盖；
- * ② 段边界、F.0.2 参数、原始回次记录，一个都不动（边界由归并阈值决定，改了仍要重新导入）。
- *
- * 逐孔处理并回报进度：单孔上百段、项目上百孔时，界面必须看得见在算哪个孔。
- */
-export async function regradeAutoIntegrity(
-  db: Sql,
-  boreholeIds: readonly number[],
-  config: RockSpecificationConfig,
-  onProgress?: (done: number, total: number, label: string) => void,
-): Promise<RegradeResult> {
-  const result: RegradeResult = { scanned: 0, updated: 0, keptOverride: 0, levelChanged: 0, classChanged: 0 };
-  if (boreholeIds.length === 0) return result;
-
-  // 钻孔与项目行先批量备好：分类的自动地下水/自动洞轴夹角都要靠它们，缺一个就只能"未定"
-  const holes = new Map<number, BoreholeRow>();
-  const projects = new Map<number, ProjectRow>();
-  for (const id of new Set(boreholeIds)) {
-    const hs = await db.select<BoreholeRow>('SELECT * FROM boreholes WHERE id = ?1', [id]);
-    const hole = hs[0];
-    if (hole == null) continue;
-    holes.set(id, hole);
-    if (!projects.has(hole.project_id)) {
-      const ps = await db.select<ProjectRow>('SELECT * FROM projects WHERE id = ?1', [hole.project_id]);
-      if (ps[0] != null) projects.set(hole.project_id, ps[0]);
-    }
-  }
-
-  const caveThreshold = config.thresholds.caveAxisAngleThreshold;
-  const fineFragMeanCm = config.thresholds.fragMeanSizeThresholdCm;
-  let done = 0;
-
-  for (const holeId of boreholeIds) {
-    const hole = holes.get(holeId) ?? null;
-    const project = hole == null ? null : (projects.get(hole.project_id) ?? null);
-    const segs = await listSegments(db, holeId);
-    const runs = await listRunAggs(db, holeId);
-
-    const classifiable: ClassifiableSegment[] = [];
-    const levels = new Map<number, IntegrityLevel>();
-    const f02s = new Map<number, SegmentF02>();
-    const pending = new Map<number, { row: SegmentRow; level: IntegrityLevel }>();
-
-    for (const row of segs) {
-      result.scanned++;
-      if (row.integrity_override != null) {
-        // 人判过的段：等级、类别、依据一律原样保留
-        result.keptOverride++;
-        continue;
-      }
-      const agg = aggregateRange(
-        runs.filter((r) => r.batch_id === row.batch_id),
-        row.depth_start,
-        row.depth_end,
-      );
-      const spacing = spacingOf(row.thickness_m, row.total_pieces);
-      const level = agg.hasBroken
-        ? IntegrityLevel.Broken
-        : judgeIntegrity(
-            spacing,
-            config.integrityLevelCriteria,
-            fragMeanOf(agg.fragCount, agg.fragLengthCm),
-            fineFragMeanCm,
-          );
-      classifiable.push({ depthStart: row.depth_start, depthEnd: row.depth_end, runs: [{ key: row.id }] });
-      levels.set(row.id, level);
-      f02s.set(row.id, effectiveF02(row, hole, project, caveThreshold));
-      pending.set(row.id, { row, level });
-    }
-
-    // 规则表与分段页同源：都取当前生效方案那一套。一键重算若用了另一套规则，
-    // 分段、三维、DXF、报表四处的围岩类别就会互相矛盾（计划 4 定下的红线）
-    const summary = classifySegments(classifiable, levels, (s) => f02s.get(s.runs[0].key)!, config.f02Rules);
-    const now = new Date().toISOString();
-    const ops = summary.classifications.flatMap((c) => {
-      const e = pending.get(c.segmentKey);
-      if (e == null) return [];
-      const rockClass = c.result.success ? c.result.rockClass : null;
-      // 两边都收成裸 number 再比：库里存的是整数、e.level 是 IntegrityLevel 枚举，
-      // 直接比会被 lint 判成"跨枚举比较"，而这里要的正是同一个完整程度等级的数值比较，语义一字未动
-      const dbLevel: number = e.row.integrity_level;
-      const newLevel: number = e.level;
-      if (dbLevel !== newLevel) result.levelChanged++;
-      if ((e.row.rock_class ?? null) !== rockClass) result.classChanged++;
-      // WHERE 再挡一次 integrity_override：即使上层判断被改错，也不会把人判的结果写掉
-      return [
-        {
-          query: `UPDATE segments SET integrity_level = ?2, rock_class = ?3, basis = ?4, updated_at = ?5,
-          f02_profile = ?6
-          WHERE id = ?1 AND integrity_override IS NULL`,
-          // 溯源记的是"这次重算用的哪套规则"，与分段页保存同源（都取 config.f02Rules.name）
-          values: [e.row.id, e.level, rockClass, c.result.basis, now, config.f02Rules.name],
-        },
-      ];
-    });
-    await runOps(db, ops);
-    result.updated += ops.length;
-
-    done++;
-    onProgress?.(done, boreholeIds.length, hole?.number ?? `#${holeId}`);
-  }
-
-  return result;
 }
