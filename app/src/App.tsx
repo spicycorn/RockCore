@@ -15,7 +15,7 @@ import { fontScaleLabel } from './lib/theme';
 import { canCancelTask, taskPercent, type ProgressTask } from './engine/perfUtils';
 import { Sidebar } from './components/Sidebar';
 import { goImport, useGlobalDrop } from './components/ImportFlow';
-import { useApp, type TabKey } from './store/app';
+import { useApp } from './store/app';
 import { mountMcpBridge } from './lib/mcp';
 import { installFrontDiagnostics } from './lib/frontDiagnostics';
 
@@ -270,9 +270,4 @@ function TaskRow({ task }: { task: ProgressTask }) {
       )}
     </div>
   );
-}
-
-/** 页名给外部（说明书/快捷键提示）用的唯一取法，避免第二处硬编码 */
-export function tabLabel(key: TabKey): string {
-  return viewMeta(key).label;
 }

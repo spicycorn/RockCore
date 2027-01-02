@@ -51,36 +51,3 @@ export function autoGroundwater(
   if (inc <= 0) return false;
   return depthEndM * Math.sin(inc * DEG) >= groundwaterDepthM;
 }
-
-export interface DepthBandInput {
-  depth_start: number;
-  depth_end: number;
-}
-
-export interface DepthBand<T> {
-  d0: number;
-  d1: number;
-  /** null = 未记录段（间隙/孔底以深），出图灰色带，绝不插值伪造 */
-  seg: T | null;
-}
-
-/** 视为无间隙的容差（米） */
-const GAP_EPS = 0.005;
-
-/**
- * 深度分带（统计与报表共用一套分带口径）：
- * 段按顶深排序，间隙 >0.005m 与尾部（total − 最大底深）补未记录带；
- * 重叠段以最大底深推进游标，不产生负长度带。
- */
-export function buildDepthBands<T extends DepthBandInput>(segs: readonly T[], total: number): Array<DepthBand<T>> {
-  const sorted = segs.slice().sort((a, b) => a.depth_start - b.depth_start);
-  const bands: Array<DepthBand<T>> = [];
-  let cursor = 0;
-  for (const s of sorted) {
-    if (s.depth_start - cursor > GAP_EPS) bands.push({ d0: cursor, d1: s.depth_start, seg: null });
-    bands.push({ d0: s.depth_start, d1: s.depth_end, seg: s });
-    cursor = Math.max(cursor, s.depth_end);
-  }
-  if (total - cursor > GAP_EPS) bands.push({ d0: cursor, d1: total, seg: null });
-  return bands;
-}

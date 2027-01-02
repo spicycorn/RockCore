@@ -59,30 +59,3 @@ export function segmentExportBaseName(
 ): string {
   return range === 'hole' ? `分段成果_${boreholeNumber ?? 'unknown'}` : `分段成果_项目_${projectLabel ?? 'unknown'}`;
 }
-/**
- * SVG 文本 → PNG 字节（最终像素尺寸）。data URL 喂 Image 是刻意的：
- * Tauri CSP `img-src 'self' data:` 不放行 blob:，用 createObjectURL 必被拒（测评 P2-09）。
- */
-export async function svgToPngBytes(svgText: string, wPx: number, hPx: number): Promise<Uint8Array> {
-  const enc = new TextEncoder().encode(svgText);
-  let bin = '';
-  for (const b of enc) bin += String.fromCharCode(b);
-  const src = `data:image/svg+xml;base64,${btoa(bin)}`;
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.onload = (): void => resolve(el);
-    el.onerror = (): void => reject(new Error(`图面转位图失败：SVG ${svgText.length} 字符解码被拒`));
-    el.src = src;
-  });
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(wPx));
-  canvas.height = Math.max(1, Math.round(hPx));
-  const ctx = canvas.getContext('2d');
-  if (ctx == null) throw new Error('浏览器没有提供 2D 画布');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((resolve): void => canvas.toBlob(resolve, 'image/png'));
-  if (blob == null) throw new Error('PNG 编码失败');
-  return new Uint8Array(await blob.arrayBuffer());
-}

@@ -72,11 +72,6 @@ export const STATUS_TONE_LABEL: Record<StatusTone, string> = {
   block: '待处理',
 };
 
-/** CSS 变量名（图表、SVG 场景要用真颜色值时用这个，不要在组件里写 hex） */
-export function statusToneVar(tone: StatusTone): string {
-  return `var(--color-state-${tone})`;
-}
-
 /** 导入/体检的"阻断 / 警告"两级 → 状态色（与问题清单导出口径同一份） */
 export function toneForIssueLevel(level: string): StatusTone {
   const t = level.trim();
