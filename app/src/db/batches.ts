@@ -7,6 +7,7 @@ import { regradeHoleSegments } from './regrade';
 import type { BatchRow, ImportBatchInput, RunStatRow } from './rows';
 import type { Sql } from './sql';
 import { runOps } from './sql';
+import { clearBoreholeOps } from './cascade';
 
 /**
  * 导入落库：同钻孔旧批次整体替换（对齐 1.x 语义）。
@@ -29,12 +30,7 @@ export async function saveImport(
     batch.startDepth +
     rows.reduce((a, r) => (r.runNo != null && (r.runLengthM ?? 0) > 0 ? a + (r.runLengthM ?? 0) : a), 0);
   const batchId = await db.transaction([
-    { sql: 'DELETE FROM segments WHERE borehole_id = ?1', params: [boreholeId] },
-    {
-      sql: 'DELETE FROM run_stats WHERE batch_id IN (SELECT id FROM import_batches WHERE borehole_id = ?1)',
-      params: [boreholeId],
-    },
-    { sql: 'DELETE FROM import_batches WHERE borehole_id = ?1', params: [boreholeId] },
+    ...clearBoreholeOps(boreholeId),
     {
       sql: `INSERT INTO import_batches (borehole_id, file_name, imported_at, start_depth, run_count)
             VALUES (?1, ?2, ?3, ?4, ?5)`,

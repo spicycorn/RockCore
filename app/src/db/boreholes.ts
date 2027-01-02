@@ -4,7 +4,8 @@ import type { TemplateHoleParams } from '../engine/excelImport';
 
 import type { BoreholeInput, BoreholeRow } from './rows';
 import type { Sql } from './sql';
-import { lastId, runOps } from './sql';
+import { lastId } from './sql';
+import { clearBoreholeOps } from './cascade';
 
 export async function listBoreholes(db: Sql, projectId: number): Promise<BoreholeRow[]> {
   return db.select<BoreholeRow>('SELECT * FROM boreholes WHERE project_id = ?1 ORDER BY number', [projectId]);
@@ -104,14 +105,9 @@ export async function updateBoreholeParams(db: Sql, id: number, patch: BoreholeP
   return sets.length;
 }
 export async function deleteBorehole(db: Sql, id: number): Promise<void> {
-  await runOps(db, [
-    { query: 'DELETE FROM attachments WHERE borehole_id = ?1', values: [id] },
-    { query: 'DELETE FROM segments WHERE borehole_id = ?1', values: [id] },
-    {
-      query: 'DELETE FROM run_stats WHERE batch_id IN (SELECT id FROM import_batches WHERE borehole_id = ?1)',
-      values: [id],
-    },
-    { query: 'DELETE FROM import_batches WHERE borehole_id = ?1', values: [id] },
-    { query: 'DELETE FROM boreholes WHERE id = ?1', values: [id] },
+  await db.transaction([
+    { sql: 'DELETE FROM attachments WHERE borehole_id = ?1', params: [id] },
+    ...clearBoreholeOps(id),
+    { sql: 'DELETE FROM boreholes WHERE id = ?1', params: [id] },
   ]);
 }
