@@ -21,7 +21,7 @@ type NodeFsLike = {
 };
 type NodeUrlLike = { fileURLToPath(url: string | URL): string };
 
-describe('打包与发布：手动出单个安装包，标签与 Release 由人操作（2026-12-19 定的新流程）', () => {
+describe('打包与发布：日常包 + 按需离线包两条通道，标签与 Release 由人操作', () => {
   let workflow = '';
 
   beforeAll(async () => {
@@ -33,9 +33,10 @@ describe('打包与发布：手动出单个安装包，标签与 Release 由人�
     );
   });
 
-  it('手动触发出包：workflow_dispatch 带 build_installer 输入项与 upload-artifact', () => {
+  it('手动触发出包：workflow_dispatch 带两个开关（打包 / 是否连离线包一起打）', () => {
     expect(workflow).toMatch(/^\s*workflow_dispatch:\s*$/m);
     expect(workflow).toMatch(/build_installer/);
+    expect(workflow, '离线包要有独立开关，否则每次手动触发都被迫打一个 288MB 的包').toMatch(/build_offline/);
     expect(workflow).toMatch(/actions\/upload-artifact@v\d+/);
   });
 
@@ -49,7 +50,7 @@ describe('打包与发布：手动出单个安装包，标签与 Release 由人�
 
   it('打包步骤在推 main（push）与手动勾选时跑，PR 与标签不打包', () => {
     const lines = workflow.split(/\r?\n/);
-    const nameIdx = lines.findIndex((l) => /^\s*-\s+name:.*Tauri 打包/.test(l));
+    const nameIdx = lines.findIndex((l) => /^\s*-\s+name:.*打包日常安装包/.test(l));
     expect(nameIdx).toBeGreaterThan(-1);
     const condIdx = lines.findIndex((l, i) => i > nameIdx && /^\s*if:\s*/.test(l));
     expect(condIdx).toBeGreaterThan(nameIdx);
@@ -61,7 +62,7 @@ describe('打包与发布：手动出单个安装包，标签与 Release 由人�
 
   it('上传安装包的步骤与打包步骤同一条件（不打包就不传空产物）', () => {
     const lines = workflow.split(/\r?\n/);
-    const nameIdx = lines.findIndex((l) => /^\s*-\s+name:.*上传安装包/.test(l));
+    const nameIdx = lines.findIndex((l) => /^\s*-\s+name:.*上传日常安装包/.test(l));
     expect(nameIdx).toBeGreaterThan(-1);
     const condIdx = lines.findIndex((l, i) => i > nameIdx && /^\s*if:\s*/.test(l));
     expect(condIdx).toBeGreaterThan(nameIdx);
@@ -73,12 +74,38 @@ describe('打包与发布：手动出单个安装包，标签与 Release 由人�
     const at = workflow.indexOf('actions/upload-artifact');
     expect(at).toBeGreaterThan(-1);
     const block = workflow.slice(at, at + 700);
-    // 产物落点由仓库根 .cargo/config.toml 的 target-dir 定义，本地与 CI 共用同一条规则；
-    // 同时禁止入库前的旧路径：CI 与本地各用一套落点就会各自漂移。
-    expect(block).toMatch(/path:\s*\.build\/rust-target\/release\/bundle\/nsis\/\*\.exe/);
+    // 落点仍只由仓库根 .cargo/config.toml 的 target-dir 定义；打完各自挪进 installers/<通道>/ 再上传，
+    // 因为两个包文件名相同，留在原地就会被后一次打包盖掉。
+    expect(block).toMatch(/path:\s*\.build\/installers\/online\/\*\.exe/);
     expect(block).not.toMatch(/src-tauri[/\\]target[/\\]release[/\\]bundle/);
     expect(block).not.toMatch(/xlsx/);
     expect(block).not.toMatch(/使用说明/);
+  });
+
+  it('离线包只在手动触发时打：推 main 不许每次堆一个约 288MB 的产物', () => {
+    const lines = workflow.split(/\r?\n/);
+    const buildIdx = lines.findIndex((l) => /tauri\.offline\.conf\.json/.test(l));
+    expect(buildIdx, '离线通道不见了：连不上网的机器就没有包可装').toBeGreaterThan(-1);
+    const cond =
+      lines
+        .slice(0, buildIdx)
+        .reverse()
+        .find((l) => /^\s*if:\s*/.test(l)) ?? '';
+    expect(cond).toContain('workflow_dispatch');
+    expect(cond).toContain('build_offline');
+    expect(cond, '推 main 就打出离线包会把 Actions 存储吃空').not.toContain("github.event_name == 'push'");
+  });
+
+  it('两个包产物名必须不同，且顺序要隔开：先挪走日常包再打离线包', () => {
+    const names = [...workflow.matchAll(/^\s+name:\s*(RockCore-\S+)$/gm)].map((m) => m[1]);
+    expect(names.length, `没认出两个上传产物（${names.join(' / ')}）`).toBe(2);
+    expect(new Set(names).size, `两个包共用产物名，后一个会静默盖掉前一个：${names.join(' / ')}`).toBe(2);
+    const onlineMove = workflow.search(/bundle\/nsis\/\*\.exe \.build\/installers\/online\//);
+    const offlineMove = workflow.search(/bundle\/nsis\/\*\.exe \.build\/installers\/offline\//);
+    const offlineBuild = workflow.indexOf('tauri.offline.conf.json');
+    expect(onlineMove, '日常包打完没挪出 bundle/nsis：离线打包会把它盖掉').toBeGreaterThan(-1);
+    expect(offlineMove, '离线包打完没挪进 installers/offline/：下一次打包会把它盖掉').toBeGreaterThan(offlineBuild);
+    expect(offlineBuild, '日常包没在离线打包之前挪走：两个包同名会被静默盖掉').toBeGreaterThan(onlineMove);
   });
 
   it('CI 里不再有任何自进化步骤：便携 node 缓存、运行时准备、evolve 资源都不许回潮', () => {

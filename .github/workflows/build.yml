@@ -11,6 +11,10 @@ on:
         description: "手动触发时也打包并上传安装包（推 main 已自动打包；不建标签、不发 Release）"
         type: boolean
         default: true
+      build_offline:
+        description: "额外打一个自带完整 WebView2 运行库的离线安装包（约 288MB，给连不上网的机器；推 main 不自动打，免得每次提交都堆一个大产物）"
+        type: boolean
+        default: true
 
 jobs:
   build:
@@ -87,19 +91,53 @@ jobs:
         run: cargo test
 
       # 推 main 与手动勾选打包时出安装包；PR 不打包（只跑门禁）。
+      # 两条发布通道：日常包只嵌约 2MB 的运行时引导器，缺 WebView2 的机器安装时联网补齐；
+      # 离线包把完整运行库背在包里（约 288MB），专供连不上网的机器，只在手动触发时出。
+      # 两个包文件名一样，所以每出一个就先挪进 .build/installers/，绝不让后一个盖掉前一个。
       # 产物只进 Actions 的 Artifacts；**不创建标签、不创建 Release**，那两件事由维护者在网页上自己做。
-      - name: Tauri 打包 NSIS 安装包（推 main 或手动触发且勾选打包）
+      - name: 打包日常安装包（推 main 或手动触发且勾选打包）
         if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_installer) }}
         working-directory: app
         run: npx tauri build
 
+      - name: 收好日常安装包
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_installer) }}
+        shell: bash
+        run: |
+          mkdir -p .build/installers/online
+          mv .build/rust-target/release/bundle/nsis/*.exe .build/installers/online/
+
+      # 离线通道只改一处：webviewInstallMode 换成 offlineInstaller，其余照默认配置走。
+      # 走文件不走命令行内联 JSON——这一段跑在 PowerShell 里，引号规则和 bash 不是一回事。
+      - name: 打包离线安装包（自带完整 WebView2，约 288MB）
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_installer && inputs.build_offline }}
+        working-directory: app
+        run: npx tauri build --config src-tauri/tauri.offline.conf.json
+
+      - name: 收好离线安装包
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_installer && inputs.build_offline }}
+        shell: bash
+        run: |
+          mkdir -p .build/installers/offline
+          mv .build/rust-target/release/bundle/nsis/*.exe .build/installers/offline/
+
       # 产物落点由仓库根的 .cargo/config.toml（target-dir = .build/rust-target）定义，
       # 本地与 CI 共用同一条规则；改落点只改那一个文件，不要在这里再造第二套路径。
-      - name: 上传安装包为构建产物（推 main 与手动触发时；单文件 exe）
+      # 两个包的产物名不许相同：同名上传会被 Actions 拒绝或互相盖掉，这里靠名字分开。
+      - name: 上传日常安装包（单文件 exe）
         if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_installer) }}
         uses: actions/upload-artifact@v4
         with:
           name: RockCore-Windows-安装包
-          path: .build/rust-target/release/bundle/nsis/*.exe
+          path: .build/installers/online/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传离线安装包（单文件 exe，连不上网的机器用这个）
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_installer && inputs.build_offline }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: RockCore-Windows-安装包-离线
+          path: .build/installers/offline/*.exe
           if-no-files-found: error
           retention-days: 30

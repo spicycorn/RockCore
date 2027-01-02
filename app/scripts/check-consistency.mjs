@@ -256,6 +256,53 @@ for (const file of walkTs(path.resolve(appRoot, 'src'))) {
   }
 }
 
+// ── ⑧ 发布通道：日常包只嵌运行时引导器，离线包必须还在，两个产物不许同名 ──
+// 要装软件的机器绝大多数自带 WebView2 运行库，所以日常包只嵌约 2MB 的引导器，缺了安装时联网补；
+// 另有一条离线通道把整套运行库背进包里（约 281MB）专供连不上网的机器。三处都是安静的破坏：
+// 默认模式被顺手改回 offlineInstaller → 每个用户白下载 281MB；离线通道被删 → 断网机器装不上；
+// 两个产物同名 → 后一个静默盖掉前一个，你以为发出去的是小包。
+const DAILY_WEBVIEW = 'embedBootstrapper';
+const OFFLINE_CONF_REL = 'app/src-tauri/tauri.offline.conf.json';
+const tauriConfRel = 'app/src-tauri/tauri.conf.json';
+const tauriConfText = readText(tauriConfRel);
+if (tauriConfText != null) {
+  const mode = parseJson(tauriConfRel, tauriConfText)?.bundle?.windows?.webviewInstallMode?.type;
+  if (mode !== DAILY_WEBVIEW) {
+    report(
+      tauriConfRel,
+      `日常包必须是 ${DAILY_WEBVIEW}（当前 ${mode}）：换成 offlineInstaller 会让每台机器多背约 281MB，` +
+        '离线需求走 tauri build --config ' +
+        OFFLINE_CONF_REL.replace('app/src-tauri/', 'src-tauri/'),
+      lineOf(tauriConfText, tauriConfText.indexOf('webviewInstallMode')),
+    );
+  }
+}
+
+const offlineConfText = readText(OFFLINE_CONF_REL);
+if (offlineConfText == null) {
+  report(OFFLINE_CONF_REL, '离线通道的覆盖配置不存在，断网机器没有包可装');
+} else if (
+  parseJson(OFFLINE_CONF_REL, offlineConfText)?.bundle?.windows?.webviewInstallMode?.type !== 'offlineInstaller'
+) {
+  report(OFFLINE_CONF_REL, '这里必须把 webviewInstallMode.type 设成 offlineInstaller，否则离线通道形同虚设');
+}
+
+// 说明书必须跟着这条走：它写着"装的时候要不要联网"，说错了用户会在断网机器上干等。
+const STALE_OFFLINE_PHRASE = '安装包自带 WebView2 离线安装器';
+const manualText = readText('app/src/manual/manual.ts');
+if (manualText != null) {
+  if (manualText.includes(STALE_OFFLINE_PHRASE)) {
+    report(
+      'app/src/manual/manual.ts',
+      `还写着「${STALE_OFFLINE_PHRASE}」——日常包已经不带离线安装器了，这句是假话`,
+      lineOf(manualText, manualText.indexOf(STALE_OFFLINE_PHRASE)),
+    );
+  }
+  if (!manualText.includes('连不上网就换离线包')) {
+    report('app/src/manual/manual.ts', '没说清两个包各自用在哪（断网机器要换离线包），用户只能瞎猜装哪个');
+  }
+}
+
 // ── 输出 ───────────────────────────────────────────────────────────
 if (problems.length > 0) {
   console.error(`账实一致检查未通过（${problems.length} 项）：`);
@@ -266,5 +313,5 @@ if (problems.length > 0) {
 
 console.log(
   `账实一致检查通过：版本 ${PINNED_VERSION} ${Object.keys(versionFiles).length} 处同步；文档口径对齐模板 ${templateVersion}；` +
-    `无废弃依赖与旧口径残留；界面令牌与 rem 字号约定齐备；.gitignore 编码正常。`,
+    `无废弃依赖与旧口径残留；界面令牌与 rem 字号约定齐备；发布通道配置对得上（日常包走引导器 + 离线覆盖配置就位）；.gitignore 编码正常。`,
 );
