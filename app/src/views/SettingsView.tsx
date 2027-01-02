@@ -1,5 +1,5 @@
 /**
- * 设置页：四个分区（显示｜数据｜AI 接入｜判定），左侧导航一次看一组。
+ * 设置页：四个分区（显示｜数据｜AI 接入｜判定），顶部一排标签一次看一组。
  * 「判定」= 判定阈值 + 表 F.0.4 判级表（渲染层在 settings/JudgmentSections）+ 判定方案 + 保存/重算条。
  * 注意：保存链（draft/save/Ctrl+S/右键恢复默认）与 RegradePromptDialog 都留在本文件顶层——
  * 弹窗绝不能放进分区的条件渲染里（切分区会把弹窗连根卸掉，重算流程就断了）。
@@ -177,7 +177,7 @@ export function SettingsView() {
 
   return (
     <div
-      className="h-full overflow-auto p-4"
+      className="rc-view"
       onContextMenu={(e) => {
         e.preventDefault();
         showContextMenu(e.clientX, e.clientY, [
@@ -191,36 +191,37 @@ export function SettingsView() {
         ]);
       }}
     >
-      <div className="flex gap-4 items-start">
-        <nav className="sticky top-0 shrink-0 w-28 flex flex-col gap-1" aria-label="设置分区">
-          {(
-            [
-              ['display', '显示'],
-              ['data', '数据'],
-              ['ai', 'AI 接入'],
-              ['judge', '判定'],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-current={section === key ? 'page' : undefined}
-              onClick={() => setSection(key)}
-              className={
-                'h-8 rounded text-[0.8125rem] border transition-colors ' +
-                (section === key
-                  ? 'bg-primary-50 border-primary-300 text-primary-700 font-medium'
-                  : 'border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700')
-              }
-            >
-              {label}
-            </button>
-          ))}
-          <span className="mt-1 text-[0.75rem] text-slate-400 leading-4 px-1">
-            判定分区的 Ctrl+S 保存与右键恢复默认为全局快捷键（在任何分区按都生效）
-          </span>
-        </nav>
-        <div className="flex-1 max-w-3xl space-y-6 min-w-0">
+      <nav
+        className="shrink-0 flex flex-wrap items-center gap-1 border-b border-line bg-surface px-3 py-1.5"
+        aria-label="设置分区"
+        title="在哪个分区都一样：Ctrl+S 保存判定设置，右键菜单把阈值与表 F.0.4 判级表恢复默认"
+      >
+        {(
+          [
+            ['display', '显示'],
+            ['data', '数据'],
+            ['ai', 'AI 接入'],
+            ['judge', '判定'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-current={section === key ? 'page' : undefined}
+            onClick={() => setSection(key)}
+            className={
+              'inline-flex items-center rounded border px-2 py-1 text-[0.8125rem] transition-colors ' +
+              (section === key
+                ? 'border-primary-500 bg-primary-50 font-medium text-primary-700'
+                : 'border-line bg-surface text-slate-600 hover:bg-slate-100')
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="min-w-0 flex-1 overflow-y-auto p-4">
+        <div className="space-y-6 min-w-0">
           {section === 'display' && <FontScaleCard />}
           {section === 'data' && <DataCard />}
           {section === 'ai' && <AiAccessCard />}

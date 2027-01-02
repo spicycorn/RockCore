@@ -443,6 +443,20 @@ describe('设置页四分区（PLAN-my4zpslg）', () => {
     expect(sv).toContain("key.toLowerCase() === 's'");
   });
 
+  it('分区导航横排在顶部、内容不许被锁宽挡出一列空白', () => {
+    const sv = pick('views/SettingsView.tsx');
+    // 竖排的形态就是固定窄栏 + 竖排；横排用不了这一套（与说明书页同一个口径）
+    expect(sv, '设置页导航又竖成一列了').not.toMatch(/w-28|flex flex-col gap-1/);
+    expect(sv, '分区标签必须横排且窄窗口能换行').toContain('flex flex-wrap');
+    expect(sv, '内容被 max-w-3xl 锁死，右侧又是一片空白').not.toContain('max-w-3xl');
+    // 顶部标签要留在原地，滚动发生在内容那层——根容器必须是 rc-view + 内层 overflow-y-auto
+    expect(sv, '根容器不是 rc-view，顶部标签会跟着滚走').toContain('className="rc-view"');
+    expect(sv, '滚动没落到内容层（内层缺 overflow-y-auto）').toContain('flex-1 overflow-y-auto');
+    // 那句"任何分区都生效"的说明属于说明书，不该悬在导航列里
+    expect(sv, '这句该搬进说明书，不该留在设置页导航里').not.toContain('判定分区的 Ctrl+S');
+    expect(pick('manual/manual.ts'), '说明书没接住这句，删了就没人知道了').toContain('设置页在哪个分区都一样');
+  });
+
   it('重算询问对话框挂在分区条件之外——切分区不许把弹窗卸掉', () => {
     const sv = pick('views/SettingsView.tsx');
     expect(count(sv, /<RegradePromptDialog\b/g)).toBe(1);
